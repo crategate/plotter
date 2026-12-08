@@ -1,0 +1,4 @@
+# pnpm 11 blocks dependency build scripts unless explicitly allowed. esbuild's postinstall
+# only validates its platform binary, so it is the single approved package.
+allowBuilds:
+  esbuild: true

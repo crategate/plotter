@@ -1,0 +1,39 @@
+# Architecture & Module Boundaries
+
+## Directory Layout
+- `src/types/` — Pure domain types (`market.ts`, `drawing.ts`). Type-only imports.
+- `src/drawings/` — Pure drawing math, starting with `harmonics.ts` (pattern ratios, candidates, D-zone projection). No DOM or canvas.
+- `src/chart/` — Everything that touches the chart library.
+  - `ChartCanvas.tsx` — thin React owner of the chart instance for the current symbol + timeframe.
+  - `interactionController.ts` — imperative pointer handling (place, select, drag). `anchors.ts` holds its pure drag math.
+  - `primitives/DrawingsPrimitive.ts` — the one `ISeriesPrimitive` that renders every drawing and answers hit tests.
+  - `render/` — `projector.ts` (chart coords to pixels), `geometry.ts`, `hitTest.ts`, `drawDrawing.ts` (canvas drawing).
+- `src/store/` — Zustand durable state (`workspaceStore.ts`). No storage or network I/O.
+- `src/storage/` — the `WorkspaceRepository` seam, the local adapter, and `persistWorkspace.ts` (hydrate + debounced save).
+- `src/data/` — the `MarketDatafeed` interface, the mock feed, and `index.ts`, the single place the feed is bound.
+- `src/hotkeys/` — data-driven `keymap.ts` (pure) and the one window listener in `useHotkeys.ts`.
+- `src/ui/` — thin React chrome (toolbar). Reads store slices, dispatches actions.
+- `src/test/` — Node-only fakes for the chart and canvas (`chartFakes.ts`). Never imported by app code.
+
+## Data & Interaction Flow
+1. `datafeed.getBars()` pushes candles straight into the series. Raw candles never enter the store.
+2. `ChartCanvas` subscribes to the store (plain `subscribe`, not React) and mirrors drawings and selection into the primitive.
+3. Pointer events go to the controller. It updates drag and placement previews on the primitive imperatively and commits to the store exactly once per finished gesture.
+4. Drawing changes in the store trigger a debounced save through the repository.
+
+## Testing Map
+| Code under change | Test that should change too |
+| :--- | :--- |
+| Drag, placement, snapping, cursor | `src/chart/interactionController.test.ts` |
+| Hit priority, primitive lifecycle, renderers | `src/chart/primitives/DrawingsPrimitive.test.ts` |
+| Per-drawing hit zones, projection, geometry | `src/chart/render/*.test.ts` |
+| Pattern ratios and zones | `src/drawings/harmonics.test.ts` |
+| Persistence debounce and hydration | `src/storage/persistWorkspace.test.ts` |
+| Hotkey chords | `src/hotkeys/keymap.test.ts` |
+
+Controller and primitive tests run in Node against the fakes in `src/test/chartFakes.ts`. Add a case there for any new pointer behaviour. A browser check is still worth doing for pointer work: on 2026-12-01 it caught two real bugs the unit tests of the time missed.
+
+## Web-First, Tauri-Ready, Multi-User-Ready Rules
+- No browser-only globals in `src/types/`, `src/drawings/`, or `src/chart/render/geometry.ts`, so they stay fast to test in Node.
+- All external data goes through `MarketDatafeed` and all persistence through `WorkspaceRepository`. Moving to Tauri IPC or a hosted API touches only those adapters.
+- Keep files small and cohesive, so an edit reads one to three files.

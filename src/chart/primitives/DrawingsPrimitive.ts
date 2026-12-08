@@ -1,0 +1,205 @@
+import type {
+  IPrimitivePaneRenderer,
+  IPrimitivePaneView,
+  ISeriesPrimitive,
+  PrimitiveHoveredItem,
+  PrimitivePaneViewZOrder,
+  SeriesAttachedParameter,
+  Time,
+} from 'lightweight-charts';
+import {
+  createTwoAnchorDrawing,
+  isTwoAnchor,
+  type AnchorPair,
+  type Drawing,
+  type TwoAnchorKind,
+} from '../../types/drawing';
+import { drawDrawing, type Frame } from '../render/drawDrawing';
+import type { Viewport } from '../render/hitTest';
+import { hitTestDrawing, type HitResult } from '../render/hitTest';
+import { createProjector, scaleProjector, type Projector, type SeriesMeta } from '../render/projector';
+
+/** Canvas target type, derived from the renderer signature so fancy-canvas types never need to be a direct dependency. */
+export type RenderTarget = Parameters<IPrimitivePaneRenderer['draw']>[0];
+
+const PENDING_ID = '__pending__';
+const PENDING_SCOPE = { symbol: '', workspaceId: '', ownerId: '' };
+
+/**
+ * Renders every drawing on the chart and answers "what is under the cursor".
+ * Committed drawings come from the store. In-flight drag and placement state is
+ * pushed here imperatively and never touches React or Zustand until it commits.
+ */
+export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
+  private requestUpdate: (() => void) | null = null;
+  private projector: Projector | null = null;
+  private drawings: readonly Drawing[] = [];
+  private selectedId: string | null = null;
+  private overrides = new Map<string, AnchorPair>();
+  private pending: Drawing | null = null;
+  private meta: SeriesMeta = { barSeconds: 0, lastTime: null, count: 0 };
+  private viewport: Viewport = { width: 0, height: 0 };
+  /** The library caches by array reference, so this array must stay stable. */
+  private readonly views: readonly IPrimitivePaneView[];
+
+  constructor() {
+    this.views = Object.freeze([new DrawingsPaneView(this)]);
+  }
+
+  get project(): Projector | null {
+    return this.projector;
+  }
+
+  attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time>): void {
+    this.requestUpdate = requestUpdate;
+    this.projector = createProjector(chart, series, () => this.meta);
+  }
+
+  detached(): void {
+    this.requestUpdate = null;
+    this.projector = null;
+  }
+
+  paneViews(): readonly IPrimitivePaneView[] {
+    return this.views;
+  }
+
+  /** Called by the chart on pointer moves. Drives the cursor style and the `hoveredObjectId` in chart events. */
+  hitTest(x: number, y: number): PrimitiveHoveredItem | null {
+    const hit = this.hitTestAt(x, y);
+    if (hit === null) return null;
+    const isHandle = hit.handle !== 'body';
+    return {
+      externalId: `${hit.drawingId}:${hit.handle}`,
+      zOrder: 'top',
+      cursorStyle: isHandle ? 'pointer' : 'move',
+      hitTestPriority: isHandle ? 2 : 1,
+      distance: 0,
+    };
+  }
+
+  /**
+   * Top-most drawing under the cursor. The controller calls this directly so
+   * pointer handling never depends on chart event ordering. Handles of any
+   * drawing beat the body of any other, so an endpoint stays grabbable where
+   * drawings overlap.
+   */
+  hitTestAt(x: number, y: number): HitResult | null {
+    if (this.projector === null) return null;
+    const list = this.snapshot();
+    const at = { x, y };
+    for (const parts of ['handle', 'body'] as const) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const hit = hitTestDrawing(list[i], this.projector, at, this.viewport, { parts });
+        if (hit !== null) return hit;
+      }
+    }
+    return null;
+  }
+
+  setDrawings(drawings: readonly Drawing[]): void {
+    this.drawings = drawings;
+    this.invalidate();
+  }
+
+  setSelected(id: string | null): void {
+    this.selectedId = id;
+    this.invalidate();
+  }
+
+  setSeriesMeta(meta: SeriesMeta): void {
+    this.meta = meta;
+    this.invalidate();
+  }
+
+  /** Swaps a committed drawing's anchors for the duration of a drag. The commit goes through the store. */
+  setOverride(id: string, anchors: AnchorPair): void {
+    this.overrides.set(id, anchors);
+    this.invalidate();
+  }
+
+  clearOverride(id: string): void {
+    if (this.overrides.delete(id)) this.invalidate();
+  }
+
+  /** Shows the in-progress drawing while a tool is being placed. */
+  setPending(kind: TwoAnchorKind | null, anchors?: AnchorPair): void {
+    this.pending = kind !== null && anchors !== undefined ? createTwoAnchorDrawing(kind, anchors, PENDING_SCOPE) : null;
+    this.invalidate();
+  }
+
+  draw(target: RenderTarget): void {
+    const projector = this.projector;
+    if (projector === null) return;
+    const list = this.snapshot();
+
+    target.useBitmapCoordinateSpace(({ context, mediaSize, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
+      this.viewport = { width: mediaSize.width, height: mediaSize.height };
+      const frame: Frame = {
+        ctx: context,
+        project: scaleProjector(projector, horizontalPixelRatio, verticalPixelRatio),
+        width: bitmapSize.width,
+        height: bitmapSize.height,
+        scale: horizontalPixelRatio,
+        phase: 'geometry',
+        selected: false,
+      };
+      this.drawAll(list, frame);
+    });
+
+    target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+      const frame: Frame = {
+        ctx: context,
+        project: projector,
+        width: mediaSize.width,
+        height: mediaSize.height,
+        scale: 1,
+        phase: 'labels',
+        selected: false,
+      };
+      this.drawAll(list, frame);
+    });
+  }
+
+  private drawAll(list: readonly Drawing[], frame: Frame): void {
+    frame.ctx.save();
+    for (const drawing of list) {
+      frame.ctx.save();
+      frame.selected = drawing.id === this.selectedId || drawing.id === PENDING_ID;
+      drawDrawing(drawing, frame);
+      frame.ctx.restore();
+    }
+    frame.ctx.restore();
+  }
+
+  /** Committed drawings with any drag override applied, plus the placement preview on top. */
+  private snapshot(): Drawing[] {
+    const list = this.drawings.map((drawing) => {
+      const override = this.overrides.get(drawing.id);
+      return override !== undefined && isTwoAnchor(drawing) ? { ...drawing, anchors: override } : drawing;
+    });
+    if (this.pending !== null) list.push(this.pending);
+    return list;
+  }
+
+  private invalidate(): void {
+    this.requestUpdate?.();
+  }
+}
+
+/** One stable view that is also its own renderer, so nothing is allocated per frame. */
+class DrawingsPaneView implements IPrimitivePaneView, IPrimitivePaneRenderer {
+  constructor(private readonly source: DrawingsPrimitive) {}
+
+  zOrder(): PrimitivePaneViewZOrder {
+    return 'top';
+  }
+
+  renderer(): IPrimitivePaneRenderer {
+    return this;
+  }
+
+  draw(target: RenderTarget): void {
+    this.source.draw(target);
+  }
+}

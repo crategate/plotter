@@ -1,0 +1,15 @@
+/*
+ * Only scan the app's own code for class names. By default Tailwind scans every
+ * file in the repo that is not git-ignored, so ordinary words in docs and tests
+ * leak into the stylesheet as unused utility classes.
+ */
+@import "tailwindcss" source(".");
+@source "../index.html";
+@source not "./test";
+@source not "./**/*.test.ts";
+
+html,
+body,
+#root {
+  height: 100%;
+}

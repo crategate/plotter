@@ -1,0 +1,46 @@
+/** Pure 2D geometry in pixel space. No canvas or chart imports, so it is unit-testable in Node. */
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** A projected anchor. Either axis is null when the chart cannot place it (off-scale price, unknown time). */
+export interface Projected {
+  x: number | null;
+  y: number | null;
+}
+
+/** The same projection as a plain point, or null when either axis could not be placed. */
+export function toPoint(projected: Projected): Point | null {
+  return projected.x === null || projected.y === null ? null : { x: projected.x, y: projected.y };
+}
+
+function intersectX(origin: Point, dx: number, dy: number, x: number): Point {
+  return { x, y: origin.y + ((x - origin.x) * dy) / dx };
+}
+
+/** Endpoints of a line through `a` and `b`, optionally extended to the viewport edges. */
+export function lineEndpoints(
+  a: Point,
+  b: Point,
+  extendLeft: boolean,
+  extendRight: boolean,
+  width: number,
+  height: number,
+): [Point, Point] {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (dx === 0 && dy === 0) return [a, b];
+  if (dx === 0) return extendLeft || extendRight ? [{ x: a.x, y: 0 }, { x: a.x, y: height }] : [a, b];
+  return [extendLeft ? intersectX(a, dx, dy, 0) : a, extendRight ? intersectX(a, dx, dy, width) : b];
+}
+
+export function distanceToSegment(point: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq === 0) return Math.hypot(point.x - a.x, point.y - a.y);
+  const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq));
+  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+}

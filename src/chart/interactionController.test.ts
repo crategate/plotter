@@ -1,0 +1,301 @@
+import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
+import { describe, expect, it } from 'vitest';
+import { createStore } from 'zustand/vanilla';
+import { isTwoAnchor, type AnchorPair } from '../types/drawing';
+import { createWorkspaceState, type WorkspaceState } from '../store/workspaceStore';
+import { attachToFakeChart, fakeBars } from '../test/chartFakes';
+import { ChartInteractionController } from './interactionController';
+import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
+
+const pair = (t1: number, p1: number, t2: number, p2: number): AnchorPair => [
+  { time: t1 as UTCTimestamp, price: p1 },
+  { time: t2 as UTCTimestamp, price: p2 },
+];
+
+/** Pixels: x = bars * 10, price p at y = 600 - p. */
+class FakeContainer extends EventTarget {
+  style = { cursor: '' };
+  private captured: number[] = [];
+
+  getBoundingClientRect(): { left: number; top: number } {
+    return { left: 0, top: 0 };
+  }
+
+  setPointerCapture(id: number): void {
+    this.captured.push(id);
+  }
+
+  hasPointerCapture(id: number): boolean {
+    return this.captured.includes(id);
+  }
+
+  releasePointerCapture(id: number): void {
+    this.captured = this.captured.filter((captured) => captured !== id);
+  }
+}
+
+function harness() {
+  const container = new FakeContainer();
+  const primitive = new DrawingsPrimitive();
+  const { chart, series, applied } = attachToFakeChart(primitive);
+  const store = createStore<WorkspaceState>()(createWorkspaceState);
+  const controller = new ChartInteractionController(
+    container as unknown as HTMLElement,
+    chart as unknown as IChartApi,
+    series as unknown as ISeriesApi<'Candlestick'>,
+    primitive,
+    store,
+  );
+  controller.attach();
+  controller.setBars(fakeBars);
+  // The same subscription ChartCanvas installs in the app.
+  store.subscribe((state, prev) => {
+    if (state.drawings !== prev.drawings) primitive.setDrawings(state.drawings);
+  });
+  return { applied, container, controller, primitive, store };
+}
+
+type Harness = ReturnType<typeof harness>;
+
+const pointer = (type: string, x: number, y: number): Event => {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.assign(event, { clientX: x, clientY: y, button: 0, pointerId: 1 });
+  return event;
+};
+
+/** Counts how often the store replaces its drawings array while `run` executes. */
+function countCommits(store: Harness['store'], run: () => void): number {
+  let commits = 0;
+  const unsubscribe = store.subscribe((state, prev) => {
+    if (state.drawings !== prev.drawings) commits += 1;
+  });
+  run();
+  unsubscribe();
+  return commits;
+}
+
+/** Anchors of a drawing as plain [time, price] pairs. */
+const anchorsOf = (store: Harness['store'], id: string): number[][] | null => {
+  const drawing = store.getState().drawings.find((candidate) => candidate.id === id);
+  return drawing !== undefined && isTwoAnchor(drawing) ? drawing.anchors.map((anchor) => [Number(anchor.time), anchor.price]) : null;
+};
+
+/** A line from (0, 500) to (300, 300) in pixels. */
+const LINE = pair(0, 100, 1800, 300);
+const LINE_UNMOVED = [
+  [0, 100],
+  [1800, 300],
+];
+
+describe('ChartInteractionController', () => {
+  it('moves a dragged drawing by exactly the pointer distance, however many move events arrive', () => {
+    const { container, store, primitive } = harness();
+    const id = store.getState().addTwoAnchorDrawing('trendline', LINE);
+
+    container.dispatchEvent(pointer('pointerdown', 150, 400));
+    const commits = countCommits(store, () => {
+      for (const y of [395, 390, 385, 380, 375, 370, 365, 360]) {
+        container.dispatchEvent(pointer('pointermove', 150, y));
+      }
+    });
+    // Nothing reaches the store mid-drag, but the preview already shows the moved line.
+    expect(commits).toBe(0);
+    expect(primitive.hitTestAt(150, 360)).toMatchObject({ drawingId: id, handle: 'body' });
+
+    container.dispatchEvent(pointer('pointerup', 150, 360));
+    // 40px up is +40 price. Times are unchanged.
+    expect(anchorsOf(store, id)).toEqual([
+      [0, 140],
+      [1800, 340],
+    ]);
+  });
+
+  it('drags a single endpoint from its handle', () => {
+    const { container, store } = harness();
+    const id = store.getState().addTwoAnchorDrawing('trendline', LINE);
+
+    container.dispatchEvent(pointer('pointerdown', 300, 300));
+    expect(store.getState().selectedDrawingId).toBe(id);
+    container.dispatchEvent(pointer('pointermove', 310, 290));
+    container.dispatchEvent(pointer('pointerup', 310, 290));
+
+    expect(anchorsOf(store, id)).toEqual([
+      [0, 100],
+      [1860, 310],
+    ]);
+  });
+
+  it('grabs a handle even when another drawing passes underneath it', () => {
+    const { container, store } = harness();
+    const id = store.getState().addTwoAnchorDrawing('trendline', LINE);
+    // Level 0 of this fib retracement lies on y = 300, straight through the line's end handle.
+    store.getState().addTwoAnchorDrawing('fib_retracement', pair(600, 300, 1200, 400));
+
+    container.dispatchEvent(pointer('pointerdown', 300, 300));
+    container.dispatchEvent(pointer('pointermove', 310, 290));
+    container.dispatchEvent(pointer('pointerup', 310, 290));
+
+    expect(anchorsOf(store, id)).toEqual([
+      [0, 100],
+      [1860, 310],
+    ]);
+  });
+
+  it('places a two-point drawing with two clicks and keeps the tool armed', () => {
+    const { container, store, primitive } = harness();
+    store.getState().setActiveTool('measure');
+
+    container.dispatchEvent(pointer('pointerdown', 100, 100));
+    expect(store.getState().drawings).toHaveLength(0);
+    container.dispatchEvent(pointer('pointermove', 200, 200));
+    expect(primitive.hitTestAt(200, 200)?.handle).toBe('end');
+
+    container.dispatchEvent(pointer('pointerdown', 200, 200));
+    const state = store.getState();
+    expect(state.drawings).toHaveLength(1);
+    expect(state.drawings[0]).toMatchObject({
+      kind: 'measure',
+      symbol: 'BTCUSD',
+      workspaceId: 'default',
+      ownerId: 'local',
+    });
+    expect(anchorsOf(store, state.drawings[0].id)).toEqual([
+      [600, 500],
+      [1200, 400],
+    ]);
+    expect(state.activeTool).toBe('measure');
+  });
+
+  it('clears the selection on empty space and leaves the gesture to the chart', () => {
+    const { container, applied, store } = harness();
+    const id = store.getState().addTwoAnchorDrawing('trendline', LINE);
+    store.getState().selectDrawing(id);
+
+    container.dispatchEvent(pointer('pointerdown', 900, 550));
+    container.dispatchEvent(pointer('pointermove', 800, 550));
+    container.dispatchEvent(pointer('pointerup', 800, 550));
+
+    expect(store.getState().selectedDrawingId).toBeNull();
+    expect(anchorsOf(store, id)).toEqual(LINE_UNMOVED);
+    // Panning the chart is the chart's own job, so the controller never locked it.
+    expect(applied).toHaveLength(0);
+  });
+
+  it('ignores clicks from non-primary buttons', () => {
+    const { container, store } = harness();
+    const id = store.getState().addTwoAnchorDrawing('trendline', LINE);
+
+    const press = pointer('pointerdown', 150, 400);
+    Object.assign(press, { button: 2 });
+    container.dispatchEvent(press);
+    container.dispatchEvent(pointer('pointermove', 150, 360));
+    container.dispatchEvent(pointer('pointerup', 150, 360));
+
+    expect(store.getState().selectedDrawingId).toBeNull();
+    expect(anchorsOf(store, id)).toEqual(LINE_UNMOVED);
+  });
+
+  it('snaps to the nearest open, high, low or close when magnet mode is on', () => {
+    const withMagnet = harness();
+    withMagnet.store.getState().setActiveTool('trendline');
+    withMagnet.store.getState().toggleMagnet();
+    // Bar 10 has its close (495) at y = 105 and its open (490) at y = 110.
+    withMagnet.container.dispatchEvent(pointer('pointerdown', 100, 107));
+    withMagnet.container.dispatchEvent(pointer('pointerdown', 200, 200));
+    expect(anchorsOf(withMagnet.store, withMagnet.store.getState().drawings[0].id)?.[0]).toEqual([600, 495]);
+
+    const withoutMagnet = harness();
+    withoutMagnet.store.getState().setActiveTool('trendline');
+    withoutMagnet.container.dispatchEvent(pointer('pointerdown', 100, 107));
+    withoutMagnet.container.dispatchEvent(pointer('pointerdown', 200, 200));
+    expect(anchorsOf(withoutMagnet.store, withoutMagnet.store.getState().drawings[0].id)?.[0]).toEqual([600, 493]);
+  });
+
+  it('does not snap when every bar price is farther than the snap radius', () => {
+    const { container, store } = harness();
+    store.getState().setActiveTool('trendline');
+    store.getState().toggleMagnet();
+    // The nearest bar price is the low (480) at y = 120, 10px away.
+    container.dispatchEvent(pointer('pointerdown', 100, 130));
+    container.dispatchEvent(pointer('pointerdown', 200, 200));
+    expect(anchorsOf(store, store.getState().drawings[0].id)?.[0]).toEqual([600, 470]);
+  });
+
+  it('extrapolates bar times past the last bar for anchors placed in future whitespace', () => {
+    const { container, store } = harness();
+    store.getState().setActiveTool('measure');
+    // Bars run from x = 0 to x = 990, so x = 1200 is 21 bars past the end.
+    container.dispatchEvent(pointer('pointerdown', 1200, 100));
+    container.dispatchEvent(pointer('pointerdown', 1300, 200));
+    expect(anchorsOf(store, store.getState().drawings[0].id)).toEqual([
+      [7200, 500],
+      [7800, 400],
+    ]);
+  });
+
+  it('locks chart scrolling for a drag and unlocks it afterwards', () => {
+    const { container, applied, store } = harness();
+    store.getState().addTwoAnchorDrawing('trendline', LINE);
+
+    container.dispatchEvent(pointer('pointerdown', 150, 400));
+    expect(applied).toEqual([{ handleScroll: false, handleScale: false }]);
+    container.dispatchEvent(pointer('pointerup', 150, 360));
+    expect(applied.at(-1)).toEqual({ handleScroll: true, handleScale: true });
+  });
+
+  it('locks the chart during a placement and unlocks it when the drawing commits', () => {
+    const { container, applied, store } = harness();
+    store.getState().setActiveTool('measure');
+
+    container.dispatchEvent(pointer('pointerdown', 100, 100));
+    expect(applied.at(-1)).toEqual({ handleScroll: false, handleScale: false });
+    container.dispatchEvent(pointer('pointerdown', 200, 200));
+    expect(applied.at(-1)).toEqual({ handleScroll: true, handleScale: true });
+    expect(store.getState().drawings).toHaveLength(1);
+  });
+
+  it('cancel aborts a placement without saving and unlocks the chart', () => {
+    const { container, controller, applied, store, primitive } = harness();
+    store.getState().setActiveTool('trendline');
+
+    container.dispatchEvent(pointer('pointerdown', 100, 100));
+    container.dispatchEvent(pointer('pointermove', 150, 150));
+    expect(primitive.hitTestAt(150, 150)?.handle).toBe('end');
+
+    controller.cancel();
+    expect(store.getState().drawings).toHaveLength(0);
+    expect(primitive.hitTestAt(150, 150)).toBeNull();
+    expect(applied.at(-1)).toEqual({ handleScroll: true, handleScale: true });
+  });
+
+  it('cancel abandons an in-flight drag and keeps the committed anchors', () => {
+    const { container, controller, primitive, store } = harness();
+    const id = store.getState().addTwoAnchorDrawing('trendline', LINE);
+
+    container.dispatchEvent(pointer('pointerdown', 150, 400));
+    container.dispatchEvent(pointer('pointermove', 150, 360));
+    expect(primitive.hitTestAt(150, 360)?.handle).toBe('body');
+
+    controller.cancel();
+    expect(anchorsOf(store, id)).toEqual(LINE_UNMOVED);
+    expect(primitive.hitTestAt(150, 360)).toBeNull();
+    expect(primitive.hitTestAt(150, 400)?.handle).toBe('body');
+  });
+
+  it('shows a crosshair while a tool is armed and a grab cursor over existing drawings', () => {
+    const { container, store } = harness();
+    store.getState().addTwoAnchorDrawing('trendline', LINE);
+
+    container.dispatchEvent(pointer('pointermove', 150, 400));
+    expect(container.style.cursor).toBe('move');
+    container.dispatchEvent(pointer('pointermove', 300, 300));
+    expect(container.style.cursor).toBe('pointer');
+    container.dispatchEvent(pointer('pointermove', 900, 550));
+    expect(container.style.cursor).toBe('');
+
+    store.getState().setActiveTool('measure');
+    store.getState().selectDrawing(null);
+    container.dispatchEvent(pointer('pointermove', 150, 400));
+    expect(container.style.cursor).toBe('crosshair');
+  });
+});
