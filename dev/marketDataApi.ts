@@ -6,7 +6,7 @@ import {
   marketJson,
   type MarketFetch,
 } from '../src/data/providerUtils';
-import { isTimeframe, type Candle, type Timeframe } from '../src/types/market';
+import { isTimeframe, TIMEFRAME_SECONDS, type Candle, type Timeframe } from '../src/types/market';
 
 const ROUTE = '/api/market/bars';
 const DEFAULT_API_BASE = 'https://data.alpaca.markets';
@@ -34,6 +34,8 @@ export interface MarketDataApiOptions {
   apiBaseUrl?: string;
   barCount?: number;
   maxPages?: number;
+  /** Milliseconds since the Unix epoch; injectable for deterministic requests in tests. */
+  now?: () => number;
 }
 
 export function alpacaCredentials(env: NodeJS.ProcessEnv = process.env): AlpacaCredentials | null {
@@ -62,12 +64,16 @@ export async function fetchAlpacaBars(
   const apiBaseUrl = (options.apiBaseUrl ?? DEFAULT_API_BASE).replace(/\/+$/, '');
   const barCount = positiveInteger(options.barCount ?? DEFAULT_BAR_COUNT, DEFAULT_BAR_COUNT);
   const maxPages = positiveInteger(options.maxPages ?? 10, 10);
+  // Alpaca otherwise starts at the beginning of today. Ten times the bar duration
+  // covers weekends and closures while desc pagination keeps the most recent bars.
+  const start = new Date((options.now ?? Date.now)() - TIMEFRAME_SECONDS[timeframe] * barCount * 10 * 1000).toISOString();
   const candles: Candle[] = [];
   let pageToken: string | null = null;
 
   for (let page = 0; page < maxPages && candles.length < barCount; page += 1) {
     const query = new URLSearchParams({
       timeframe: ALPACA_TIMEFRAMES[timeframe],
+      start,
       feed: 'iex',
       adjustment: 'split',
       limit: String(Math.min(MAX_PAGE_SIZE, barCount - candles.length)),
@@ -112,50 +118,51 @@ function reply(response: import('node:http').ServerResponse, status: number, bod
   response.end(JSON.stringify(body));
 }
 
-/** Adds GET /api/market/bars to Vite. Credentials are read only in this server-side module. */
+/** Adds GET /api/market/bars to Vite dev and preview. Credentials never enter the browser bundle. */
 export function plotterMarketDataPlugin(options: MarketDataApiOptions = {}): Plugin {
+  const configure = (server: Pick<ViteDevServer, 'middlewares'>): void => {
+    server.middlewares.use(async (request, response, next) => {
+      const url = new URL(request.url ?? '/', 'http://localhost');
+      if (url.pathname !== ROUTE) {
+        next();
+        return;
+      }
+      const origin = request.headers.origin;
+      if (origin !== undefined && origin !== `http://${request.headers.host}`) {
+        reply(response, 403, { error: 'Cross-origin market data requests are not allowed' });
+        return;
+      }
+      if (request.method !== 'GET') {
+        reply(response, 405, { error: 'Only GET is supported' });
+        return;
+      }
+
+      const symbol = url.searchParams.get('symbol')?.trim().toUpperCase() ?? '';
+      const timeframe = url.searchParams.get('timeframe') ?? '';
+      if (!STOCK_SYMBOL.test(symbol) || !isTimeframe(timeframe)) {
+        reply(response, 400, { error: 'A valid stock symbol and timeframe are required' });
+        return;
+      }
+      if (alpacaCredentials(options.env) === null) {
+        reply(response, 500, { error: 'Alpaca API credentials are not configured' });
+        return;
+      }
+      try {
+        const requestedCount = Number(url.searchParams.get('count') ?? DEFAULT_BAR_COUNT);
+        const barCount = Number.isSafeInteger(requestedCount) && requestedCount >= 2 && requestedCount <= MAX_PAGE_SIZE
+          ? requestedCount
+          : DEFAULT_BAR_COUNT;
+        const bars = await fetchAlpacaBars(symbol, timeframe, { ...options, barCount });
+        reply(response, 200, bars);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Alpaca request failed';
+        reply(response, 502, { error: message });
+      }
+    });
+  };
   return {
     name: 'plotter-market-data',
-    apply: 'serve',
-    configureServer(server: ViteDevServer) {
-      server.middlewares.use(async (request, response, next) => {
-        const url = new URL(request.url ?? '/', 'http://localhost');
-        if (url.pathname !== ROUTE) {
-          next();
-          return;
-        }
-        const origin = request.headers.origin;
-        if (origin !== undefined && origin !== `http://${request.headers.host}`) {
-          reply(response, 403, { error: 'Cross-origin market data requests are not allowed' });
-          return;
-        }
-        if (request.method !== 'GET') {
-          reply(response, 405, { error: 'Only GET is supported' });
-          return;
-        }
-
-        const symbol = url.searchParams.get('symbol')?.trim().toUpperCase() ?? '';
-        const timeframe = url.searchParams.get('timeframe') ?? '';
-        if (!STOCK_SYMBOL.test(symbol) || !isTimeframe(timeframe)) {
-          reply(response, 400, { error: 'A valid stock symbol and timeframe are required' });
-          return;
-        }
-        if (alpacaCredentials(options.env) === null) {
-          reply(response, 500, { error: 'Alpaca API credentials are not configured' });
-          return;
-        }
-        try {
-          const requestedCount = Number(url.searchParams.get('count') ?? DEFAULT_BAR_COUNT);
-          const barCount = Number.isSafeInteger(requestedCount) && requestedCount >= 2 && requestedCount <= MAX_PAGE_SIZE
-            ? requestedCount
-            : DEFAULT_BAR_COUNT;
-          const bars = await fetchAlpacaBars(symbol, timeframe, { ...options, barCount });
-          reply(response, 200, bars);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Alpaca request failed';
-          reply(response, 502, { error: message });
-        }
-      });
-    },
+    configureServer: configure,
+    configurePreviewServer: configure,
   };
 }

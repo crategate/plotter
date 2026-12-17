@@ -325,6 +325,9 @@ describe('workspace store hydration and watchlist', () => {
     const rs = store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength');
     if (rs?.kind !== 'relative_strength') throw new Error('Missing RS config');
     store.getState().updateIndicator({ ...rs, benchmark: 'QQQ' });
+    store.getState().toggleIndicator('rs-spy');
+    store.getState().toggleIndicator('rs-spy');
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'QQQ' });
     store.getState().setSymbol('BTCUSD');
     expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'QQQ' });
   });

@@ -14,7 +14,8 @@ function NumberField({ label, value, onChange, step = 1 }: { label: string; valu
         value={value}
         onChange={(event) => {
           const next = event.target.valueAsNumber;
-          if (Number.isFinite(next) && next > 0) onChange(next);
+          const normalized = step === 1 ? Math.round(next) : next;
+          if (Number.isFinite(normalized) && normalized >= (step === 1 ? 1 : 0.1)) onChange(normalized);
         }}
         className="w-14 rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-zinc-200"
       />

@@ -354,7 +354,7 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
         indicators: state.indicators.map((indicator) => {
           if (indicator.id !== id) return indicator;
           const enabled = !indicator.enabled;
-          if (enabled && indicator.kind === 'relative_strength' && indicator.id === 'rs-spy') {
+          if (enabled && indicator.kind === 'relative_strength' && (indicator.benchmark === 'SPY' || indicator.benchmark === 'BTCUSD')) {
             return { ...indicator, enabled, benchmark: defaultBenchmarkFor(assetClass) };
           }
           return { ...indicator, enabled };

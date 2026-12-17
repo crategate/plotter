@@ -75,6 +75,7 @@ describe('Alpaca server market API', () => {
       fetch: fetcher,
       env: credentials,
       barCount: 4,
+      now: () => Date.parse('2024-01-04T00:00:00Z'),
     });
 
     expect(result.map((candle) => candle.close)).toEqual([10, 20, 30]);
@@ -86,6 +87,7 @@ describe('Alpaca server market API', () => {
     expect(first.pathname).toBe('/v2/stocks/AAPL/bars');
     expect(Object.fromEntries(first.searchParams)).toEqual({
       timeframe: '1Hour',
+      start: '2024-01-02T08:00:00.000Z',
       feed: 'iex',
       adjustment: 'split',
       limit: '4',

@@ -58,7 +58,8 @@ export function ChartCanvas({ controllerRef }: Props) {
     const primitive = new DrawingsPrimitive();
     const indicators = new IndicatorManager(chart);
     series.attachPrimitive(primitive);
-    const controller = new ChartInteractionController(container, chart, series, primitive, useWorkspaceStore);
+    const interactionElement = chart.panes()[0]?.getHTMLElement() ?? container;
+    const controller = new ChartInteractionController(interactionElement, chart, series, primitive, useWorkspaceStore);
     controller.attach();
     controllerRef.current = controller;
 
@@ -66,19 +67,31 @@ export function ChartCanvas({ controllerRef }: Props) {
     let bars: Awaited<ReturnType<typeof datafeed.getBars>> = [];
     const benchmarks: Record<string, Awaited<ReturnType<typeof datafeed.getBars>>> = {};
     const pendingBenchmarks = new Set<string>();
-    const syncIndicators = () => {
-      const configs = useWorkspaceStore.getState().indicators;
-      indicators.update(configs, bars, benchmarks);
-      for (const config of configs) {
-        if (config.kind !== 'relative_strength' || !config.enabled || benchmarks[config.benchmark] !== undefined || pendingBenchmarks.has(config.benchmark)) continue;
-        pendingBenchmarks.add(config.benchmark);
-        void datafeed.getBars(config.benchmark, timeframe).then((benchmarkBars) => {
-          benchmarks[config.benchmark] = benchmarkBars;
-          if (!disposed) indicators.update(useWorkspaceStore.getState().indicators, bars, benchmarks);
+    let benchmarkTimer: ReturnType<typeof setTimeout> | null = null;
+    const benchmarkIsCurrent = (benchmark: string) => useWorkspaceStore.getState().indicators.some((config) =>
+      config.kind === 'relative_strength' && config.enabled && config.benchmark === benchmark,
+    );
+    const loadBenchmarks = () => {
+      benchmarkTimer = null;
+      for (const config of useWorkspaceStore.getState().indicators) {
+        if (config.kind !== 'relative_strength' || !config.enabled || config.benchmark.length === 0 || benchmarks[config.benchmark] !== undefined || pendingBenchmarks.has(config.benchmark)) continue;
+        const benchmark = config.benchmark;
+        pendingBenchmarks.add(benchmark);
+        void datafeed.getBars(benchmark, timeframe).then((benchmarkBars) => {
+          benchmarks[benchmark] = benchmarkBars;
+          if (!disposed) {
+            indicators.update(useWorkspaceStore.getState().indicators, bars, benchmarks);
+            if (benchmarkIsCurrent(benchmark)) setError(null);
+          }
         }).catch((reason: unknown) => {
-          if (!disposed) setError(`Could not load ${config.benchmark} benchmark: ${reason instanceof Error ? reason.message : 'request failed'}`);
-        }).finally(() => pendingBenchmarks.delete(config.benchmark));
+          if (!disposed && benchmarkIsCurrent(benchmark)) setError(`Could not load ${benchmark} benchmark: ${reason instanceof Error ? reason.message : 'request failed'}`);
+        }).finally(() => pendingBenchmarks.delete(benchmark));
       }
+    };
+    const syncIndicators = () => {
+      indicators.update(useWorkspaceStore.getState().indicators, bars, benchmarks);
+      if (benchmarkTimer !== null) clearTimeout(benchmarkTimer);
+      benchmarkTimer = setTimeout(loadBenchmarks, 250);
     };
 
     // Chart -> canvas sync is a transient store subscription, not a React re-render.
@@ -123,6 +136,7 @@ export function ChartCanvas({ controllerRef }: Props) {
 
     return () => {
       disposed = true;
+      if (benchmarkTimer !== null) clearTimeout(benchmarkTimer);
       unsubscribe();
       controller.dispose();
       indicators.dispose();

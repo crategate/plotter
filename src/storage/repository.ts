@@ -36,7 +36,7 @@ const isFiniteNumber = (value: unknown): value is number => typeof value === 'nu
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 function isAnchor(value: unknown): boolean {
-  return isRecord(value) && isFiniteNumber(value.time) && isFiniteNumber(value.price);
+  return isRecord(value) && isFiniteNumber(value.time) && Number.isSafeInteger(value.time) && value.time >= 0 && isFiniteNumber(value.price);
 }
 
 export function isDrawing(value: unknown): value is Drawing {

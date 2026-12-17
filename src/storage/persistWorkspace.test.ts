@@ -280,5 +280,10 @@ describe('DevWorkspaceRepository and snapshot parsing', () => {
     const parsed = parseSnapshot({ workspaceId: 'default', schemaVersion: WORKSPACE_SCHEMA_VERSION, drawings: [horizontal, vertical] });
     expect(parsed?.drawings).toEqual([horizontal, vertical]);
     expect(parsed?.drawings[0]).toHaveProperty('anchor');
+    expect(parseSnapshot({
+      workspaceId: 'default',
+      schemaVersion: WORKSPACE_SCHEMA_VERSION,
+      drawings: [{ ...horizontal, anchor: { ...horizontal.anchor, time: 1.5 as UTCTimestamp } }],
+    })?.drawings).toEqual([]);
   });
 });
