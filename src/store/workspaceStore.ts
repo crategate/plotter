@@ -2,18 +2,23 @@ import { create, type StateCreator } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 import {
   cloneDrawing,
+  createAxisLineDrawing,
   createHarmonicDrawing,
   createTwoAnchorDrawing,
   HARMONIC_POINTS,
+  isAxisLine,
   isHarmonic,
   isTwoAnchor,
   type AnchorPair,
+  type AxisLineKind,
+  type ChartAnchor,
   type Drawing,
   type HarmonicAnchors,
   type ToolId,
   type TwoAnchorKind,
 } from '../types/drawing';
-import { DEFAULT_WATCHLIST } from '../data/instruments';
+import { DEFAULT_WATCHLIST, INSTRUMENTS } from '../data/instruments';
+import { DEFAULT_INDICATORS, defaultBenchmarkFor, type IndicatorConfig } from '../types/indicator';
 import { isTimeframe, TIMEFRAME_SECONDS, type Timeframe } from '../types/market';
 
 export type MagnetMode = 'off' | 'on';
@@ -37,6 +42,7 @@ export interface WorkspaceData {
   symbol?: string;
   timeframe?: Timeframe;
   watchlist?: string[];
+  indicators?: IndicatorConfig[];
 }
 
 /**
@@ -59,6 +65,8 @@ export interface WorkspaceState {
   magnetMode: MagnetMode;
   selectedDrawingId: string | null;
   drawings: Drawing[];
+  /** Durable indicator settings. Bars and calculated values remain outside the store. */
+  indicators: IndicatorConfig[];
   // Session only, never persisted.
   /** The drawings as they were before each change, oldest first. */
   past: Drawing[][];
@@ -77,10 +85,13 @@ export interface WorkspaceState {
   selectDrawing(id: string | null): void;
   /** Adds a drawing and returns its id. */
   addTwoAnchorDrawing(kind: TwoAnchorKind, anchors: AnchorPair): string;
+  /** Adds a viewport-spanning horizontal or vertical line and returns its id. */
+  addAxisLineDrawing(kind: AxisLineKind, anchor: ChartAnchor): string;
   /** Adds a harmonic XABCD drawing and returns its id. */
   addHarmonicDrawing(anchors: HarmonicAnchors): string;
   /** A drag commits here once, on pointer up. Anchors that did not move change nothing. */
   updateDrawingAnchors(id: string, anchors: AnchorPair): void;
+  updateAxisLineAnchor(id: string, anchor: ChartAnchor): void;
   updateHarmonicAnchors(id: string, anchors: HarmonicAnchors): void;
   updateTrendline(id: string, patch: { extendLeft?: boolean; extendRight?: boolean }): void;
   removeDrawing(id: string): void;
@@ -93,6 +104,10 @@ export interface WorkspaceState {
   paste(): string | null;
   /** Duplicates the selected drawing onto the current symbol without changing the clipboard. */
   duplicateSelected(): string | null;
+  toggleIndicator(id: string): void;
+  updateIndicator(indicator: IndicatorConfig): void;
+  addIndicator(kind: 'sma' | 'ema'): void;
+  removeIndicator(id: string): void;
   /** Replaces everything that is persisted. Not an undoable change. */
   hydrateWorkspace(data: WorkspaceData): void;
   setPersistenceStatus(status: PersistenceStatus): void;
@@ -111,6 +126,9 @@ const sameHarmonicAnchors = (a: HarmonicAnchors, b: HarmonicAnchors): boolean =>
     if (first === undefined || second === undefined) return first === second;
     return first.price === second.price && Number(first.time) === Number(second.time);
   });
+
+const sameAnchor = (a: ChartAnchor, b: ChartAnchor): boolean =>
+  a.price === b.price && Number(a.time) === Number(b.time);
 
 export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => {
   /** Replaces the drawings as one undoable change. A fresh change drops any redo branch. */
@@ -152,12 +170,26 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     magnetMode: 'off',
     selectedDrawingId: null,
     drawings: [],
+    indicators: DEFAULT_INDICATORS.map((indicator) => ({ ...indicator })),
     past: [],
     future: [],
     clipboard: null,
     persistenceStatus: 'idle',
 
-    setSymbol: (symbol) => set({ symbol, selectedDrawingId: null }),
+    setSymbol: (symbol) => set((state) => {
+      const previousClass = INSTRUMENTS.find((instrument) => instrument.symbol === state.symbol)?.assetClass;
+      const nextClass = INSTRUMENTS.find((instrument) => instrument.symbol === symbol)?.assetClass;
+      const previousDefault = previousClass === undefined ? null : defaultBenchmarkFor(previousClass);
+      return {
+        symbol,
+        selectedDrawingId: null,
+        indicators: previousClass === nextClass || nextClass === undefined
+          ? state.indicators
+          : state.indicators.map((indicator) => indicator.kind === 'relative_strength' && indicator.benchmark === previousDefault
+            ? { ...indicator, benchmark: defaultBenchmarkFor(nextClass) }
+            : indicator),
+      };
+    }),
 
     setTimeframe: (timeframe) => set({ timeframe }),
 
@@ -182,6 +214,12 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
       return drawing.id;
     },
 
+    addAxisLineDrawing: (kind, anchor) => {
+      const drawing = createAxisLineDrawing(kind, anchor, get());
+      commit([...get().drawings, drawing]);
+      return drawing.id;
+    },
+
     addHarmonicDrawing: (anchors) => {
       const drawing = createHarmonicDrawing(anchors, get());
       commit([...get().drawings, drawing]);
@@ -196,6 +234,19 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
       commit(
         state.drawings.map((candidate) =>
           candidate.id === id && isTwoAnchor(candidate) ? { ...candidate, anchors, updatedAt: Date.now() } : candidate,
+        ),
+      );
+    },
+
+    updateAxisLineAnchor: (id, anchor) => {
+      const state = get();
+      const drawing = state.drawings.find((candidate) => candidate.id === id);
+      if (drawing === undefined || !isAxisLine(drawing) || sameAnchor(drawing.anchor, anchor)) return;
+      commit(
+        state.drawings.map((candidate) =>
+          candidate.id === id && isAxisLine(candidate)
+            ? { ...candidate, anchor: { ...anchor }, updatedAt: Date.now() }
+            : candidate,
         ),
       );
     },
@@ -296,12 +347,44 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
       return insertCopy(drawing, 1);
     },
 
+    toggleIndicator: (id) => {
+      const state = get();
+      const assetClass = INSTRUMENTS.find((instrument) => instrument.symbol === state.symbol)?.assetClass ?? 'stock';
+      set({
+        indicators: state.indicators.map((indicator) => {
+          if (indicator.id !== id) return indicator;
+          const enabled = !indicator.enabled;
+          if (enabled && indicator.kind === 'relative_strength' && indicator.id === 'rs-spy') {
+            return { ...indicator, enabled, benchmark: defaultBenchmarkFor(assetClass) };
+          }
+          return { ...indicator, enabled };
+        }),
+      });
+    },
+
+    updateIndicator: (indicator) => set((state) => ({
+      indicators: state.indicators.map((candidate) => candidate.id === indicator.id && candidate.kind === indicator.kind ? indicator : candidate),
+    })),
+
+    addIndicator: (kind) => set((state) => ({
+      indicators: [...state.indicators, {
+        id: crypto.randomUUID(),
+        kind,
+        period: 20,
+        color: kind === 'sma' ? '#38bdf8' : '#a78bfa',
+        enabled: true,
+      }],
+    })),
+
+    removeIndicator: (id) => set((state) => ({ indicators: state.indicators.filter((indicator) => indicator.id !== id) })),
+
     hydrateWorkspace: (data) =>
       set({
         drawings: data.drawings,
         symbol: data.symbol ?? get().symbol,
         timeframe: isTimeframe(data.timeframe) ? data.timeframe : get().timeframe,
         watchlist: data.watchlist ?? get().watchlist,
+        indicators: data.indicators ?? get().indicators,
         selectedDrawingId: null,
         past: [],
         future: [],

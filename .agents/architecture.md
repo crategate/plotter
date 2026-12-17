@@ -1,26 +1,29 @@
 # Architecture & Module Boundaries
 
 ## Directory Layout
-- `src/types/` — Pure domain types (`market.ts`, `drawing.ts`). Type-only imports.
+- `src/types/` — Pure domain types (`market.ts`, `drawing.ts`, `indicator.ts`). Type-only imports.
+- `src/indicators/` — Pure, input-aligned SMA/EMA, Bollinger, RSI, MACD, DMI/ADX, and relative-strength calculations. Null warm-up values; no DOM or vendor code.
 - `src/drawings/` — Pure drawing math, starting with `harmonics.ts` (pattern ratios, candidates, D-zone projection). No DOM or canvas.
 - `src/chart/` — Everything that touches the chart library.
   - `ChartCanvas.tsx` — thin React owner of the chart instance for the current symbol + timeframe.
   - `interactionController.ts` — imperative pointer handling (place, select, drag). `anchors.ts` holds its pure drag math.
   - `primitives/DrawingsPrimitive.ts` — the one `ISeriesPrimitive` that renders every drawing and answers hit tests.
   - `render/` — `projector.ts` (chart coords to pixels), `geometry.ts`, `hitTest.ts`, `drawDrawing.ts` (canvas drawing).
+  - `indicators/IndicatorManager.ts` — owns overlay series and lower panes; rebuilds only on bars/settings changes, never pointer moves.
 - `src/store/` — Zustand durable state (`workspaceStore.ts`). No storage or network I/O.
 - `src/storage/` — the `WorkspaceRepository` seam, `LocalStorageWorkspaceRepository`, `HttpWorkspaceRepository`, `createWorkspaceRepository()` (file-backed in dev via `dev/workspaceApi.ts`, localStorage in static builds), and `persistWorkspace.ts` (hydrate + debounced save + unload flush).
-- `src/data/` — `MarketDatafeed`, `instruments.ts` (stocks, ETFs, blue-chip crypto catalog), `mockDatafeed.ts`, and `index.ts`.
+- `src/data/` — `MarketDatafeed`, `instruments.ts`, `CompositeDatafeed` (Alpaca stocks/ETFs + Backpack crypto), provider adapters, `mockDatafeed.ts`, and `index.ts`.
+- `dev/` — `workspaceApi.ts` for file-backed workspaces and `marketDataApi.ts` for server-side Alpaca credentials. Vite also proxies `/api/backpack` because Backpack REST has no browser CORS headers.
 - `src/hotkeys/` — data-driven `keymap.ts` (pure) and the one window listener in `useHotkeys.ts`.
 - `src/ui/` — thin React chrome (`Toolbar.tsx`, `Watchlist.tsx`, `SelectionBar.tsx`). Reads store slices, dispatches actions.
-- `dev/` — `workspaceApi.ts`, a Vite dev middleware persisting workspaces to JSON files on disk (`~/.local/share/plotter/workspaces/` on Linux, `~/Library/Application Support/plotter/workspaces/` on macOS, or `PLOTTER_DATA_DIR`).
+- `dev/` workspace files live at `~/.local/share/plotter/workspaces/` on Linux, `~/Library/Application Support/plotter/workspaces/` on macOS, or `PLOTTER_DATA_DIR`.
 - `src/test/` — Node-only fakes for the chart and canvas (`chartFakes.ts`). Never imported by app code.
 
 ## Data & Interaction Flow
 1. `datafeed.getBars()` pushes candles straight into the series. Raw candles never enter the store.
-2. `ChartCanvas` subscribes to the store (plain `subscribe`, not React) and mirrors drawings and selection into the primitive.
+2. `ChartCanvas` subscribes to the store (plain `subscribe`, not React) and mirrors drawings and selection into the primitive. It passes bars, indicator configs, and benchmark bars to `IndicatorManager`.
 3. Pointer events go to the controller. It updates drag and placement previews on the primitive imperatively and commits to the store exactly once per finished gesture.
-4. Drawing changes in the store trigger a debounced save through the repository.
+4. Drawing and indicator-setting changes trigger a debounced save through the repository.
 
 ## Testing Map
 | Code under change | Test that should change too |
@@ -29,6 +32,9 @@
 | Hit priority, primitive lifecycle, renderers | `src/chart/primitives/DrawingsPrimitive.test.ts` |
 | Per-drawing hit zones, projection, geometry | `src/chart/render/*.test.ts` |
 | Pattern ratios and zones | `src/drawings/harmonics.test.ts` |
+| Indicator formulas and warm-up | `src/indicators/*.test.ts` |
+| Indicator series and pane cleanup | `src/chart/indicators/IndicatorManager.test.ts` |
+| Provider parsing/routing | `src/data/*Datafeed.test.ts`, `dev/marketDataApi.test.ts` |
 | Persistence debounce and hydration | `src/storage/persistWorkspace.test.ts` |
 | Hotkey chords | `src/hotkeys/keymap.test.ts` |
 

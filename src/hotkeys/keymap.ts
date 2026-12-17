@@ -22,6 +22,8 @@ export type HotkeyAction =
   | 'toggle_magnet'
   | 'toggle_watchlist'
   | 'tool_select'
+  | 'tool_horizontal_line'
+  | 'tool_vertical_line'
   | 'tool_trendline'
   | 'tool_fib_retracement'
   | 'tool_fib_timezone'
@@ -48,6 +50,8 @@ export const DEFAULT_KEYMAP: Keymap = {
   toggle_magnet: ['Alt+G', 'G'],
   toggle_watchlist: ['W'],
   tool_select: ['V'],
+  tool_horizontal_line: ['Alt+H'],
+  tool_vertical_line: ['Alt+V'],
   tool_trendline: ['Alt+T'],
   tool_fib_retracement: ['Alt+F'],
   tool_fib_timezone: ['Alt+Shift+F'],
@@ -178,6 +182,8 @@ export type HotkeyStore = Pick<
 export function applyHotkey(action: HotkeyAction, store: HotkeyStore, cancel: (() => void) | null): boolean {
   switch (action) {
     case 'tool_select':
+    case 'tool_horizontal_line':
+    case 'tool_vertical_line':
     case 'tool_trendline':
     case 'tool_fib_retracement':
     case 'tool_fib_timezone':

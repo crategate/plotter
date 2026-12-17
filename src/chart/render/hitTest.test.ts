@@ -1,6 +1,6 @@
 import type { UTCTimestamp } from 'lightweight-charts';
 import { describe, expect, it } from 'vitest';
-import { createTwoAnchorDrawing, type AnchorPair, type Drawing, type HarmonicDrawing, type TrendlineDrawing } from '../../types/drawing';
+import { createAxisLineDrawing, createTwoAnchorDrawing, type AnchorPair, type Drawing, type HarmonicDrawing, type TrendlineDrawing } from '../../types/drawing';
 import { hitTestDrawing, HIT_TOLERANCE_PX, timezoneXs } from './hitTest';
 import type { Projector } from './projector';
 
@@ -77,6 +77,25 @@ describe('hitTestDrawing', () => {
     const measure = createTwoAnchorDrawing('measure', pair(10, 50, 30, 70), scope);
     expect(hitAt(measure, 20, 40)).toBe('body');
     expect(hitAt(measure, 40, 45)).toBeNull();
+  });
+
+  it('hits viewport-wide axis lines and their single anchor handle', () => {
+    const horizontal = createAxisLineDrawing('horizontal_line', { time: 20 as UTCTimestamp, price: 60 }, scope);
+    expect(hitAt(horizontal, 20, 40)).toBe('anchor');
+    expect(hitAt(horizontal, 90, 40)).toBe('body');
+    expect(hitAt(horizontal, 90, 47)).toBeNull();
+    expect(hitTestDrawing(horizontal, project, { x: 90, y: 40 }, viewport, { parts: 'handle' })).toBeNull();
+
+    const vertical = createAxisLineDrawing('vertical_line', { time: 40 as UTCTimestamp, price: 20 }, scope);
+    expect(hitAt(vertical, 40, 80)).toBe('anchor');
+    expect(hitAt(vertical, 40, 10)).toBe('body');
+    expect(hitAt(vertical, 47, 10)).toBeNull();
+
+    // A missing hidden coordinate does not hide the viewport-wide body.
+    const noHiddenTime: Projector = { ...project, anchor: (anchor) => ({ x: null, y: 100 - anchor.price }) };
+    expect(hitTestDrawing(horizontal, noHiddenTime, { x: 90, y: 40 }, viewport)?.handle).toBe('body');
+    const noHiddenPrice: Projector = { ...project, anchor: (anchor) => ({ x: Number(anchor.time), y: null }) };
+    expect(hitTestDrawing(vertical, noHiddenPrice, { x: 40, y: 10 }, viewport)?.handle).toBe('body');
   });
 
   it('hits harmonic points by name, plus legs and shaded triangles as body', () => {

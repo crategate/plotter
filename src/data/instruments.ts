@@ -61,6 +61,7 @@ const CRYPTO: [symbol: string, name: string, basePrice: number][] = [
   ['DOTUSD', 'Polkadot', 7],
   ['LTCUSD', 'Litecoin', 76],
   ['TRXUSD', 'TRON', 0.12],
+  ['BPUSD', 'Backpack', 0.6],
 ];
 
 function instruments(assetClass: AssetClass, rows: [string, string, number][]): Instrument[] {
@@ -95,6 +96,7 @@ export const DEFAULT_WATCHLIST: readonly string[] = [
   'DOGEUSD',
   'AVAXUSD',
   'LINKUSD',
+  'BPUSD',
 ];
 
 export function isInstrumentSymbol(symbol: string): boolean {

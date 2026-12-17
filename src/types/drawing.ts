@@ -17,7 +17,8 @@ export type HarmonicPoint = 'X' | 'A' | 'B' | 'C' | 'D';
 export type HarmonicAnchors = Partial<Record<HarmonicPoint, ChartAnchor>>;
 export const HARMONIC_POINTS: readonly HarmonicPoint[] = ['X', 'A', 'B', 'C', 'D'];
 export type TwoAnchorKind = 'trendline' | 'fib_retracement' | 'fib_timezone' | 'measure';
-export type DrawingKind = TwoAnchorKind | 'harmonic_xabcd';
+export type AxisLineKind = 'horizontal_line' | 'vertical_line';
+export type DrawingKind = TwoAnchorKind | AxisLineKind | 'harmonic_xabcd';
 /** `select` is the cursor tool. Every other id is a drawing tool. */
 export type ToolId = 'select' | DrawingKind;
 
@@ -55,6 +56,18 @@ export interface MeasureDrawing extends DrawingBase {
   anchors: AnchorPair;
 }
 
+/** Both chart coordinates are persisted, but only price affects a horizontal line's visible geometry. */
+export interface HorizontalLineDrawing extends DrawingBase {
+  kind: 'horizontal_line';
+  anchor: ChartAnchor;
+}
+
+/** Both chart coordinates are persisted, but only time affects a vertical line's visible geometry. */
+export interface VerticalLineDrawing extends DrawingBase {
+  kind: 'vertical_line';
+  anchor: ChartAnchor;
+}
+
 /** Anchor placement is progressive, so most points are usually missing while the pattern is being plotted. */
 export interface HarmonicDrawing extends DrawingBase {
   kind: 'harmonic_xabcd';
@@ -62,9 +75,11 @@ export interface HarmonicDrawing extends DrawingBase {
 }
 
 export type TwoAnchorDrawing = TrendlineDrawing | FibRetracementDrawing | FibTimezoneDrawing | MeasureDrawing;
-export type Drawing = TwoAnchorDrawing | HarmonicDrawing;
+export type AxisLineDrawing = HorizontalLineDrawing | VerticalLineDrawing;
+export type Drawing = TwoAnchorDrawing | AxisLineDrawing | HarmonicDrawing;
 
 export const TWO_ANCHOR_KINDS: readonly TwoAnchorKind[] = ['trendline', 'fib_retracement', 'fib_timezone', 'measure'];
+export const AXIS_LINE_KINDS: readonly AxisLineKind[] = ['horizontal_line', 'vertical_line'];
 export const DEFAULT_FIB_LEVELS: readonly number[] = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 /** Fibonacci bar counts used for time zone projections, starting at 0 on the first anchor and 1 on the second. */
 export const FIB_TIMEZONE_STEPS: readonly number[] = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987];
@@ -74,7 +89,15 @@ export function isTwoAnchorTool(tool: ToolId): tool is TwoAnchorKind {
 }
 
 export function isTwoAnchor(drawing: Drawing): drawing is TwoAnchorDrawing {
-  return Array.isArray(drawing.anchors);
+  return (TWO_ANCHOR_KINDS as readonly string[]).includes(drawing.kind);
+}
+
+export function isAxisLineTool(tool: ToolId): tool is AxisLineKind {
+  return (AXIS_LINE_KINDS as readonly string[]).includes(tool);
+}
+
+export function isAxisLine(drawing: Drawing): drawing is AxisLineDrawing {
+  return drawing.kind === 'horizontal_line' || drawing.kind === 'vertical_line';
 }
 
 export function isHarmonic(drawing: Drawing): drawing is HarmonicDrawing {
@@ -103,6 +126,20 @@ export function createTwoAnchorDrawing(
     case 'measure':
       return { ...base, id: crypto.randomUUID(), kind, anchors };
   }
+}
+
+export function createAxisLineDrawing(
+  kind: AxisLineKind,
+  anchor: ChartAnchor,
+  scope: DrawingScope,
+  now: number = Date.now(),
+): AxisLineDrawing {
+  const base = { ...scope, schemaVersion: DRAWING_SCHEMA_VERSION, createdAt: now, updatedAt: now };
+  const id = crypto.randomUUID();
+  const copy = { ...anchor };
+  return kind === 'horizontal_line'
+    ? { ...base, id, kind, anchor: copy }
+    : { ...base, id, kind, anchor: copy };
 }
 
 export function createHarmonicDrawing(
@@ -144,6 +181,10 @@ export function cloneDrawing(
 
   if (isTwoAnchor(source)) {
     return { ...source, ...base, id: crypto.randomUUID(), anchors: [moved(source.anchors[0]), moved(source.anchors[1])] };
+  }
+  if (isAxisLine(source)) {
+    // Moving the hidden coordinate keeps paste/duplicate consistent without changing the line's visible axis value.
+    return { ...source, ...base, id: crypto.randomUUID(), anchor: moved(source.anchor) };
   }
   const anchors: HarmonicDrawing['anchors'] = {};
   for (const [point, anchor] of Object.entries(source.anchors) as [HarmonicPoint, ChartAnchor | undefined][]) {

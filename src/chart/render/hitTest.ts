@@ -8,8 +8,8 @@ import {
 import { distanceToSegment, lineEndpoints, pointInTriangle, toPoint, type Point, type Projected } from './geometry';
 import type { Projector } from './projector';
 
-/** `start`/`end` or `X`..`D` are draggable endpoint handles, `body` is the whole-drawing drag zone. */
-export type HandleId = 'start' | 'end' | 'body' | HarmonicPoint;
+/** `start`/`end`, `anchor`, or `X`..`D` are draggable handles; `body` is the whole-drawing drag zone. */
+export type HandleId = 'start' | 'end' | 'anchor' | 'body' | HarmonicPoint;
 
 export interface HitResult {
   drawingId: string;
@@ -76,6 +76,15 @@ export function hitTestDrawing(
   const tolerance = options.tolerance ?? HIT_TOLERANCE_PX;
   const parts = options.parts ?? 'all';
   const hit = (handle: HandleId): HitResult => ({ drawingId: drawing.id, handle });
+
+  if (drawing.kind === 'horizontal_line' || drawing.kind === 'vertical_line') {
+    const projected = project.anchor(drawing.anchor);
+    if (parts !== 'body' && near(projected, at, tolerance + HANDLE_BONUS_PX)) return hit('anchor');
+    if (parts === 'handle') return null;
+    const coordinate = drawing.kind === 'horizontal_line' ? projected.y : projected.x;
+    const distance = drawing.kind === 'horizontal_line' ? at.y : at.x;
+    return coordinate !== null && Math.abs(distance - coordinate) <= tolerance ? hit('body') : null;
+  }
 
   if (drawing.kind === 'harmonic_xabcd') {
     const projected: Partial<Record<HarmonicPoint, Point>> = {};

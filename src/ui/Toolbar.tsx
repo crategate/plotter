@@ -4,6 +4,7 @@ import { ASSET_CLASS_NAMES } from '../data/instruments';
 import { hotkeyLabels, labelChord, type HotkeyAction } from '../hotkeys/keymap';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import type { ToolId } from '../types/drawing';
+import { IndicatorMenu } from './IndicatorMenu';
 import { TIMEFRAME_SECONDS, type AssetClass, type SymbolInfo, type Timeframe } from '../types/market';
 
 interface ToolItem {
@@ -15,6 +16,8 @@ interface ToolItem {
 
 const TOOLS: readonly ToolItem[] = [
   { id: 'select', label: 'Select', action: 'tool_select' },
+  { id: 'horizontal_line', label: 'Horizontal Line', action: 'tool_horizontal_line' },
+  { id: 'vertical_line', label: 'Vertical Line', action: 'tool_vertical_line' },
   { id: 'trendline', label: 'Trendline', action: 'tool_trendline' },
   { id: 'fib_retracement', label: 'Fib Retracement', action: 'tool_fib_retracement' },
   { id: 'fib_timezone', label: 'Fib Timezone', action: 'tool_fib_timezone' },
@@ -39,12 +42,15 @@ function Hint() {
   const activeTool = useWorkspaceStore((state) => state.activeTool);
   const selectedId = useWorkspaceStore((state) => state.selectedDrawingId);
   if (activeTool === 'harmonic_xabcd') return <span>Click X, A, B, C, D to plot harmonic. Esc cancels.</span>;
+  if (activeTool === 'horizontal_line' || activeTool === 'vertical_line') {
+    return <span>Click once to place the line. Esc cancels.</span>;
+  }
   if (activeTool === 'trendline') return <span>Click two points (hold Shift to lock angle). Esc cancels.</span>;
   if (activeTool !== 'select') return <span>Click to set the first point, click again to finish. Esc cancels.</span>;
   if (selectedId !== null) {
     return (
       <span>
-        Drag line or endpoints. {labelChord('Mod+C')} copy, {labelChord('Mod+V')} paste, Shift+D duplicate, Del removes.
+        Drag line or handles. {labelChord('Mod+C')} copy, {labelChord('Mod+V')} paste, Shift+D duplicate, Del removes.
       </span>
     );
   }
@@ -116,6 +122,10 @@ export function Toolbar() {
           </button>
         ))}
       </div>
+
+      <div className="mx-1 h-5 w-px bg-zinc-800" />
+
+      <IndicatorMenu />
 
       <div className="mx-1 h-5 w-px bg-zinc-800" />
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { UTCTimestamp } from 'lightweight-charts';
 import { createStore } from 'zustand/vanilla';
 import { DEFAULT_WATCHLIST } from '../data/instruments';
-import { isTwoAnchor, type AnchorPair } from '../types/drawing';
+import { isAxisLine, isTwoAnchor, type AnchorPair } from '../types/drawing';
 import { TIMEFRAME_SECONDS } from '../types/market';
 import { HISTORY_LIMIT, PASTE_OFFSET_BARS, createWorkspaceState, type WorkspaceState } from './workspaceStore';
 
@@ -17,7 +17,9 @@ const newStore = () => createStore<WorkspaceState>()(createWorkspaceState);
 const ids = (store: WorkspaceState): (string | undefined)[] => store.drawings.map((drawing) => drawing.id);
 const startTimeOf = (store: WorkspaceState, id: string | null | undefined): number | undefined => {
   const drawing = store.drawings.find((candidate) => candidate.id === id);
-  return drawing !== undefined && isTwoAnchor(drawing) ? Number(drawing.anchors[0].time) : undefined;
+  if (drawing === undefined) return undefined;
+  if (isAxisLine(drawing)) return Number(drawing.anchor.time);
+  return isTwoAnchor(drawing) ? Number(drawing.anchors[0].time) : undefined;
 };
 
 describe('workspace store history', () => {
@@ -117,6 +119,18 @@ describe('workspace store history', () => {
     expect(store.getState().drawings).toHaveLength(10);
   });
 
+  it('supports undoable axis-line anchor updates without changing their kind', () => {
+    const store = newStore();
+    const id = store.getState().addAxisLineDrawing('horizontal_line', { time: START as UTCTimestamp, price: 100 });
+    store.getState().updateAxisLineAnchor(id, { time: START as UTCTimestamp, price: 120 });
+    expect(store.getState().drawings[0]).toMatchObject({ kind: 'horizontal_line', anchor: { time: START, price: 120 } });
+
+    store.getState().undo();
+    expect(store.getState().drawings[0]).toMatchObject({ kind: 'horizontal_line', anchor: { time: START, price: 100 } });
+    store.getState().redo();
+    expect(store.getState().drawings[0]).toMatchObject({ kind: 'horizontal_line', anchor: { time: START, price: 120 } });
+  });
+
   it('supports harmonic creation, anchor updates, and undoable trendline extensions', () => {
     const store = newStore();
     const lineId = store.getState().addTwoAnchorDrawing('trendline', pair());
@@ -180,6 +194,29 @@ describe('workspace store clipboard', () => {
     store.getState().paste();
     const fourth = store.getState().drawings[3]?.id;
     expect(startTimeOf(store.getState(), fourth)).toBe(START + PASTE_OFFSET_BARS * TIMEFRAME_SECONDS['15m']);
+  });
+
+  it('copies, pastes and duplicates a horizontal line at the same visible price', () => {
+    const store = newStore();
+    const source = store.getState().addAxisLineDrawing('horizontal_line', { time: START as UTCTimestamp, price: 100 });
+    store.getState().selectDrawing(source);
+    expect(store.getState().copySelected()).toBe(true);
+
+    const pasted = store.getState().paste();
+    const duplicate = store.getState().duplicateSelected();
+    const copies = store.getState().drawings.slice(1);
+    expect(copies).toHaveLength(2);
+    expect(copies.every((drawing) => isAxisLine(drawing) && drawing.anchor.price === 100)).toBe(true);
+    expect(startTimeOf(store.getState(), pasted)).toBe(START + PASTE_OFFSET_BARS * TIMEFRAME_SECONDS['1h']);
+    expect(startTimeOf(store.getState(), duplicate)).toBe(START + 2 * PASTE_OFFSET_BARS * TIMEFRAME_SECONDS['1h']);
+    expect(new Set(store.getState().drawings.map((drawing) => drawing.id)).size).toBe(3);
+
+    store.getState().removeDrawing(duplicate ?? '');
+    expect(store.getState().drawings).toHaveLength(2);
+    store.getState().undo();
+    expect(store.getState().drawings).toHaveLength(3);
+    store.getState().redo();
+    expect(store.getState().drawings).toHaveLength(2);
   });
 
   it('cuts the selected drawing and keeps it on the clipboard', () => {
@@ -259,5 +296,36 @@ describe('workspace store hydration and watchlist', () => {
     expect(store.getState().watchlistOpen).toBe(true);
     store.getState().toggleWatchlist();
     expect(store.getState().watchlistOpen).toBe(false);
+  });
+
+  it('hydrates, updates, adds and removes typed indicator settings', () => {
+    const store = newStore();
+    const custom = [{ id: 'custom-rsi', kind: 'rsi', period: 7, color: '#fff', enabled: false }] as const;
+    store.getState().hydrateWorkspace({ drawings: [], indicators: [...custom] });
+    expect(store.getState().indicators).toEqual(custom);
+
+    store.getState().toggleIndicator('custom-rsi');
+    expect(store.getState().indicators[0]).toMatchObject({ enabled: true });
+    store.getState().updateIndicator({ ...custom[0], period: 21, enabled: true });
+    expect(store.getState().indicators[0]).toMatchObject({ period: 21 });
+
+    store.getState().addIndicator('ema');
+    expect(store.getState().indicators.at(-1)).toMatchObject({ kind: 'ema', period: 20, enabled: true });
+    store.getState().removeIndicator('custom-rsi');
+    expect(store.getState().indicators.some((indicator) => indicator.id === 'custom-rsi')).toBe(false);
+  });
+
+  it('uses the asset-class default RS benchmark without overwriting a custom benchmark', () => {
+    const store = newStore();
+    store.getState().toggleIndicator('rs-spy');
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'BTCUSD' });
+
+    store.getState().setSymbol('AAPL');
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'SPY' });
+    const rs = store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength');
+    if (rs?.kind !== 'relative_strength') throw new Error('Missing RS config');
+    store.getState().updateIndicator({ ...rs, benchmark: 'QQQ' });
+    store.getState().setSymbol('BTCUSD');
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'QQQ' });
   });
 });

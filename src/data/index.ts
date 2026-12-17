@@ -1,5 +1,5 @@
 import type { MarketDatafeed } from '../types/market';
-import { MockDatafeed } from './mockDatafeed';
+import { CompositeDatafeed } from './compositeDatafeed';
 
-/** The single datafeed instance. Swap this binding to move from mock data to a real exchange or vendor adapter. */
-export const datafeed: MarketDatafeed = new MockDatafeed();
+/** US equities use Alpaca through the credential-keeping dev server; crypto uses Backpack's public API. */
+export const datafeed: MarketDatafeed = new CompositeDatafeed();

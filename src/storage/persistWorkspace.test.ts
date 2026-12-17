@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UTCTimestamp } from 'lightweight-charts';
 import { createStore } from 'zustand/vanilla';
 import { createWorkspaceState, type WorkspaceState } from '../store/workspaceStore';
-import { createTwoAnchorDrawing, DRAWING_SCHEMA_VERSION, type AnchorPair } from '../types/drawing';
+import { createAxisLineDrawing, createTwoAnchorDrawing, DRAWING_SCHEMA_VERSION, type AnchorPair } from '../types/drawing';
+import { DEFAULT_INDICATORS } from '../types/indicator';
 import { DevWorkspaceRepository } from './index';
 import { LocalStorageWorkspaceRepository } from './localStorageRepository';
 import { bindWorkspacePersistence, type PageLifecycle } from './persistWorkspace';
-import { parseSnapshot, type SaveOptions, type WorkspaceRepository, type WorkspaceSnapshot } from './repository';
+import { parseSnapshot, WORKSPACE_SCHEMA_VERSION, type SaveOptions, type WorkspaceRepository, type WorkspaceSnapshot } from './repository';
 
 const pair: AnchorPair = [
   { time: 1700000000 as UTCTimestamp, price: 100 },
@@ -74,7 +75,7 @@ describe('workspace persistence', () => {
 
     await vi.advanceTimersByTimeAsync(1);
     expect(repository.saved).toHaveLength(1);
-    expect(repository.saved[0]?.snapshot).toMatchObject({ workspaceId: 'default', schemaVersion: DRAWING_SCHEMA_VERSION });
+    expect(repository.saved[0]?.snapshot).toMatchObject({ workspaceId: 'default', schemaVersion: WORKSPACE_SCHEMA_VERSION });
     expect(repository.saved[0]?.snapshot.drawings.map((drawing) => drawing.kind)).toEqual(['trendline', 'measure']);
     expect(store.getState().persistenceStatus).toBe('saved');
 
@@ -120,11 +121,13 @@ describe('workspace persistence', () => {
     store.getState().setSymbol('NVDA');
     store.getState().setTimeframe('1D');
     store.getState().addToWatchlist('ORCL');
+    store.getState().toggleIndicator('rsi-14');
     await vi.advanceTimersByTimeAsync(100);
 
     expect(repository.saved).toHaveLength(1);
     expect(repository.saved[0]?.snapshot).toMatchObject({ symbol: 'NVDA', timeframe: '1D' });
     expect(repository.saved[0]?.snapshot.watchlist).toContain('ORCL');
+    expect(repository.saved[0]?.snapshot.indicators?.find((indicator) => indicator.id === 'rsi-14')).toMatchObject({ enabled: true });
   });
 
   it('waits for initial load before saving, so defaults never overwrite stored data', async () => {
@@ -236,12 +239,13 @@ describe('DevWorkspaceRepository and snapshot parsing', () => {
     expect(files.saved).toHaveLength(1);
   });
 
-  it('parses partial snapshots and drops mismatched schema versions or bad storage payloads', async () => {
+  it('parses v1 snapshots, preserves drawings, and supplies default indicators', async () => {
     expect(parseSnapshot({ workspaceId: 'default', schemaVersion: DRAWING_SCHEMA_VERSION, drawings: [] })).toEqual({
       workspaceId: 'default',
-      schemaVersion: DRAWING_SCHEMA_VERSION,
+      schemaVersion: WORKSPACE_SCHEMA_VERSION,
       drawings: [],
       savedAt: 0,
+      indicators: DEFAULT_INDICATORS,
     });
     expect(parseSnapshot({ workspaceId: 'default', schemaVersion: 999, drawings: [] })).toBeNull();
 
@@ -258,14 +262,23 @@ describe('DevWorkspaceRepository and snapshot parsing', () => {
 
     const snapshot: WorkspaceSnapshot = {
       workspaceId: 'default',
-      schemaVersion: DRAWING_SCHEMA_VERSION,
+      schemaVersion: WORKSPACE_SCHEMA_VERSION,
       drawings: [],
       symbol: 'SPY',
       timeframe: '1D',
       watchlist: ['SPY'],
+      indicators: DEFAULT_INDICATORS.map((indicator) => ({ ...indicator })),
       savedAt: 42,
     };
     await local.save(snapshot);
     expect(await local.load('default')).toEqual(snapshot);
+  });
+
+  it('round-trips axis-locked drawings through the current snapshot parser', () => {
+    const horizontal = createAxisLineDrawing('horizontal_line', pair[0], scope);
+    const vertical = createAxisLineDrawing('vertical_line', pair[1], scope);
+    const parsed = parseSnapshot({ workspaceId: 'default', schemaVersion: WORKSPACE_SCHEMA_VERSION, drawings: [horizontal, vertical] });
+    expect(parsed?.drawings).toEqual([horizontal, vertical]);
+    expect(parsed?.drawings[0]).toHaveProperty('anchor');
   });
 });

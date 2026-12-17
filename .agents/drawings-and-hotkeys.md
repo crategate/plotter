@@ -1,7 +1,8 @@
 # Drawings, Harmonic Validator & Hotkeys
 
-## Status (2026-12-08)
-- **Built and covered by tests**: `trendline` (with Shift 0°/45°/90° angle lock + Extend Left/Right controls), `fib_retracement`, `fib_timezone` (0-based sequence with baseline and signed direction), `measure`, and `harmonic_xabcd` (full 5-click interactive placement, live legs/ratios/PRZ candidate zones, shaded XAB/BCD triangles, matched pattern labels, draggable X/A/B/C/D vertices + body drag).
+## Status (2026-12-16)
+- **Built and covered by tests**: `horizontal_line`, `vertical_line`, `trendline` (with Shift 0°/45°/90° angle lock + Extend Left/Right controls), `fib_retracement`, `fib_timezone` (0-based sequence with baseline and signed direction), `measure`, and `harmonic_xabcd` (full 5-click interactive placement, live legs/ratios/PRZ candidate zones, shaded XAB/BCD triangles, matched pattern labels, draggable X/A/B/C/D vertices + body drag).
+- Axis lines use one-click placement, one handle, and axis-locked body drag: horizontal changes price only; vertical changes time only.
 - **TradingView placement workflow**: finishing any drawing automatically selects it and returns to `select` mode so it can be moved immediately. Hovering any drawing lights up its anchor handles. Capture-phase `pointerdown` ensures drawing clicks beat Lightweight Charts' drag handler.
 - **Editing**: undo/redo (`HISTORY_LIMIT = 100`), copy/cut/paste (offset 10 bars rightward per paste), duplicate, floating `SelectionBar` when a drawing is selected.
 - **Not started**: editing custom fib levels, drawing color/style picker, multi-select.
@@ -14,6 +15,7 @@ interface ChartAnchor {
   price: number;
 }
 ```
+- `horizontal_line` / `vertical_line`: one `anchor`; both coordinates persist but only the relevant axis drives visible geometry
 - `trendline`: 2 anchors, plus `extendLeft` and `extendRight` (toggled in `SelectionBar`)
 - `fib_retracement`: 2 anchors, `levels` (defaults `[0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]`)
 - `fib_timezone`: 2 anchors. Vertical lines at `FIB_TIMEZONE_STEPS` (`[0, 1, 2, 3, 5, 8, 13, 21, ...]`) along the signed bar interval, plus dashed baseline between anchors 0 and 1.
@@ -32,6 +34,8 @@ Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit comma
 
 | Chord | Action |
 | :--- | :--- |
+| `Alt+H` | Horizontal line |
+| `Alt+V` | Vertical line |
 | `Alt+T` | Trendline |
 | `Alt+F` | Fib retracement |
 | `Alt+Shift+F` | Fib time zone |

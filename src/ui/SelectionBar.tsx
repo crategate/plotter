@@ -4,6 +4,8 @@ import { useWorkspaceStore } from '../store/workspaceStore';
 import type { DrawingKind } from '../types/drawing';
 
 const KIND_LABELS: Record<DrawingKind, string> = {
+  horizontal_line: 'Horizontal Line',
+  vertical_line: 'Vertical Line',
   trendline: 'Trendline',
   fib_retracement: 'Fib Retracement',
   fib_timezone: 'Fib Timezone',

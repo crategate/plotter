@@ -1,6 +1,6 @@
-import { DRAWING_SCHEMA_VERSION } from '../types/drawing';
 import type { WorkspaceState, WorkspaceStore } from '../store/workspaceStore';
 import type { WorkspaceRepository, WorkspaceSnapshot } from './repository';
+import { WORKSPACE_SCHEMA_VERSION } from './repository';
 
 /** The part of `window` the binder needs. Injected so the Node tests can drive it. */
 export interface PageLifecycle {
@@ -11,10 +11,11 @@ export interface PageLifecycle {
 function toSnapshot(state: WorkspaceState): WorkspaceSnapshot {
   return {
     workspaceId: state.workspaceId,
-    schemaVersion: DRAWING_SCHEMA_VERSION,
+    schemaVersion: WORKSPACE_SCHEMA_VERSION,
     symbol: state.symbol,
     timeframe: state.timeframe,
     watchlist: state.watchlist,
+    indicators: state.indicators,
     drawings: state.drawings.filter((drawing) => drawing.workspaceId === state.workspaceId),
     savedAt: Date.now(),
   };
@@ -27,7 +28,8 @@ function changed(state: WorkspaceState, prev: WorkspaceState): boolean {
     state.workspaceId !== prev.workspaceId ||
     state.symbol !== prev.symbol ||
     state.timeframe !== prev.timeframe ||
-    state.watchlist !== prev.watchlist
+    state.watchlist !== prev.watchlist ||
+    state.indicators !== prev.indicators
   );
 }
 

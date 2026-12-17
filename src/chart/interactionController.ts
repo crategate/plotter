@@ -2,10 +2,13 @@ import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
 import type { StoreApi } from 'zustand/vanilla';
 import {
   HARMONIC_POINTS,
+  isAxisLine,
+  isAxisLineTool,
   isHarmonic,
   isTwoAnchor,
   isTwoAnchorTool,
   type AnchorPair,
+  type AxisLineKind,
   type ChartAnchor,
   type HarmonicAnchors,
   type HarmonicPoint,
@@ -29,6 +32,15 @@ type TwoAnchorDrag = {
   anchors: AnchorPair;
 };
 
+type AxisLineDrag = {
+  kind: 'axis_line';
+  drawingKind: AxisLineKind;
+  drawingId: string;
+  handle: 'anchor' | 'body';
+  original: ChartAnchor;
+  anchor: ChartAnchor;
+};
+
 type HarmonicDrag = {
   kind: 'harmonic';
   drawingId: string;
@@ -38,7 +50,7 @@ type HarmonicDrag = {
   anchors: HarmonicAnchors;
 };
 
-type DragState = TwoAnchorDrag | HarmonicDrag;
+type DragState = TwoAnchorDrag | AxisLineDrag | HarmonicDrag;
 
 type Placement =
   | { kind: TwoAnchorKind; anchors: AnchorPair }
@@ -126,7 +138,7 @@ export class ChartInteractionController {
 
   private toolArmed(): boolean {
     const tool = this.store.getState().activeTool;
-    return isTwoAnchorTool(tool) || tool === 'harmonic_xabcd';
+    return isTwoAnchorTool(tool) || isAxisLineTool(tool) || tool === 'harmonic_xabcd';
   }
 
   private onPointerDown = (event: PointerEvent): void => {
@@ -143,6 +155,19 @@ export class ChartInteractionController {
       } else {
         this.finishTwoAnchorPlacement(this.placement, at, event.shiftKey);
       }
+      return;
+    }
+
+    // Viewport-spanning axis lines finish in one click.
+    if (isAxisLineTool(state.activeTool)) {
+      const anchor = this.snap(at);
+      if (anchor === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const id = state.addAxisLineDrawing(state.activeTool, anchor);
+      state.setActiveTool('select');
+      state.selectDrawing(id);
+      this.syncCursor();
       return;
     }
 
@@ -190,6 +215,15 @@ export class ChartInteractionController {
         originPosition: this.positionAt(at),
         original: [first, second],
         anchors: [{ ...first }, { ...second }],
+      };
+    } else if (isAxisLine(drawing) && (hit.handle === 'anchor' || hit.handle === 'body')) {
+      this.drag = {
+        kind: 'axis_line',
+        drawingKind: drawing.kind,
+        drawingId: drawing.id,
+        handle: hit.handle,
+        original: { ...drawing.anchor },
+        anchor: { ...drawing.anchor },
       };
     } else if (isHarmonic(drawing) && (hit.handle === 'body' || (HARMONIC_POINTS as readonly string[]).includes(hit.handle))) {
       this.drag = {
@@ -252,6 +286,19 @@ export class ChartInteractionController {
       return;
     }
 
+    if (drag.kind === 'axis_line') {
+      // Both body and handle drags are axis locked; the hidden coordinate never changes.
+      if (drag.drawingKind === 'horizontal_line') {
+        const price = this.priceAt(at.y);
+        if (price !== null) drag.anchor = { time: drag.original.time, price };
+      } else {
+        const time = this.timeAt(at.x);
+        if (time !== null) drag.anchor = { time, price: drag.original.price };
+      }
+      this.primitive.setOverride(drag.drawingId, drag.anchor);
+      return;
+    }
+
     if (drag.handle === 'body') {
       const position = this.positionAt(at);
       if (drag.originPosition !== null && position !== null) {
@@ -273,6 +320,8 @@ export class ChartInteractionController {
     this.unlockChart();
     if (drag.kind === 'two_anchor') {
       this.store.getState().updateDrawingAnchors(drag.drawingId, drag.anchors);
+    } else if (drag.kind === 'axis_line') {
+      this.store.getState().updateAxisLineAnchor(drag.drawingId, drag.anchor);
     } else {
       this.store.getState().updateHarmonicAnchors(drag.drawingId, drag.anchors);
     }

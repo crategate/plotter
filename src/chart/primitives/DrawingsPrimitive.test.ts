@@ -1,6 +1,6 @@
 import type { UTCTimestamp } from 'lightweight-charts';
 import { describe, expect, it } from 'vitest';
-import { createTwoAnchorDrawing, type AnchorPair, type Drawing } from '../../types/drawing';
+import { createAxisLineDrawing, createTwoAnchorDrawing, type AnchorPair, type Drawing } from '../../types/drawing';
 import { attachToFakeChart, fakeRenderTarget } from '../../test/chartFakes';
 import { DrawingsPrimitive } from './DrawingsPrimitive';
 
@@ -84,6 +84,8 @@ describe('DrawingsPrimitive', () => {
       overlappingFib(),
       createTwoAnchorDrawing('fib_timezone', pair(0, 100, 120, 100), scope),
       createTwoAnchorDrawing('measure', pair(600, 200, 1800, 500), scope),
+      createAxisLineDrawing('horizontal_line', { time: 600 as UTCTimestamp, price: 250 }, scope),
+      createAxisLineDrawing('vertical_line', { time: 1200 as UTCTimestamp, price: 250 }, scope),
       // Anchors past the loaded bars exercise the extrapolation path.
       createTwoAnchorDrawing('trendline', pair(9000, 100, 10800, 300), scope),
       harmonic,
@@ -92,6 +94,7 @@ describe('DrawingsPrimitive', () => {
     primitive.setSelected(drawings[0].id);
     primitive.setHovered(harmonic.id);
     primitive.setOverride(drawings[2].id, pair(0, 100, 240, 100));
+    primitive.setOverride(drawings[4].id, { time: 600 as UTCTimestamp, price: 300 });
     primitive.setOverride(harmonic.id, { ...harmonic.anchors, D: { time: 2460 as UTCTimestamp, price: 125 } });
     primitive.setPending('harmonic_xabcd', { X: harmonic.anchors.X, A: harmonic.anchors.A, B: harmonic.anchors.B });
     expect(() => primitive.draw(fakeRenderTarget(1000, 600))).not.toThrow();
@@ -100,6 +103,10 @@ describe('DrawingsPrimitive', () => {
     expect(() => primitive.draw(fakeRenderTarget(1000, 600))).not.toThrow();
     // The preview is grabbable like any other drawing while it is on screen.
     expect(primitive.hitTestAt(200, 200)?.handle).toBe('end');
+
+    primitive.setPending('vertical_line', { time: 2400 as UTCTimestamp, price: 100 });
+    expect(() => primitive.draw(fakeRenderTarget(1000, 600))).not.toThrow();
+    expect(primitive.hitTestAt(400, 50)?.handle).toBe('body');
   });
 
   it('ignores work and hit tests once detached', () => {

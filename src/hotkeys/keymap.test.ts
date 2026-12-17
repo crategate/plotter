@@ -61,6 +61,8 @@ const MAC = 'Cmd';
 describe('hotkey chords', () => {
   it('puts every chart-marking tool on Alt+<key>', () => {
     expect(chordOf(key('t', { altKey: true }))).toBe('Alt+T');
+    expect(resolveHotkey(key('h', { altKey: true }))).toBe('tool_horizontal_line');
+    expect(resolveHotkey(key('v', { altKey: true }))).toBe('tool_vertical_line');
     expect(resolveHotkey(key('t', { altKey: true }))).toBe('tool_trendline');
     expect(resolveHotkey(key('f', { altKey: true }))).toBe('tool_fib_retracement');
     expect(resolveHotkey(key('f', { altKey: true, shiftKey: true }))).toBe('tool_fib_timezone');
@@ -68,6 +70,9 @@ describe('hotkey chords', () => {
     expect(resolveHotkey(key('x', { altKey: true }))).toBe('tool_harmonic_xabcd');
     // Bare keys do not accidentally arm chart-marking tools.
     expect(resolveHotkey(key('t'))).toBeNull();
+    expect(resolveHotkey(key('h'))).toBeNull();
+    // Bare V remains the select tool; only Alt+V arms a vertical line.
+    expect(resolveHotkey(key('v'))).toBe('tool_select');
     expect(resolveHotkey(key('f'))).toBeNull();
     expect(resolveHotkey(key('m'))).toBeNull();
     expect(resolveHotkey(key('x'))).toBeNull();
@@ -106,6 +111,8 @@ describe('hotkey chords', () => {
   it('matches Alt chords by physical key, since Option turns letters into symbols on macOS', () => {
     expect(chordOf(key('†', { altKey: true, code: 'KeyT' }))).toBe('Alt+T');
     expect(resolveHotkey(key('†', { altKey: true, code: 'KeyT' }))).toBe('tool_trendline');
+    expect(resolveHotkey(key('˙', { altKey: true, code: 'KeyH' }))).toBe('tool_horizontal_line');
+    expect(resolveHotkey(key('√', { altKey: true, code: 'KeyV' }))).toBe('tool_vertical_line');
     expect(resolveHotkey(key('ƒ', { altKey: true, code: 'KeyF' }))).toBe('tool_fib_retracement');
     expect(resolveHotkey(key('≈', { altKey: true, code: 'KeyX' }))).toBe('tool_harmonic_xabcd');
     expect(resolveHotkey(key('µ', { altKey: true, code: 'KeyM' }))).toBe('tool_measure');
@@ -153,6 +160,8 @@ describe('hotkey chords', () => {
 
   it('formats platform labels for tooltips', () => {
     expect(hotkeyLabels('tool_trendline')).toEqual(['Alt+T']);
+    expect(hotkeyLabels('tool_horizontal_line')).toEqual(['Alt+H']);
+    expect(hotkeyLabels('tool_vertical_line')).toEqual(['Alt+V']);
     expect(hotkeyLabels('tool_fib_retracement')).toEqual(['Alt+F']);
     expect(hotkeyLabels('tool_fib_timezone')).toEqual(['Alt+Shift+F']);
     expect(hotkeyLabels('tool_measure')).toEqual(['Alt+M']);
@@ -170,10 +179,14 @@ describe('hotkey actions', () => {
   ];
   const newStore = () => createStore<WorkspaceState>()(createWorkspaceState);
 
-  it('arms drawing tools (including harmonic) and cancels back to select', () => {
+  it('arms drawing tools (including axis lines and harmonic) and cancels back to select', () => {
     const store = newStore();
     let cancelled = 0;
 
+    expect(applyHotkey('tool_horizontal_line', store.getState(), null)).toBe(true);
+    expect(store.getState().activeTool).toBe('horizontal_line');
+    expect(applyHotkey('tool_vertical_line', store.getState(), null)).toBe(true);
+    expect(store.getState().activeTool).toBe('vertical_line');
     expect(applyHotkey('tool_harmonic_xabcd', store.getState(), null)).toBe(true);
     expect(store.getState().activeTool).toBe('harmonic_xabcd');
     expect(applyHotkey('cancel', store.getState(), () => (cancelled += 1))).toBe(true);

@@ -8,11 +8,15 @@ import type {
   Time,
 } from 'lightweight-charts';
 import {
+  createAxisLineDrawing,
   createHarmonicDrawing,
   createTwoAnchorDrawing,
+  isAxisLine,
   isHarmonic,
   isTwoAnchor,
   type AnchorPair,
+  type AxisLineKind,
+  type ChartAnchor,
   type Drawing,
   type DrawingKind,
   type HarmonicAnchors,
@@ -40,7 +44,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private drawings: readonly Drawing[] = [];
   private selectedId: string | null = null;
   private hoveredId: string | null = null;
-  private overrides = new Map<string, AnchorPair | HarmonicAnchors>();
+  private overrides = new Map<string, AnchorPair | HarmonicAnchors | ChartAnchor>();
   private pending: Drawing | null = null;
   private meta: SeriesMeta = { barSeconds: 0, lastTime: null, count: 0 };
   private viewport: Viewport = { width: 0, height: 0 };
@@ -124,7 +128,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /** Swaps a committed drawing's anchors for the duration of a drag. The commit goes through the store. */
-  setOverride(id: string, anchors: AnchorPair | HarmonicAnchors): void {
+  setOverride(id: string, anchors: AnchorPair | HarmonicAnchors | ChartAnchor): void {
     this.overrides.set(id, anchors);
     this.invalidate();
   }
@@ -136,13 +140,21 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   /** Shows the in-progress drawing while a tool is being placed. */
   setPending(kind: null): void;
   setPending(kind: TwoAnchorKind, anchors: AnchorPair): void;
+  setPending(kind: AxisLineKind, anchor: ChartAnchor): void;
   setPending(kind: 'harmonic_xabcd', anchors: HarmonicAnchors): void;
-  setPending(kind: DrawingKind | null, anchors?: AnchorPair | HarmonicAnchors): void {
+  setPending(kind: DrawingKind | null, anchors?: AnchorPair | HarmonicAnchors | ChartAnchor): void {
     if (kind === null || anchors === undefined) {
       this.pending = null;
-    } else if (kind === 'harmonic_xabcd' && !Array.isArray(anchors)) {
+    } else if (kind === 'harmonic_xabcd' && !Array.isArray(anchors) && !('time' in anchors)) {
       this.pending = { ...createHarmonicDrawing(anchors, PENDING_SCOPE), id: PENDING_ID };
-    } else if (kind !== 'harmonic_xabcd' && Array.isArray(anchors)) {
+    } else if ((kind === 'horizontal_line' || kind === 'vertical_line') && !Array.isArray(anchors) && 'time' in anchors) {
+      this.pending = { ...createAxisLineDrawing(kind, anchors, PENDING_SCOPE), id: PENDING_ID };
+    } else if (
+      kind !== 'harmonic_xabcd' &&
+      kind !== 'horizontal_line' &&
+      kind !== 'vertical_line' &&
+      Array.isArray(anchors)
+    ) {
       this.pending = { ...createTwoAnchorDrawing(kind, anchors, PENDING_SCOPE), id: PENDING_ID };
     } else {
       this.pending = null;
@@ -202,8 +214,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     const list = this.drawings.map((drawing) => {
       const override = this.overrides.get(drawing.id);
       if (override === undefined) return drawing;
+      if (isAxisLine(drawing) && !Array.isArray(override) && 'time' in override) return { ...drawing, anchor: override };
       if (isTwoAnchor(drawing) && Array.isArray(override)) return { ...drawing, anchors: override };
-      if (isHarmonic(drawing) && !Array.isArray(override)) return { ...drawing, anchors: override };
+      if (isHarmonic(drawing) && !Array.isArray(override) && !('time' in override)) return { ...drawing, anchors: override };
       return drawing;
     });
     if (this.pending !== null) list.push(this.pending);

@@ -3,6 +3,7 @@ import {
   FIB_TIMEZONE_STEPS,
   HARMONIC_POINTS,
   type Drawing,
+  type AxisLineDrawing,
   type FibRetracementDrawing,
   type FibTimezoneDrawing,
   type HarmonicDrawing,
@@ -113,6 +114,22 @@ function drawLabel(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, left + padX, y);
+}
+
+function drawAxisLine(drawing: AxisLineDrawing, projected: Projected, frame: Frame): void {
+  if (frame.phase !== 'geometry') return;
+  const coordinate = drawing.kind === 'horizontal_line' ? projected.y : projected.x;
+  if (coordinate === null) return;
+  stroke(frame, frame.selected ? COLORS.selected : COLORS.line, frame.selected ? 2 : 1.5);
+  frame.ctx.beginPath();
+  if (drawing.kind === 'horizontal_line') {
+    frame.ctx.moveTo(0, coordinate);
+    frame.ctx.lineTo(frame.width, coordinate);
+  } else {
+    frame.ctx.moveTo(coordinate, 0);
+    frame.ctx.lineTo(coordinate, frame.height);
+  }
+  frame.ctx.stroke();
 }
 
 function drawTrendline(drawing: TrendlineDrawing, pa: Projected, pb: Projected, frame: Frame): void {
@@ -388,6 +405,12 @@ function drawHandles(points: Projected[], frame: Frame): void {
 
 /** Draws one drawing. Geometry and labels are separate passes so text stays crisp on HiDPI screens. */
 export function drawDrawing(drawing: Drawing, frame: Frame): void {
+  if (drawing.kind === 'horizontal_line' || drawing.kind === 'vertical_line') {
+    const projected = frame.project.anchor(drawing.anchor);
+    drawAxisLine(drawing, projected, frame);
+    if (frame.phase === 'geometry' && (frame.selected || frame.hovered === true)) drawHandles([projected], frame);
+    return;
+  }
   if (drawing.kind === 'harmonic_xabcd') {
     drawHarmonic(drawing, frame);
     return;

@@ -1,8 +1,9 @@
 import { CandlestickSeries, ColorType, createChart, type IChartApi, type ISeriesApi, type Logical } from 'lightweight-charts';
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { datafeed } from '../data';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { ChartInteractionController } from './interactionController';
+import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
@@ -23,6 +24,8 @@ interface Props {
  */
 export function ChartCanvas({ controllerRef }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const symbol = useWorkspaceStore((state) => state.symbol);
   const timeframe = useWorkspaceStore((state) => state.timeframe);
 
@@ -53,10 +56,30 @@ export function ChartCanvas({ controllerRef }: Props) {
     });
 
     const primitive = new DrawingsPrimitive();
+    const indicators = new IndicatorManager(chart);
     series.attachPrimitive(primitive);
     const controller = new ChartInteractionController(container, chart, series, primitive, useWorkspaceStore);
     controller.attach();
     controllerRef.current = controller;
+
+    let disposed = false;
+    let bars: Awaited<ReturnType<typeof datafeed.getBars>> = [];
+    const benchmarks: Record<string, Awaited<ReturnType<typeof datafeed.getBars>>> = {};
+    const pendingBenchmarks = new Set<string>();
+    const syncIndicators = () => {
+      const configs = useWorkspaceStore.getState().indicators;
+      indicators.update(configs, bars, benchmarks);
+      for (const config of configs) {
+        if (config.kind !== 'relative_strength' || !config.enabled || benchmarks[config.benchmark] !== undefined || pendingBenchmarks.has(config.benchmark)) continue;
+        pendingBenchmarks.add(config.benchmark);
+        void datafeed.getBars(config.benchmark, timeframe).then((benchmarkBars) => {
+          benchmarks[config.benchmark] = benchmarkBars;
+          if (!disposed) indicators.update(useWorkspaceStore.getState().indicators, bars, benchmarks);
+        }).catch((reason: unknown) => {
+          if (!disposed) setError(`Could not load ${config.benchmark} benchmark: ${reason instanceof Error ? reason.message : 'request failed'}`);
+        }).finally(() => pendingBenchmarks.delete(config.benchmark));
+      }
+    };
 
     // Chart -> canvas sync is a transient store subscription, not a React re-render.
     const syncDrawings = () => primitive.setDrawings(useWorkspaceStore.getState().drawings.filter((d) => d.symbol === symbol));
@@ -66,15 +89,18 @@ export function ChartCanvas({ controllerRef }: Props) {
     const unsubscribe = useWorkspaceStore.subscribe((state, prev) => {
       if (state.drawings !== prev.drawings) syncDrawings();
       if (state.selectedDrawingId !== prev.selectedDrawingId) syncSelection();
+      if (state.indicators !== prev.indicators) syncIndicators();
       if (state.activeTool !== prev.activeTool) {
         if (state.activeTool === 'select') controller.cancel();
         controller.syncCursor();
       }
     });
 
-    let disposed = false;
-    void datafeed.getBars(symbol, timeframe).then((bars) => {
+    setLoading(true);
+    setError(null);
+    void datafeed.getBars(symbol, timeframe).then((loadedBars) => {
       if (disposed) return;
+      bars = loadedBars;
       const lastClose = bars.at(-1)?.close ?? 100;
       const subDollar = Math.abs(lastClose) < 2;
       series.applyOptions({
@@ -82,22 +108,39 @@ export function ChartCanvas({ controllerRef }: Props) {
       });
       series.setData(bars);
       controller.setBars(bars);
+      syncIndicators();
+      setLoading(false);
       // Open on the most recent 150 bars, leaving 12 bars of whitespace to the right for projections.
       chart.timeScale().setVisibleLogicalRange({
         from: Math.max(0, bars.length - 150) as Logical,
         to: (bars.length + 12) as Logical,
       });
+    }).catch((reason: unknown) => {
+      if (disposed) return;
+      setLoading(false);
+      setError(reason instanceof Error ? reason.message : 'Could not load market data.');
     });
 
     return () => {
       disposed = true;
       unsubscribe();
       controller.dispose();
+      indicators.dispose();
       controllerRef.current = null;
       series.detachPrimitive(primitive);
       chart.remove();
     };
   }, [symbol, timeframe, controllerRef]);
 
-  return <div ref={containerRef} className="h-full w-full" style={{ touchAction: 'none' }} />;
+  return (
+    <div className="relative h-full w-full">
+      <div ref={containerRef} className="h-full w-full" style={{ touchAction: 'none' }} />
+      {loading && <div className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-zinc-500">Loading {symbol} {timeframe}…</div>}
+      {error !== null && (
+        <div role="alert" className="absolute left-3 right-3 top-3 rounded border border-rose-900 bg-zinc-950/95 px-3 py-2 text-xs text-rose-300">
+          {error}
+        </div>
+      )}
+    </div>
+  );
 }

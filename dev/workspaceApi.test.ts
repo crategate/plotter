@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createServer, type ViteDevServer } from 'vite';
 import { HttpWorkspaceRepository } from '../src/storage/httpRepository';
 import type { WorkspaceSnapshot } from '../src/storage/repository';
+import { DEFAULT_INDICATORS } from '../src/types/indicator';
 import { plotterWorkspacePlugin, serveWorkspace, WorkspaceFiles, workspaceDataDir, workspaceIdAt } from './workspaceApi';
 
 const SNAPSHOT: WorkspaceSnapshot = {
@@ -104,7 +105,7 @@ describe('workspace API on the dev server', () => {
     expect(await repository.load('default')).toBeNull();
 
     await repository.save(SNAPSHOT, { keepalive: true });
-    expect(await repository.load('default')).toEqual(SNAPSHOT);
+    expect(await repository.load('default')).toEqual({ ...SNAPSHOT, schemaVersion: 2, indicators: DEFAULT_INDICATORS });
     expect(JSON.parse(await readFile(join(dir, 'data', 'default.json'), 'utf8'))).toEqual(SNAPSHOT);
     expect(await repository.load('missing')).toBeNull();
   });

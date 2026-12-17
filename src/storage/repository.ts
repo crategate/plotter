@@ -1,5 +1,8 @@
-import { DRAWING_SCHEMA_VERSION, type Drawing } from '../types/drawing';
+import { DRAWING_SCHEMA_VERSION, HARMONIC_POINTS, TWO_ANCHOR_KINDS, type Drawing } from '../types/drawing';
+import { DEFAULT_INDICATORS, type IndicatorConfig } from '../types/indicator';
 import { isTimeframe, type Timeframe } from '../types/market';
+
+export const WORKSPACE_SCHEMA_VERSION = 2;
 
 export interface WorkspaceSnapshot {
   workspaceId: string;
@@ -10,6 +13,7 @@ export interface WorkspaceSnapshot {
   symbol?: string;
   timeframe?: Timeframe;
   watchlist?: string[];
+  indicators?: IndicatorConfig[];
 }
 
 export interface SaveOptions {
@@ -28,31 +32,90 @@ export interface WorkspaceRepository {
 }
 
 const isString = (value: unknown): value is string => typeof value === 'string';
+const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+function isAnchor(value: unknown): boolean {
+  return isRecord(value) && isFiniteNumber(value.time) && isFiniteNumber(value.price);
+}
 
 export function isDrawing(value: unknown): value is Drawing {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return isString(candidate.id) && isString(candidate.kind) && isString(candidate.symbol);
+  if (!isRecord(value)) return false;
+  if (!isString(value.id) || !isString(value.kind) || !isString(value.symbol)) return false;
+  if (!isString(value.workspaceId) || !isString(value.ownerId) || value.schemaVersion !== DRAWING_SCHEMA_VERSION) return false;
+  if (!isFiniteNumber(value.createdAt) || !isFiniteNumber(value.updatedAt)) return false;
+  if (value.kind === 'harmonic_xabcd') {
+    const anchors = value.anchors;
+    return isRecord(anchors) && HARMONIC_POINTS.every((point) => {
+      const anchor = anchors[point];
+      return anchor === undefined || isAnchor(anchor);
+    });
+  }
+  if (!(TWO_ANCHOR_KINDS as readonly string[]).includes(value.kind) && value.kind !== 'horizontal_line' && value.kind !== 'vertical_line') return false;
+  if (value.kind === 'horizontal_line' || value.kind === 'vertical_line') return isAnchor(value.anchor);
+  if (!Array.isArray(value.anchors) || value.anchors.length !== 2 || !value.anchors.every(isAnchor)) return false;
+  if (value.kind === 'trendline') return typeof value.extendLeft === 'boolean' && typeof value.extendRight === 'boolean';
+  if (value.kind === 'fib_retracement') {
+    return Array.isArray(value.levels) && value.levels.every(isFiniteNumber);
+  }
+  return true;
+}
+
+function parseIndicator(value: unknown): IndicatorConfig | null {
+  if (!isRecord(value) || !isString(value.id) || !isString(value.kind) || typeof value.enabled !== 'boolean') return null;
+  const base = { id: value.id, enabled: value.enabled };
+  const color = isString(value.color) ? value.color : '#38bdf8';
+  switch (value.kind) {
+    case 'sma':
+    case 'ema':
+      return isFiniteNumber(value.period) && Number.isInteger(value.period) && value.period > 0
+        ? { ...base, kind: value.kind, period: value.period, color }
+        : null;
+    case 'bollinger':
+      return isFiniteNumber(value.period) && Number.isInteger(value.period) && value.period > 0 && isFiniteNumber(value.deviations) && value.deviations > 0
+        ? { ...base, kind: value.kind, period: value.period, deviations: value.deviations, color }
+        : null;
+    case 'rsi':
+      return isFiniteNumber(value.period) && Number.isInteger(value.period) && value.period > 0
+        ? { ...base, kind: value.kind, period: value.period, color }
+        : null;
+    case 'macd':
+      return isFiniteNumber(value.fastPeriod) && isFiniteNumber(value.slowPeriod) && isFiniteNumber(value.signalPeriod)
+        && [value.fastPeriod, value.slowPeriod, value.signalPeriod].every((period) => Number.isInteger(period) && period > 0)
+        ? { ...base, kind: value.kind, fastPeriod: value.fastPeriod, slowPeriod: value.slowPeriod, signalPeriod: value.signalPeriod }
+        : null;
+    case 'dmi':
+      return isFiniteNumber(value.period) && Number.isInteger(value.period) && value.period > 0
+        ? { ...base, kind: value.kind, period: value.period }
+        : null;
+    case 'relative_strength':
+      return isString(value.benchmark) && value.benchmark.length > 0
+        ? { ...base, kind: value.kind, benchmark: value.benchmark, color }
+        : null;
+    default:
+      return null;
+  }
 }
 
 /**
- * Reads a snapshot of any age. Fields that are missing or malformed are left
- * out rather than failing the load. Returns null when it is not a snapshot
- * this version can read.
+ * Reads current and v1 snapshots. Adding indicator settings is a workspace
+ * migration, not a drawing migration: existing drawings survive unchanged.
  */
 export function parseSnapshot(value: unknown): WorkspaceSnapshot | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const candidate = value as Record<string, unknown>;
-  // Snapshots from another schema version are dropped until a migration exists.
-  if (!isString(candidate.workspaceId) || candidate.schemaVersion !== DRAWING_SCHEMA_VERSION) return null;
-  if (candidate.drawings !== undefined && !Array.isArray(candidate.drawings)) return null;
+  if (!isRecord(value)) return null;
+  if (!isString(value.workspaceId) || (value.schemaVersion !== 1 && value.schemaVersion !== WORKSPACE_SCHEMA_VERSION)) return null;
+  if (value.drawings !== undefined && !Array.isArray(value.drawings)) return null;
+  const indicators = Array.isArray(value.indicators)
+    ? value.indicators.map(parseIndicator).filter((indicator) => indicator !== null)
+    : DEFAULT_INDICATORS.map((indicator) => ({ ...indicator }));
   return {
-    workspaceId: candidate.workspaceId,
-    schemaVersion: DRAWING_SCHEMA_VERSION,
-    drawings: Array.isArray(candidate.drawings) ? candidate.drawings.filter(isDrawing) : [],
-    savedAt: typeof candidate.savedAt === 'number' ? candidate.savedAt : 0,
-    ...(isString(candidate.symbol) ? { symbol: candidate.symbol } : {}),
-    ...(isTimeframe(candidate.timeframe) ? { timeframe: candidate.timeframe } : {}),
-    ...(Array.isArray(candidate.watchlist) ? { watchlist: candidate.watchlist.filter(isString) } : {}),
+    workspaceId: value.workspaceId,
+    schemaVersion: WORKSPACE_SCHEMA_VERSION,
+    drawings: Array.isArray(value.drawings) ? value.drawings.filter(isDrawing) : [],
+    savedAt: typeof value.savedAt === 'number' ? value.savedAt : 0,
+    ...(isString(value.symbol) ? { symbol: value.symbol } : {}),
+    ...(isTimeframe(value.timeframe) ? { timeframe: value.timeframe } : {}),
+    ...(Array.isArray(value.watchlist) ? { watchlist: value.watchlist.filter(isString) } : {}),
+    indicators,
   };
 }

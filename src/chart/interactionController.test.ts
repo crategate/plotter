@@ -1,7 +1,7 @@
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
 import { describe, expect, it } from 'vitest';
 import { createStore } from 'zustand/vanilla';
-import { isHarmonic, isTwoAnchor, type AnchorPair } from '../types/drawing';
+import { isAxisLine, isHarmonic, isTwoAnchor, type AnchorPair } from '../types/drawing';
 import { createWorkspaceState, type WorkspaceState } from '../store/workspaceStore';
 import { attachToFakeChart, fakeBars } from '../test/chartFakes';
 import { ChartInteractionController } from './interactionController';
@@ -139,6 +139,75 @@ describe('ChartInteractionController', () => {
       [0, 100],
       [1860, 310],
     ]);
+  });
+
+  it('places horizontal and vertical lines with one click, selects them, and returns to select', () => {
+    const { container, store } = harness();
+
+    store.getState().setActiveTool('horizontal_line');
+    container.dispatchEvent(pointer('pointerdown', 100, 500));
+    const horizontal = store.getState().drawings[0];
+    expect(horizontal).toMatchObject({
+      kind: 'horizontal_line',
+      anchor: { time: 600, price: 100 },
+    });
+    expect(store.getState().activeTool).toBe('select');
+    expect(store.getState().selectedDrawingId).toBe(horizontal?.id);
+
+    store.getState().setActiveTool('vertical_line');
+    container.dispatchEvent(pointer('pointerdown', 200, 400));
+    const vertical = store.getState().drawings[1];
+    expect(vertical).toMatchObject({
+      kind: 'vertical_line',
+      anchor: { time: 1200, price: 200 },
+    });
+    expect(store.getState().activeTool).toBe('select');
+    expect(store.getState().selectedDrawingId).toBe(vertical?.id);
+  });
+
+  it('drags a horizontal line only in price, with one handle and one commit per gesture', () => {
+    const { container, store, primitive } = harness();
+    const id = store.getState().addAxisLineDrawing('horizontal_line', { time: 600 as UTCTimestamp, price: 100 });
+
+    expect(primitive.hitTestAt(100, 500)).toEqual({ drawingId: id, handle: 'anchor' });
+    expect(primitive.hitTestAt(900, 500)).toEqual({ drawingId: id, handle: 'body' });
+
+    container.dispatchEvent(pointer('pointerdown', 900, 500));
+    const midCommits = countCommits(store, () => {
+      container.dispatchEvent(pointer('pointermove', 700, 450));
+      container.dispatchEvent(pointer('pointermove', 400, 440));
+    });
+    expect(midCommits).toBe(0);
+    expect(primitive.hitTestAt(900, 440)?.handle).toBe('body');
+    container.dispatchEvent(pointer('pointerup', 400, 440));
+
+    let drawing = store.getState().drawings[0];
+    expect(isAxisLine(drawing) ? drawing.anchor : null).toEqual({ time: 600, price: 160 });
+
+    // The handle is locked to price too: horizontal pointer motion changes nothing visible or persisted.
+    container.dispatchEvent(pointer('pointerdown', 100, 440));
+    container.dispatchEvent(pointer('pointermove', 400, 400));
+    container.dispatchEvent(pointer('pointerup', 400, 400));
+    drawing = store.getState().drawings[0];
+    expect(isAxisLine(drawing) ? drawing.anchor : null).toEqual({ time: 600, price: 200 });
+  });
+
+  it('drags a vertical line only in time from its body and handle', () => {
+    const { container, store } = harness();
+    const id = store.getState().addAxisLineDrawing('vertical_line', { time: 600 as UTCTimestamp, price: 100 });
+    store.getState().selectDrawing(id);
+
+    container.dispatchEvent(pointer('pointerdown', 100, 50));
+    container.dispatchEvent(pointer('pointermove', 200, 70));
+    container.dispatchEvent(pointer('pointerup', 200, 70));
+    let drawing = store.getState().drawings[0];
+    expect(isAxisLine(drawing) ? drawing.anchor : null).toEqual({ time: 1200, price: 100 });
+
+    container.dispatchEvent(pointer('pointerdown', 200, 500));
+    container.dispatchEvent(pointer('pointermove', 300, 550));
+    container.dispatchEvent(pointer('pointerup', 300, 550));
+    drawing = store.getState().drawings[0];
+    expect(isAxisLine(drawing) ? drawing.anchor : null).toEqual({ time: 1800, price: 100 });
   });
 
   it('places a two-point drawing with two clicks, selects it, and returns to select so it can be moved immediately', () => {
