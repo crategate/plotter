@@ -1,9 +1,10 @@
 # Drawings, Harmonic Validator & Hotkeys
 
-## Status (2026-12-01)
-- **Built and covered by tests**: `trendline`, `fib_retracement`, `fib_timezone`, `measure`. Two-click placement, select, endpoint drag, whole-drawing drag, magnet snap, delete, local persistence.
-- **Math only, no renderer or placement yet**: `harmonic_xabcd`. Its toolbar button is disabled and it has no hotkey.
-- **Not started**: extend left/right controls, editing fib levels, undo/redo, pattern labels on the chart.
+## Status (2026-12-08)
+- **Built and covered by tests**: `trendline` (with Shift 0°/45°/90° angle lock + Extend Left/Right controls), `fib_retracement`, `fib_timezone` (0-based sequence with baseline and signed direction), `measure`, and `harmonic_xabcd` (full 5-click interactive placement, live legs/ratios/PRZ candidate zones, shaded XAB/BCD triangles, matched pattern labels, draggable X/A/B/C/D vertices + body drag).
+- **TradingView placement workflow**: finishing any drawing automatically selects it and returns to `select` mode so it can be moved immediately. Hovering any drawing lights up its anchor handles. Capture-phase `pointerdown` ensures drawing clicks beat Lightweight Charts' drag handler.
+- **Editing**: undo/redo (`HISTORY_LIMIT = 100`), copy/cut/paste (offset 10 bars rightward per paste), duplicate, floating `SelectionBar` when a drawing is selected.
+- **Not started**: editing custom fib levels, drawing color/style picker, multi-select.
 
 ## Serializable Drawing Contract (`src/types/drawing.ts`)
 Every drawing is plain JSON anchored in chart coordinates, never pixels:
@@ -13,37 +14,40 @@ interface ChartAnchor {
   price: number;
 }
 ```
-- `trendline`: 2 anchors, plus `extendLeft` and `extendRight` (stored and rendered, no UI to toggle them yet)
+- `trendline`: 2 anchors, plus `extendLeft` and `extendRight` (toggled in `SelectionBar`)
 - `fib_retracement`: 2 anchors, `levels` (defaults `[0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]`)
-- `fib_timezone`: 2 anchors. The bar distance between them is multiplied by the Fibonacci sequence (`FIB_TIMEZONE_STEPS`) to place vertical lines, including into future space
+- `fib_timezone`: 2 anchors. Vertical lines at `FIB_TIMEZONE_STEPS` (`[0, 1, 2, 3, 5, 8, 13, 21, ...]`) along the signed bar interval, plus dashed baseline between anchors 0 and 1.
 - `measure`: 2 anchors, shows price delta, percent, bars, and duration
-- `harmonic_xabcd`: up to 5 anchors as a partial record `{ X?, A?, B?, C?, D? }`
-
-A new drawing kind needs: a type in the union, a `case` in `drawDrawing`, a `case` in `hitTestDrawing`, and, if it is two-anchor, a branch in `createTwoAnchorDrawing`.
+- `harmonic_xabcd`: up to 5 anchors `{ X?, A?, B?, C?, D? }` (`HARMONIC_POINTS`)
 
 ## Harmonic Plotter & Validator (`src/drawings/harmonics.ts`, pure)
 - `computeLegRatios(anchors)` returns `AB/XA`, `BC/AB`, `CD/BC`, `AD/XA`, each `null` when not computable. Zero-height legs never divide.
-- `matchPatterns(anchors, { tolerance })` returns the patterns whose computable ratios all sit inside their band, widened by `tolerance` (default `0.05`). Nothing is checked before X, A, and B are placed. `complete` is true once D exists.
-- `projectDZone(anchors, pattern)` returns the price range where D completes the pattern. It needs only X and A.
-- `assistHarmonic(anchors)` returns live ratios plus candidates with their zones. Before B exists every pattern is still possible, so all zones come back. Each new point narrows the list.
-- `PATTERN_DEFINITIONS`: Gartley, Bat, Butterfly, Crab, Deep Crab, Cypher, Shark. The bands are the commonly cited textbook ratios and have not been checked against the group's own convention.
-
-To build the plotter: call `assistHarmonic` on every pointer move, draw the candidate zones with the primitive, and store the confirmed pattern name on the drawing.
+- `matchPatterns(anchors, { tolerance })` returns patterns whose computable ratios sit inside their band widened by `tolerance` (default `0.05`). `complete` is true once D exists.
+- `projectDZone(anchors, pattern)` returns the price range where D completes the pattern (needs only X and A).
+- `assistHarmonic(anchors)` drives live PRZ bands while placing and ratio/pattern labels on committed drawings.
+- `PATTERN_DEFINITIONS`: Gartley, Bat, Butterfly, Crab, Deep Crab, Cypher, Shark.
 
 ## Hotkeys (`src/hotkeys/keymap.ts`)
+Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit commands use `Mod` (`Ctrl` on Linux/Windows, `Cmd` on macOS). Browser tab/window/find/bookmark `Ctrl` chords are never bound.
+
 | Chord | Action |
 | :--- | :--- |
-| `Esc` | Cancel the placement or drag, back to select |
+| `Alt+T` | Trendline |
+| `Alt+F` | Fib retracement |
+| `Alt+Shift+F` | Fib time zone |
+| `Alt+M` | Measure |
+| `Alt+X` | Harmonic XABCD |
 | `V` | Select tool |
-| `T` | Trendline |
-| `F` | Fib retracement |
-| `Shift+F` | Fib time zone |
-| `M` | Measure |
-| `G` | Toggle magnet |
-| `Delete` / `Backspace` | Delete the selected drawing |
+| `Esc` | Cancel placement/drag, back to select |
+| `Alt+G` / `G` | Toggle magnet |
+| `W` | Toggle watchlist |
+| `Mod+Z` | Undo |
+| `Mod+Shift+Z` / `Ctrl+Y` | Redo |
+| `Mod+C` / `Mod+X` / `Mod+V` | Copy / Cut / Paste drawing |
+| `Shift+D` | Duplicate selected drawing |
+| `Delete` / `Backspace` | Delete selected drawing |
 
-- One window-level listener (`useHotkeys.ts`). Bindings are a plain record, so they can be remapped and stored in a profile later.
-- Unbound chords are never intercepted, so browser shortcuts keep working.
-- Keys typed into inputs, textareas, selects, and contenteditable elements are ignored.
-- `Z` is left free for undo/redo. Avoid browser-reserved chords (`Ctrl+W`, `Ctrl+T`, `Ctrl+N`, `Ctrl+R`).
+- One window-level listener (`useHotkeys.ts`). Bindings are data in `DEFAULT_KEYMAP`.
+- `Alt` chords match by physical `event.code` (`KeyT`, `KeyF`, `KeyX`, `KeyM`) so macOS `Option` symbols work identically.
+- Keys typed into inputs, textareas, selects, and contenteditable elements are ignored. Edit commands with nothing to do (no selection / empty clipboard) or active text selection leave the event to the browser.
 - Sizes: magnet snap radius 8px (`SNAP_RADIUS_PX`), handle grab radius 12px, line tolerance 6px (`HIT_TOLERANCE_PX`).

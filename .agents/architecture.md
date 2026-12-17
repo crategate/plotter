@@ -9,10 +9,11 @@
   - `primitives/DrawingsPrimitive.ts` — the one `ISeriesPrimitive` that renders every drawing and answers hit tests.
   - `render/` — `projector.ts` (chart coords to pixels), `geometry.ts`, `hitTest.ts`, `drawDrawing.ts` (canvas drawing).
 - `src/store/` — Zustand durable state (`workspaceStore.ts`). No storage or network I/O.
-- `src/storage/` — the `WorkspaceRepository` seam, the local adapter, and `persistWorkspace.ts` (hydrate + debounced save).
-- `src/data/` — the `MarketDatafeed` interface, the mock feed, and `index.ts`, the single place the feed is bound.
+- `src/storage/` — the `WorkspaceRepository` seam, `LocalStorageWorkspaceRepository`, `HttpWorkspaceRepository`, `createWorkspaceRepository()` (file-backed in dev via `dev/workspaceApi.ts`, localStorage in static builds), and `persistWorkspace.ts` (hydrate + debounced save + unload flush).
+- `src/data/` — `MarketDatafeed`, `instruments.ts` (stocks, ETFs, blue-chip crypto catalog), `mockDatafeed.ts`, and `index.ts`.
 - `src/hotkeys/` — data-driven `keymap.ts` (pure) and the one window listener in `useHotkeys.ts`.
-- `src/ui/` — thin React chrome (toolbar). Reads store slices, dispatches actions.
+- `src/ui/` — thin React chrome (`Toolbar.tsx`, `Watchlist.tsx`, `SelectionBar.tsx`). Reads store slices, dispatches actions.
+- `dev/` — `workspaceApi.ts`, a Vite dev middleware persisting workspaces to JSON files on disk (`~/.local/share/plotter/workspaces/` on Linux, `~/Library/Application Support/plotter/workspaces/` on macOS, or `PLOTTER_DATA_DIR`).
 - `src/test/` — Node-only fakes for the chart and canvas (`chartFakes.ts`). Never imported by app code.
 
 ## Data & Interaction Flow

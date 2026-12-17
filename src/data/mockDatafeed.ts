@@ -1,9 +1,16 @@
 import type { UTCTimestamp } from 'lightweight-charts';
-import { TIMEFRAME_SECONDS, type Candle, type MarketDatafeed, type Timeframe } from '../types/market';
+import { INSTRUMENTS } from './instruments';
+import {
+  TIMEFRAME_SECONDS,
+  type Candle,
+  type MarketDatafeed,
+  type Quote,
+  type SymbolInfo,
+  type Timeframe,
+} from '../types/market';
 
-const SYMBOLS = ['BTCUSD', 'ETHUSD', 'SOLUSD'] as const;
 const BAR_COUNT = 600;
-const BASE_PRICE: Record<string, number> = { BTCUSD: 64000, ETHUSD: 3400, SOLUSD: 145 };
+const BASE_PRICE = new Map(INSTRUMENTS.map((instrument) => [instrument.symbol, instrument.basePrice]));
 
 /** Deterministic seeded PRNG so screenshots and tests are reproducible. */
 function mulberry32(seed: number): () => number {
@@ -31,7 +38,7 @@ export function generateMockBars(symbol: string, timeframe: Timeframe, count = B
   const end = Math.floor(Date.now() / 1000 / step) * step;
   const random = mulberry32(hashString(`${symbol}:${timeframe}`));
   const bars: Candle[] = [];
-  let price = BASE_PRICE[symbol] ?? 100;
+  let price = BASE_PRICE.get(symbol) ?? 100;
   for (let i = count - 1; i >= 0; i--) {
     const open = price;
     const close = open * (1 + (random() - 0.5) * 0.012);
@@ -45,7 +52,16 @@ export function generateMockBars(symbol: string, timeframe: Timeframe, count = B
 
 /** Phase 1 datafeed. Replace the binding in src/data/index.ts to go live. */
 export class MockDatafeed implements MarketDatafeed {
-  getSymbols = async (): Promise<string[]> => [...SYMBOLS];
+  getSymbols = async (): Promise<SymbolInfo[]> =>
+    INSTRUMENTS.map(({ symbol, name, assetClass }) => ({ symbol, name, assetClass }));
 
   getBars = async (symbol: string, timeframe: Timeframe): Promise<Candle[]> => generateMockBars(symbol, timeframe);
+
+  /** Read off the last two daily bars, so a row agrees with the daily chart. */
+  getQuotes = async (symbols: readonly string[]): Promise<Quote[]> =>
+    symbols.flatMap((symbol) => {
+      const [previous, last] = generateMockBars(symbol, '1D').slice(-2);
+      if (previous === undefined || last === undefined || previous.close === 0) return [];
+      return [{ symbol, price: last.close, changePercent: (last.close / previous.close - 1) * 100 }];
+    });
 }

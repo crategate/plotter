@@ -8,10 +8,14 @@ import type {
   Time,
 } from 'lightweight-charts';
 import {
+  createHarmonicDrawing,
   createTwoAnchorDrawing,
+  isHarmonic,
   isTwoAnchor,
   type AnchorPair,
   type Drawing,
+  type DrawingKind,
+  type HarmonicAnchors,
   type TwoAnchorKind,
 } from '../../types/drawing';
 import { drawDrawing, type Frame } from '../render/drawDrawing';
@@ -27,15 +31,16 @@ const PENDING_SCOPE = { symbol: '', workspaceId: '', ownerId: '' };
 
 /**
  * Renders every drawing on the chart and answers "what is under the cursor".
- * Committed drawings come from the store. In-flight drag and placement state is
- * pushed here imperatively and never touches React or Zustand until it commits.
+ * Committed drawings come from the store. In-flight drag, hover and placement
+ * state are pushed here imperatively and never touch React or Zustand until commit.
  */
 export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private requestUpdate: (() => void) | null = null;
   private projector: Projector | null = null;
   private drawings: readonly Drawing[] = [];
   private selectedId: string | null = null;
-  private overrides = new Map<string, AnchorPair>();
+  private hoveredId: string | null = null;
+  private overrides = new Map<string, AnchorPair | HarmonicAnchors>();
   private pending: Drawing | null = null;
   private meta: SeriesMeta = { barSeconds: 0, lastTime: null, count: 0 };
   private viewport: Viewport = { width: 0, height: 0 };
@@ -107,13 +112,19 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     this.invalidate();
   }
 
+  setHovered(id: string | null): void {
+    if (this.hoveredId === id) return;
+    this.hoveredId = id;
+    this.invalidate();
+  }
+
   setSeriesMeta(meta: SeriesMeta): void {
     this.meta = meta;
     this.invalidate();
   }
 
   /** Swaps a committed drawing's anchors for the duration of a drag. The commit goes through the store. */
-  setOverride(id: string, anchors: AnchorPair): void {
+  setOverride(id: string, anchors: AnchorPair | HarmonicAnchors): void {
     this.overrides.set(id, anchors);
     this.invalidate();
   }
@@ -123,8 +134,19 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /** Shows the in-progress drawing while a tool is being placed. */
-  setPending(kind: TwoAnchorKind | null, anchors?: AnchorPair): void {
-    this.pending = kind !== null && anchors !== undefined ? createTwoAnchorDrawing(kind, anchors, PENDING_SCOPE) : null;
+  setPending(kind: null): void;
+  setPending(kind: TwoAnchorKind, anchors: AnchorPair): void;
+  setPending(kind: 'harmonic_xabcd', anchors: HarmonicAnchors): void;
+  setPending(kind: DrawingKind | null, anchors?: AnchorPair | HarmonicAnchors): void {
+    if (kind === null || anchors === undefined) {
+      this.pending = null;
+    } else if (kind === 'harmonic_xabcd' && !Array.isArray(anchors)) {
+      this.pending = { ...createHarmonicDrawing(anchors, PENDING_SCOPE), id: PENDING_ID };
+    } else if (kind !== 'harmonic_xabcd' && Array.isArray(anchors)) {
+      this.pending = { ...createTwoAnchorDrawing(kind, anchors, PENDING_SCOPE), id: PENDING_ID };
+    } else {
+      this.pending = null;
+    }
     this.invalidate();
   }
 
@@ -165,7 +187,10 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     frame.ctx.save();
     for (const drawing of list) {
       frame.ctx.save();
-      frame.selected = drawing.id === this.selectedId || drawing.id === PENDING_ID;
+      const isPending = drawing.id === PENDING_ID;
+      frame.selected = drawing.id === this.selectedId || isPending;
+      frame.hovered = drawing.id === this.hoveredId;
+      frame.preview = isPending;
       drawDrawing(drawing, frame);
       frame.ctx.restore();
     }
@@ -176,7 +201,10 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private snapshot(): Drawing[] {
     const list = this.drawings.map((drawing) => {
       const override = this.overrides.get(drawing.id);
-      return override !== undefined && isTwoAnchor(drawing) ? { ...drawing, anchors: override } : drawing;
+      if (override === undefined) return drawing;
+      if (isTwoAnchor(drawing) && Array.isArray(override)) return { ...drawing, anchors: override };
+      if (isHarmonic(drawing) && !Array.isArray(override)) return { ...drawing, anchors: override };
+      return drawing;
     });
     if (this.pending !== null) list.push(this.pending);
     return list;

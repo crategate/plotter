@@ -1,8 +1,14 @@
-import { FIB_TIMEZONE_STEPS, type AnchorPair, type ChartAnchor, type Drawing, type HarmonicPoint } from '../../types/drawing';
-import { distanceToSegment, lineEndpoints, toPoint, type Point, type Projected } from './geometry';
+import {
+  FIB_TIMEZONE_STEPS,
+  HARMONIC_POINTS,
+  type AnchorPair,
+  type Drawing,
+  type HarmonicPoint,
+} from '../../types/drawing';
+import { distanceToSegment, lineEndpoints, pointInTriangle, toPoint, type Point, type Projected } from './geometry';
 import type { Projector } from './projector';
 
-/** `start`/`end` are draggable endpoint handles, `body` is the whole-drawing drag zone. */
+/** `start`/`end` or `X`..`D` are draggable endpoint handles, `body` is the whole-drawing drag zone. */
 export type HandleId = 'start' | 'end' | 'body' | HarmonicPoint;
 
 export interface HitResult {
@@ -26,12 +32,29 @@ export const HIT_TOLERANCE_PX = 6;
 /** Handles are easier to grab than lines. */
 const HANDLE_BONUS_PX = 6;
 
-/** x positions of the projected Fibonacci time zone lines for a two-anchor pair. */
+const HARMONIC_LEGS: readonly [HarmonicPoint, HarmonicPoint][] = [
+  ['X', 'A'],
+  ['A', 'B'],
+  ['B', 'C'],
+  ['C', 'D'],
+];
+
+const HARMONIC_TRIANGLES: readonly [HarmonicPoint, HarmonicPoint, HarmonicPoint][] = [
+  ['X', 'A', 'B'],
+  ['B', 'C', 'D'],
+];
+
+/**
+ * x positions of the projected Fibonacci time zone lines for a two-anchor pair.
+ * Line 0 sits on anchor 0, line 1 on anchor 1, then 2, 3, 5, 8, 13, ... in the
+ * direction from anchor 0 to anchor 1 (matching TradingView).
+ */
 export function timezoneXs(anchors: AnchorPair, project: Projector): number[] {
   const x0 = project.xOf(anchors[0].time);
   const barSeconds = project.barSeconds();
   if (x0 === null || barSeconds <= 0) return [];
-  const bars = Math.max(1, Math.abs(Math.round((Number(anchors[1].time) - Number(anchors[0].time)) / barSeconds)));
+  const rawBars = Math.round((Number(anchors[1].time) - Number(anchors[0].time)) / barSeconds);
+  const bars = rawBars === 0 ? 1 : rawBars;
   const step = bars * project.barWidth();
   return FIB_TIMEZONE_STEPS.map((n) => x0 + n * step);
 }
@@ -55,10 +78,27 @@ export function hitTestDrawing(
   const hit = (handle: HandleId): HitResult => ({ drawingId: drawing.id, handle });
 
   if (drawing.kind === 'harmonic_xabcd') {
-    // Only its placed points are grabbable until the renderer exists.
-    if (parts === 'body') return null;
-    for (const [name, anchor] of Object.entries(drawing.anchors) as [HarmonicPoint, ChartAnchor | undefined][]) {
-      if (anchor !== undefined && near(project.anchor(anchor), at, tolerance + HANDLE_BONUS_PX)) return hit(name);
+    const projected: Partial<Record<HarmonicPoint, Point>> = {};
+    for (const name of HARMONIC_POINTS) {
+      const anchor = drawing.anchors[name];
+      if (anchor === undefined) continue;
+      const p = project.anchor(anchor);
+      if (parts !== 'body' && near(p, at, tolerance + HANDLE_BONUS_PX)) return hit(name);
+      const pt = toPoint(p);
+      if (pt !== null) projected[name] = pt;
+    }
+    if (parts === 'handle') return null;
+
+    for (const [fromKey, toKey] of HARMONIC_LEGS) {
+      const a = projected[fromKey];
+      const b = projected[toKey];
+      if (a !== undefined && b !== undefined && distanceToSegment(at, a, b) <= tolerance) return hit('body');
+    }
+    for (const [p1, p2, p3] of HARMONIC_TRIANGLES) {
+      const a = projected[p1];
+      const b = projected[p2];
+      const c = projected[p3];
+      if (a !== undefined && b !== undefined && c !== undefined && pointInTriangle(at, a, b, c)) return hit('body');
     }
     return null;
   }
@@ -84,6 +124,7 @@ export function hitTestDrawing(
       return drawing.levels.some((level) => Math.abs(from.y + level * (to.y - from.y) - at.y) <= tolerance) ? hit('body') : null;
     }
     case 'fib_timezone':
+      if (distanceToSegment(at, from, to) <= tolerance) return hit('body');
       return timezoneXs(drawing.anchors, project).some((x) => Math.abs(x - at.x) <= tolerance) ? hit('body') : null;
     case 'measure':
       return between(at.x, from.x, to.x, tolerance) && between(at.y, from.y, to.y, tolerance) ? hit('body') : null;

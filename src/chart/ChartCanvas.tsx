@@ -75,6 +75,11 @@ export function ChartCanvas({ controllerRef }: Props) {
     let disposed = false;
     void datafeed.getBars(symbol, timeframe).then((bars) => {
       if (disposed) return;
+      const lastClose = bars.at(-1)?.close ?? 100;
+      const subDollar = Math.abs(lastClose) < 2;
+      series.applyOptions({
+        priceFormat: subDollar ? { type: 'price', precision: 4, minMove: 0.0001 } : { type: 'price', precision: 2, minMove: 0.01 },
+      });
       series.setData(bars);
       controller.setBars(bars);
       // Open on the most recent 150 bars, leaving 12 bars of whitespace to the right for projections.

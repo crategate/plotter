@@ -1,7 +1,7 @@
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
 import { describe, expect, it } from 'vitest';
 import { createStore } from 'zustand/vanilla';
-import { isTwoAnchor, type AnchorPair } from '../types/drawing';
+import { isHarmonic, isTwoAnchor, type AnchorPair } from '../types/drawing';
 import { createWorkspaceState, type WorkspaceState } from '../store/workspaceStore';
 import { attachToFakeChart, fakeBars } from '../test/chartFakes';
 import { ChartInteractionController } from './interactionController';
@@ -57,9 +57,9 @@ function harness() {
 
 type Harness = ReturnType<typeof harness>;
 
-const pointer = (type: string, x: number, y: number): Event => {
+const pointer = (type: string, x: number, y: number, extra: Record<string, unknown> = {}): Event => {
   const event = new Event(type, { bubbles: true, cancelable: true });
-  Object.assign(event, { clientX: x, clientY: y, button: 0, pointerId: 1 });
+  Object.assign(event, { clientX: x, clientY: y, button: 0, pointerId: 1, shiftKey: false, ...extra });
   return event;
 };
 
@@ -141,9 +141,9 @@ describe('ChartInteractionController', () => {
     ]);
   });
 
-  it('places a two-point drawing with two clicks and keeps the tool armed', () => {
+  it('places a two-point drawing with two clicks, selects it, and returns to select so it can be moved immediately', () => {
     const { container, store, primitive } = harness();
-    store.getState().setActiveTool('measure');
+    store.getState().setActiveTool('trendline');
 
     container.dispatchEvent(pointer('pointerdown', 100, 100));
     expect(store.getState().drawings).toHaveLength(0);
@@ -153,17 +153,105 @@ describe('ChartInteractionController', () => {
     container.dispatchEvent(pointer('pointerdown', 200, 200));
     const state = store.getState();
     expect(state.drawings).toHaveLength(1);
+    const id = state.drawings[0].id;
     expect(state.drawings[0]).toMatchObject({
-      kind: 'measure',
+      kind: 'trendline',
       symbol: 'BTCUSD',
       workspaceId: 'default',
       ownerId: 'local',
     });
-    expect(anchorsOf(store, state.drawings[0].id)).toEqual([
+    expect(anchorsOf(store, id)).toEqual([
       [600, 500],
       [1200, 400],
     ]);
-    expect(state.activeTool).toBe('measure');
+    // TradingView workflow: immediately selected and back in select mode.
+    expect(state.activeTool).toBe('select');
+    expect(state.selectedDrawingId).toBe(id);
+
+    // Grab the line right away and drag it up 20px (+20 price).
+    container.dispatchEvent(pointer('pointerdown', 150, 150));
+    container.dispatchEvent(pointer('pointermove', 150, 130));
+    container.dispatchEvent(pointer('pointerup', 150, 130));
+    expect(store.getState().drawings).toHaveLength(1);
+    expect(anchorsOf(store, id)).toEqual([
+      [600, 520],
+      [1200, 420],
+    ]);
+  });
+
+  it('locks a trendline horizontal or vertical when Shift is held during placement or drag', () => {
+    const { container, store } = harness();
+    store.getState().setActiveTool('trendline');
+
+    container.dispatchEvent(pointer('pointerdown', 100, 200));
+    container.dispatchEvent(pointer('pointermove', 300, 212, { shiftKey: true }));
+    container.dispatchEvent(pointer('pointerdown', 300, 212, { shiftKey: true }));
+
+    const id = store.getState().drawings[0].id;
+    // Exact horizontal match with anchor 0's price (400).
+    expect(anchorsOf(store, id)).toEqual([
+      [600, 400],
+      [1800, 400],
+    ]);
+  });
+
+  it('plots a 5-point harmonic XABCD pattern, selects it, and lets points and body be dragged', () => {
+    const { container, store, primitive } = harness();
+    store.getState().setActiveTool('harmonic_xabcd');
+
+    // X(100, 500 -> p=100), A(200, 300 -> p=300), B(300, 420 -> p=180), C(400, 340 -> p=260), D(500, 460 -> p=140)
+    container.dispatchEvent(pointer('pointerdown', 100, 500));
+    container.dispatchEvent(pointer('pointermove', 200, 300));
+    expect(store.getState().drawings).toHaveLength(0);
+    container.dispatchEvent(pointer('pointerdown', 200, 300));
+    container.dispatchEvent(pointer('pointermove', 300, 420));
+    container.dispatchEvent(pointer('pointerdown', 300, 420));
+    container.dispatchEvent(pointer('pointermove', 400, 340));
+    container.dispatchEvent(pointer('pointerdown', 400, 340));
+    container.dispatchEvent(pointer('pointermove', 500, 460));
+    expect(primitive.hitTestAt(500, 460)?.handle).toBe('D');
+    container.dispatchEvent(pointer('pointerdown', 500, 460));
+
+    const state = store.getState();
+    expect(state.drawings).toHaveLength(1);
+    const drawing = state.drawings[0];
+    expect(isHarmonic(drawing)).toBe(true);
+    expect(state.activeTool).toBe('select');
+    expect(state.selectedDrawingId).toBe(drawing.id);
+
+    // Drag vertex D up 20px (+20 price -> 160), zero commits mid-drag.
+    container.dispatchEvent(pointer('pointerdown', 500, 460));
+    const midCommits = countCommits(store, () => {
+      container.dispatchEvent(pointer('pointermove', 500, 450));
+      container.dispatchEvent(pointer('pointermove', 500, 440));
+    });
+    expect(midCommits).toBe(0);
+    container.dispatchEvent(pointer('pointerup', 500, 440));
+    const afterVertex = store.getState().drawings[0];
+    expect(isHarmonic(afterVertex) ? afterVertex.anchors.D?.price : null).toBe(160);
+    expect(isHarmonic(afterVertex) ? afterVertex.anchors.X?.price : null).toBe(100);
+
+    // Drag shaded XAB triangle body (centroid around x=200, y=406) up 10px -> every anchor +10 price.
+    container.dispatchEvent(pointer('pointerdown', 200, 406));
+    container.dispatchEvent(pointer('pointermove', 200, 396));
+    container.dispatchEvent(pointer('pointerup', 200, 396));
+    const afterBody = store.getState().drawings[0];
+    expect(isHarmonic(afterBody) ? afterBody.anchors.X?.price : null).toBe(110);
+    expect(isHarmonic(afterBody) ? afterBody.anchors.A?.price : null).toBe(310);
+    expect(isHarmonic(afterBody) ? afterBody.anchors.D?.price : null).toBe(170);
+  });
+
+  it('cancel aborts a harmonic mid-placement without saving', () => {
+    const { container, controller, applied, store } = harness();
+    store.getState().setActiveTool('harmonic_xabcd');
+
+    container.dispatchEvent(pointer('pointerdown', 100, 500));
+    container.dispatchEvent(pointer('pointerdown', 200, 300));
+    container.dispatchEvent(pointer('pointerdown', 300, 420));
+    controller.cancel();
+
+    expect(store.getState().drawings).toHaveLength(0);
+    expect(applied.at(-1)).toEqual({ handleScroll: true, handleScale: true });
   });
 
   it('clears the selection on empty space and leaves the gesture to the chart', () => {

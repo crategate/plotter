@@ -14,6 +14,8 @@ export interface ChartAnchor {
 
 export type AnchorPair = [ChartAnchor, ChartAnchor];
 export type HarmonicPoint = 'X' | 'A' | 'B' | 'C' | 'D';
+export type HarmonicAnchors = Partial<Record<HarmonicPoint, ChartAnchor>>;
+export const HARMONIC_POINTS: readonly HarmonicPoint[] = ['X', 'A', 'B', 'C', 'D'];
 export type TwoAnchorKind = 'trendline' | 'fib_retracement' | 'fib_timezone' | 'measure';
 export type DrawingKind = TwoAnchorKind | 'harmonic_xabcd';
 /** `select` is the cursor tool. Every other id is a drawing tool. */
@@ -56,7 +58,7 @@ export interface MeasureDrawing extends DrawingBase {
 /** Anchor placement is progressive, so most points are usually missing while the pattern is being plotted. */
 export interface HarmonicDrawing extends DrawingBase {
   kind: 'harmonic_xabcd';
-  anchors: Partial<Record<HarmonicPoint, ChartAnchor>>;
+  anchors: HarmonicAnchors;
 }
 
 export type TwoAnchorDrawing = TrendlineDrawing | FibRetracementDrawing | FibTimezoneDrawing | MeasureDrawing;
@@ -64,8 +66,8 @@ export type Drawing = TwoAnchorDrawing | HarmonicDrawing;
 
 export const TWO_ANCHOR_KINDS: readonly TwoAnchorKind[] = ['trendline', 'fib_retracement', 'fib_timezone', 'measure'];
 export const DEFAULT_FIB_LEVELS: readonly number[] = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
-/** Fibonacci bar counts used for time zone projections. */
-export const FIB_TIMEZONE_STEPS: readonly number[] = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987];
+/** Fibonacci bar counts used for time zone projections, starting at 0 on the first anchor and 1 on the second. */
+export const FIB_TIMEZONE_STEPS: readonly number[] = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987];
 
 export function isTwoAnchorTool(tool: ToolId): tool is TwoAnchorKind {
   return (TWO_ANCHOR_KINDS as readonly string[]).includes(tool);
@@ -73,6 +75,10 @@ export function isTwoAnchorTool(tool: ToolId): tool is TwoAnchorKind {
 
 export function isTwoAnchor(drawing: Drawing): drawing is TwoAnchorDrawing {
   return Array.isArray(drawing.anchors);
+}
+
+export function isHarmonic(drawing: Drawing): drawing is HarmonicDrawing {
+  return drawing.kind === 'harmonic_xabcd';
 }
 
 interface DrawingScope {
@@ -97,4 +103,51 @@ export function createTwoAnchorDrawing(
     case 'measure':
       return { ...base, id: crypto.randomUUID(), kind, anchors };
   }
+}
+
+export function createHarmonicDrawing(
+  anchors: HarmonicAnchors,
+  scope: DrawingScope,
+  now: number = Date.now(),
+): HarmonicDrawing {
+  const copy: HarmonicAnchors = {};
+  for (const point of HARMONIC_POINTS) {
+    const anchor = anchors[point];
+    if (anchor !== undefined) copy[point] = { ...anchor };
+  }
+  return {
+    ...scope,
+    schemaVersion: DRAWING_SCHEMA_VERSION,
+    createdAt: now,
+    updatedAt: now,
+    id: crypto.randomUUID(),
+    kind: 'harmonic_xabcd',
+    anchors: copy,
+  };
+}
+
+/**
+ * An independent copy for pasting: a new identity and timestamps, owned by the
+ * scope it is pasted into, moved `offsetSeconds` along the time axis.
+ */
+export function cloneDrawing(
+  source: Drawing,
+  scope: DrawingScope,
+  offsetSeconds: number,
+  now: number = Date.now(),
+): Drawing {
+  const base = { ...scope, schemaVersion: DRAWING_SCHEMA_VERSION, createdAt: now, updatedAt: now };
+  const moved = (anchor: ChartAnchor): ChartAnchor => ({
+    time: (Number(anchor.time) + offsetSeconds) as UTCTimestamp,
+    price: anchor.price,
+  });
+
+  if (isTwoAnchor(source)) {
+    return { ...source, ...base, id: crypto.randomUUID(), anchors: [moved(source.anchors[0]), moved(source.anchors[1])] };
+  }
+  const anchors: HarmonicDrawing['anchors'] = {};
+  for (const [point, anchor] of Object.entries(source.anchors) as [HarmonicPoint, ChartAnchor | undefined][]) {
+    if (anchor !== undefined) anchors[point] = moved(anchor);
+  }
+  return { ...source, ...base, id: crypto.randomUUID(), anchors };
 }

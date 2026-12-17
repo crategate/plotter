@@ -1,12 +1,25 @@
-import type { FibRetracementDrawing, FibTimezoneDrawing, MeasureDrawing, TrendlineDrawing } from '../../types/drawing';
-import { FIB_TIMEZONE_STEPS, type Drawing } from '../../types/drawing';
-import { lineEndpoints, toPoint, type Projected } from './geometry';
+import { assistHarmonic } from '../../drawings/harmonics';
+import {
+  FIB_TIMEZONE_STEPS,
+  HARMONIC_POINTS,
+  type Drawing,
+  type FibRetracementDrawing,
+  type FibTimezoneDrawing,
+  type HarmonicDrawing,
+  type HarmonicPoint,
+  type MeasureDrawing,
+  type TrendlineDrawing,
+} from '../../types/drawing';
+import { lineEndpoints, toPoint, type Point, type Projected } from './geometry';
 import { timezoneXs } from './hitTest';
 import type { Projector } from './projector';
 
 export const COLORS = {
   line: '#38bdf8',
   selected: '#fbbf24',
+  harmonic: '#a78bfa',
+  harmonicFill: '#8b5cf6',
+  prz: '#22c55e',
   label: '#e4e4e7',
   labelBackground: '#18181b',
   up: '#22c55e',
@@ -16,6 +29,18 @@ export const COLORS = {
 
 const HANDLE_RADIUS = 5;
 const LABEL_FONT = 'ui-sans-serif, system-ui, sans-serif';
+
+const HARMONIC_LEGS: readonly [HarmonicPoint, HarmonicPoint][] = [
+  ['X', 'A'],
+  ['A', 'B'],
+  ['B', 'C'],
+  ['C', 'D'],
+];
+
+const HARMONIC_TRIANGLES: readonly [HarmonicPoint, HarmonicPoint, HarmonicPoint][] = [
+  ['X', 'A', 'B'],
+  ['B', 'C', 'D'],
+];
 
 /** Geometry pass uses bitmap (device pixel) coordinates, the label pass uses media (CSS pixel) coordinates. */
 export type Phase = 'geometry' | 'labels';
@@ -30,6 +55,10 @@ export interface Frame {
   scale: number;
   phase: Phase;
   selected: boolean;
+  /** True when the cursor hovers this drawing, lighting up its anchor handles like TradingView. */
+  hovered?: boolean;
+  /** True while the drawing is still being placed, enabling live PRZ candidate bands for harmonics. */
+  preview?: boolean;
 }
 
 export function formatPrice(price: number): string {
@@ -62,18 +91,25 @@ function stroke(frame: Frame, color: string, width: number): void {
   ctx.lineCap = 'round';
 }
 
-function drawLabel(frame: Frame, text: string, x: number, y: number, align: CanvasTextAlign = 'left'): void {
+function drawLabel(
+  frame: Frame,
+  text: string,
+  x: number,
+  y: number,
+  align: CanvasTextAlign = 'left',
+  textColor: string = COLORS.label,
+): void {
   const { ctx, scale } = frame;
   ctx.font = `${11 * scale}px ${LABEL_FONT}`;
-  const padX = 3 * scale;
-  const height = 14 * scale;
+  const padX = 4 * scale;
+  const height = 15 * scale;
   const width = ctx.measureText(text).width + padX * 2;
   const left = align === 'right' ? x - width : align === 'center' ? x - width / 2 : x;
-  ctx.globalAlpha = 0.85;
+  ctx.globalAlpha = 0.88;
   ctx.fillStyle = COLORS.labelBackground;
   ctx.fillRect(left, y - height / 2, width, height);
   ctx.globalAlpha = 1;
-  ctx.fillStyle = COLORS.label;
+  ctx.fillStyle = textColor;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, left + padX, y);
@@ -95,11 +131,23 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
   if (pa.y === null || pb.y === null) return;
   const left = Math.max(0, Math.min(pa.x ?? 0, pb.x ?? 0));
   const color = frame.selected ? COLORS.selected : COLORS.line;
+  if (frame.phase === 'geometry' && pa.x !== null && pb.x !== null) {
+    // Dashed trendline connecting the 0 and 1 anchors, just like TradingView.
+    frame.ctx.globalAlpha = 0.55;
+    stroke(frame, color, 1);
+    frame.ctx.setLineDash([4 * frame.scale, 4 * frame.scale]);
+    frame.ctx.beginPath();
+    frame.ctx.moveTo(pa.x, pa.y);
+    frame.ctx.lineTo(pb.x, pb.y);
+    frame.ctx.stroke();
+    frame.ctx.setLineDash([]);
+    frame.ctx.globalAlpha = 1;
+  }
   for (const level of drawing.levels) {
     const y = pa.y + level * (pb.y - pa.y);
     if (frame.phase === 'geometry') {
       stroke(frame, color, level === 0 || level === 1 ? 1.5 : 1);
-      frame.ctx.setLineDash(level === 0.5 ? [] : [4 * frame.scale, 4 * frame.scale]);
+      frame.ctx.setLineDash(level === 0 || level === 0.5 || level === 1 ? [] : [4 * frame.scale, 4 * frame.scale]);
       frame.ctx.beginPath();
       frame.ctx.moveTo(left, y);
       frame.ctx.lineTo(frame.width, y);
@@ -113,13 +161,27 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
   }
 }
 
-function drawFibTimezone(drawing: FibTimezoneDrawing, frame: Frame): void {
+function drawFibTimezone(drawing: FibTimezoneDrawing, pa: Projected, pb: Projected, frame: Frame): void {
   const color = frame.selected ? COLORS.selected : COLORS.line;
+  // TradingView baseline connecting anchor 0 and anchor 1 so handles are visibly tied to the interval.
+  if (frame.phase === 'geometry' && pa.x !== null && pa.y !== null && pb.x !== null && pb.y !== null) {
+    frame.ctx.globalAlpha = 0.7;
+    stroke(frame, color, 1.25);
+    frame.ctx.setLineDash([4 * frame.scale, 4 * frame.scale]);
+    frame.ctx.beginPath();
+    frame.ctx.moveTo(pa.x, pa.y);
+    frame.ctx.lineTo(pb.x, pb.y);
+    frame.ctx.stroke();
+    frame.ctx.setLineDash([]);
+    frame.ctx.globalAlpha = 1;
+  }
+
   timezoneXs(drawing.anchors, frame.project).forEach((x, index) => {
     if (x < -20 * frame.scale || x > frame.width + 20 * frame.scale) return;
+    const step = FIB_TIMEZONE_STEPS[index];
     if (frame.phase === 'geometry') {
-      frame.ctx.globalAlpha = 0.8;
-      stroke(frame, color, 1);
+      frame.ctx.globalAlpha = step === 0 || step === 1 ? 0.95 : 0.75;
+      stroke(frame, color, step === 0 || step === 1 ? 1.5 : 1);
       frame.ctx.beginPath();
       frame.ctx.moveTo(x, 0);
       frame.ctx.lineTo(x, frame.height);
@@ -127,7 +189,7 @@ function drawFibTimezone(drawing: FibTimezoneDrawing, frame: Frame): void {
       frame.ctx.globalAlpha = 1;
       return;
     }
-    drawLabel(frame, String(FIB_TIMEZONE_STEPS[index]), x + 3 * frame.scale, 10 * frame.scale);
+    drawLabel(frame, String(step), x + 3 * frame.scale, Math.max(12 * frame.scale, frame.height - 14 * frame.scale));
   });
 }
 
@@ -162,6 +224,156 @@ function drawMeasure(drawing: MeasureDrawing, pa: Projected, pb: Projected, fram
   );
 }
 
+/** Places a vertex label above peaks and below troughs so letters stay clear of the harmonic legs. */
+function vertexLabelOffsetY(point: HarmonicPoint, pts: Partial<Record<HarmonicPoint, Point>>, scale: number): number {
+  const current = pts[point];
+  if (current === undefined) return -14 * scale;
+  const index = HARMONIC_POINTS.indexOf(point);
+  const neighbors = [pts[HARMONIC_POINTS[index - 1]], pts[HARMONIC_POINTS[index + 1]]].filter(
+    (neighbor): neighbor is Point => neighbor !== undefined,
+  );
+  if (neighbors.length === 0) return -14 * scale;
+  const avgNeighborY = neighbors.reduce((sum, n) => sum + n.y, 0) / neighbors.length;
+  // In canvas coordinates, smaller y is higher on the chart (a peak).
+  return current.y <= avgNeighborY ? -14 * scale : 14 * scale;
+}
+
+function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
+  const projectedList: Projected[] = [];
+  const pts: Partial<Record<HarmonicPoint, Point>> = {};
+  for (const name of HARMONIC_POINTS) {
+    const anchor = drawing.anchors[name];
+    if (anchor === undefined) continue;
+    const p = frame.project.anchor(anchor);
+    projectedList.push(p);
+    const pt = toPoint(p);
+    if (pt !== null) pts[name] = pt;
+  }
+
+  const assist = assistHarmonic(drawing.anchors);
+  const strokeColor = frame.selected ? COLORS.selected : COLORS.harmonic;
+  const fillColor = frame.selected ? COLORS.selected : COLORS.harmonicFill;
+  const diagonals: [HarmonicPoint, HarmonicPoint, number | null][] = [
+    ['X', 'B', assist.ratios.ab],
+    ['A', 'C', assist.ratios.bc],
+    ['B', 'D', assist.ratios.cd],
+    ['X', 'D', assist.ratios.ad],
+  ];
+
+  if (frame.phase === 'geometry') {
+    // Shaded XAB and BCD triangles (TradingView XABCD signature fill).
+    for (const [p1, p2, p3] of HARMONIC_TRIANGLES) {
+      const a = pts[p1];
+      const b = pts[p2];
+      const c = pts[p3];
+      if (a === undefined || b === undefined || c === undefined) continue;
+      frame.ctx.globalAlpha = 0.16;
+      frame.ctx.fillStyle = fillColor;
+      frame.ctx.beginPath();
+      frame.ctx.moveTo(a.x, a.y);
+      frame.ctx.lineTo(b.x, b.y);
+      frame.ctx.lineTo(c.x, c.y);
+      frame.ctx.closePath();
+      frame.ctx.fill();
+      frame.ctx.globalAlpha = 1;
+    }
+
+    // Dashed ratio diagonals (XB, AC, BD, XD).
+    frame.ctx.setLineDash([4 * frame.scale, 4 * frame.scale]);
+    frame.ctx.globalAlpha = 0.75;
+    stroke(frame, strokeColor, 1);
+    for (const [fromKey, toKey] of diagonals) {
+      const a = pts[fromKey];
+      const b = pts[toKey];
+      if (a === undefined || b === undefined) continue;
+      frame.ctx.beginPath();
+      frame.ctx.moveTo(a.x, a.y);
+      frame.ctx.lineTo(b.x, b.y);
+      frame.ctx.stroke();
+    }
+    frame.ctx.setLineDash([]);
+    frame.ctx.globalAlpha = 1;
+
+    // Solid outer legs (XA, AB, BC, CD).
+    stroke(frame, strokeColor, frame.selected ? 2 : 1.5);
+    for (const [fromKey, toKey] of HARMONIC_LEGS) {
+      const a = pts[fromKey];
+      const b = pts[toKey];
+      if (a === undefined || b === undefined) continue;
+      frame.ctx.beginPath();
+      frame.ctx.moveTo(a.x, a.y);
+      frame.ctx.lineTo(b.x, b.y);
+      frame.ctx.stroke();
+    }
+
+    // Live PRZ target zones while placing so the trader sees where candidate patterns complete.
+    if (frame.preview === true && pts.X !== undefined && pts.A !== undefined) {
+      const zoneLeft = Math.max(0, pts.C?.x ?? pts.B?.x ?? pts.A.x);
+      for (const candidate of assist.candidates) {
+        if (candidate.prz === null) continue;
+        const yMin = frame.project.yOf(candidate.prz.max);
+        const yMax = frame.project.yOf(candidate.prz.min);
+        if (yMin === null || yMax === null) continue;
+        const top = Math.min(yMin, yMax);
+        const bandHeight = Math.abs(yMax - yMin);
+        if (bandHeight > 2 * frame.scale) {
+          frame.ctx.globalAlpha = 0.1;
+          frame.ctx.fillStyle = COLORS.prz;
+          frame.ctx.fillRect(zoneLeft, top, frame.width - zoneLeft, bandHeight);
+          frame.ctx.globalAlpha = 1;
+        }
+        frame.ctx.setLineDash([3 * frame.scale, 4 * frame.scale]);
+        frame.ctx.globalAlpha = 0.65;
+        stroke(frame, COLORS.prz, 1);
+        frame.ctx.beginPath();
+        frame.ctx.moveTo(zoneLeft, (yMin + yMax) / 2);
+        frame.ctx.lineTo(frame.width, (yMin + yMax) / 2);
+        frame.ctx.stroke();
+        frame.ctx.setLineDash([]);
+        frame.ctx.globalAlpha = 1;
+      }
+    }
+
+    if (frame.selected || frame.hovered === true) drawHandles(projectedList, frame);
+    return;
+  }
+
+  // Labels pass (media space).
+  for (const name of HARMONIC_POINTS) {
+    const pt = pts[name];
+    if (pt === undefined) continue;
+    drawLabel(frame, name, pt.x, pt.y + vertexLabelOffsetY(name, pts, frame.scale), 'center', strokeColor);
+  }
+
+  for (const [fromKey, toKey, value] of diagonals) {
+    const a = pts[fromKey];
+    const b = pts[toKey];
+    if (a === undefined || b === undefined || value === null) continue;
+    drawLabel(frame, value.toFixed(3), (a.x + b.x) / 2, (a.y + b.y) / 2, 'center');
+  }
+
+  // Matched harmonic pattern badge near D once complete.
+  const matched = assist.candidates.filter((candidate) => candidate.complete).map((candidate) => candidate.name);
+  if (matched.length > 0 && pts.D !== undefined) {
+    const offset = vertexLabelOffsetY('D', pts, frame.scale);
+    drawLabel(frame, matched.join(' / '), pts.D.x, pts.D.y + offset * 2.1, 'center', COLORS.prz);
+  } else if (frame.preview === true && pts.X !== undefined && pts.A !== undefined) {
+    // While plotting, label candidate PRZ lines on the right edge.
+    const labeledYs: number[] = [];
+    for (const candidate of assist.candidates) {
+      if (candidate.prz === null) continue;
+      const yMin = frame.project.yOf(candidate.prz.max);
+      const yMax = frame.project.yOf(candidate.prz.min);
+      if (yMin === null || yMax === null) continue;
+      const midY = (yMin + yMax) / 2;
+      if (midY < 10 || midY > frame.height - 10) continue;
+      if (labeledYs.some((used) => Math.abs(used - midY) < 15 * frame.scale)) continue;
+      labeledYs.push(midY);
+      drawLabel(frame, `${candidate.name} PRZ`, frame.width - 6 * frame.scale, midY, 'right', COLORS.prz);
+    }
+  }
+}
+
 function drawHandles(points: Projected[], frame: Frame): void {
   for (const point of points) {
     if (point.x === null || point.y === null) continue;
@@ -169,15 +381,17 @@ function drawHandles(points: Projected[], frame: Frame): void {
     frame.ctx.arc(point.x, point.y, HANDLE_RADIUS * frame.scale, 0, Math.PI * 2);
     frame.ctx.fillStyle = COLORS.handleFill;
     frame.ctx.fill();
-    stroke(frame, COLORS.selected, 2);
+    stroke(frame, frame.selected ? COLORS.selected : COLORS.line, 2);
     frame.ctx.stroke();
   }
 }
 
 /** Draws one drawing. Geometry and labels are separate passes so text stays crisp on HiDPI screens. */
 export function drawDrawing(drawing: Drawing, frame: Frame): void {
-  // The harmonic renderer is not built yet. Its math lives in src/drawings/harmonics.ts.
-  if (drawing.kind === 'harmonic_xabcd') return;
+  if (drawing.kind === 'harmonic_xabcd') {
+    drawHarmonic(drawing, frame);
+    return;
+  }
   const pa = frame.project.anchor(drawing.anchors[0]);
   const pb = frame.project.anchor(drawing.anchors[1]);
   switch (drawing.kind) {
@@ -188,11 +402,11 @@ export function drawDrawing(drawing: Drawing, frame: Frame): void {
       drawFibRetracement(drawing, pa, pb, frame);
       break;
     case 'fib_timezone':
-      drawFibTimezone(drawing, frame);
+      drawFibTimezone(drawing, pa, pb, frame);
       break;
     case 'measure':
       drawMeasure(drawing, pa, pb, frame);
       break;
   }
-  if (frame.phase === 'geometry' && frame.selected) drawHandles([pa, pb], frame);
+  if (frame.phase === 'geometry' && (frame.selected || frame.hovered === true)) drawHandles([pa, pb], frame);
 }

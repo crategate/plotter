@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatDuration, formatPrice } from './drawDrawing';
-import { distanceToSegment, lineEndpoints } from './geometry';
+import { distanceToSegment, lineEndpoints, pointInTriangle, snapAnglePoint } from './geometry';
 
 describe('lineEndpoints', () => {
   it('returns the anchors themselves when nothing is extended', () => {
@@ -60,5 +60,30 @@ describe('labels', () => {
     expect(formatDuration(90060)).toBe('1d 1h 1m');
     expect(formatDuration(3725)).toBe('1h 2m 5s');
     expect(formatDuration(0)).toBe('0s');
+  });
+});
+
+describe('harmonic and angle geometry', () => {
+  it('tests triangle containment including boundary', () => {
+    const a = { x: 0, y: 0 };
+    const b = { x: 10, y: 0 };
+    const c = { x: 5, y: 10 };
+    expect(pointInTriangle({ x: 5, y: 4 }, a, b, c)).toBe(true);
+    expect(pointInTriangle({ x: 5, y: 0 }, a, b, c)).toBe(true);
+    expect(pointInTriangle({ x: 10, y: 10 }, a, b, c)).toBe(false);
+  });
+
+  it('snaps trendline rays to 0, 45 and 90 degree angles', () => {
+    const origin = { x: 100, y: 100 };
+    const horiz = snapAnglePoint(origin, { x: 200, y: 112 });
+    expect(horiz.y).toBeCloseTo(100, 6);
+    expect(horiz.x).toBeGreaterThan(190);
+
+    const vert = snapAnglePoint(origin, { x: 108, y: 200 });
+    expect(vert.x).toBeCloseTo(100, 6);
+    expect(vert.y).toBeGreaterThan(190);
+
+    const diag = snapAnglePoint(origin, { x: 200, y: 190 });
+    expect(diag.x - origin.x).toBeCloseTo(diag.y - origin.y, 6);
   });
 });

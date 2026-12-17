@@ -19,14 +19,36 @@ export interface Candle {
   close: number;
 }
 
+export type AssetClass = 'stock' | 'etf' | 'crypto';
+
+/** Something the user can chart or keep on a watchlist. */
+export interface SymbolInfo {
+  symbol: string;
+  name: string;
+  assetClass: AssetClass;
+}
+
+/** Last traded price and its move since the previous daily close, in percent. */
+export interface Quote {
+  symbol: string;
+  price: number;
+  changePercent: number;
+}
+
 /**
  * All market data access goes through this interface so the adapter can be
  * swapped (mock -> exchange websocket -> paid vendor -> Tauri IPC) without
  * touching chart or UI code.
  */
 export interface MarketDatafeed {
-  getSymbols(): Promise<string[]>;
+  getSymbols(): Promise<SymbolInfo[]>;
   getBars(symbol: string, timeframe: Timeframe): Promise<Candle[]>;
+  /** Daily change for watchlist rows. Symbols without data are left out. */
+  getQuotes(symbols: readonly string[]): Promise<Quote[]>;
+}
+
+export function isTimeframe(value: unknown): value is Timeframe {
+  return typeof value === 'string' && value in TIMEFRAME_SECONDS;
 }
 
 /** Bar interval in seconds, derived from the last two bars. Returns 0 when it cannot be derived. */

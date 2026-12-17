@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UTCTimestamp } from 'lightweight-charts';
+import { createStore } from 'zustand/vanilla';
 import { createWorkspaceState, type WorkspaceState } from '../store/workspaceStore';
 import { createTwoAnchorDrawing, DRAWING_SCHEMA_VERSION, type AnchorPair } from '../types/drawing';
-import { createStore } from 'zustand/vanilla';
-import { bindWorkspacePersistence } from './persistWorkspace';
-import type { WorkspaceRepository, WorkspaceSnapshot } from './repository';
+import { DevWorkspaceRepository } from './index';
+import { LocalStorageWorkspaceRepository } from './localStorageRepository';
+import { bindWorkspacePersistence, type PageLifecycle } from './persistWorkspace';
+import { parseSnapshot, type SaveOptions, type WorkspaceRepository, type WorkspaceSnapshot } from './repository';
 
 const pair: AnchorPair = [
   { time: 1700000000 as UTCTimestamp, price: 100 },
@@ -13,16 +15,36 @@ const pair: AnchorPair = [
 const scope = { symbol: 'BTCUSD', workspaceId: 'default', ownerId: 'local' };
 
 class InMemoryRepository implements WorkspaceRepository {
-  saved: WorkspaceSnapshot[] = [];
+  saved: { snapshot: WorkspaceSnapshot; options?: SaveOptions }[] = [];
+  failSave = false;
+  failLoad = false;
 
-  constructor(public readonly loaded: WorkspaceSnapshot | null = null) {}
+  constructor(public loaded: WorkspaceSnapshot | null = null) {}
 
   async load(): Promise<WorkspaceSnapshot | null> {
+    if (this.failLoad) throw new Error('load boom');
     return this.loaded;
   }
 
-  async save(snapshot: WorkspaceSnapshot): Promise<void> {
-    this.saved.push(snapshot);
+  async save(snapshot: WorkspaceSnapshot, options?: SaveOptions): Promise<void> {
+    if (this.failSave) throw new Error('save boom');
+    this.saved.push({ snapshot, options });
+  }
+}
+
+class FakePage implements PageLifecycle {
+  private listeners = new Set<() => void>();
+
+  addEventListener(_type: 'pagehide', listener: () => void): void {
+    this.listeners.add(listener);
+  }
+
+  removeEventListener(_type: 'pagehide', listener: () => void): void {
+    this.listeners.delete(listener);
+  }
+
+  hide(): void {
+    for (const listener of this.listeners) listener();
   }
 }
 
@@ -35,12 +57,14 @@ describe('workspace persistence', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('debounces saves and flushes the last change on dispose', async () => {
     const repository = new InMemoryRepository();
     const store = newStore();
-    const dispose = bindWorkspacePersistence(store, repository, 400);
+    const dispose = bindWorkspacePersistence(store, repository, 400, null);
+    await vi.advanceTimersByTimeAsync(0);
 
     store.getState().addTwoAnchorDrawing('trendline', pair);
     const measureId = store.getState().addTwoAnchorDrawing('measure', pair);
@@ -50,41 +74,125 @@ describe('workspace persistence', () => {
 
     await vi.advanceTimersByTimeAsync(1);
     expect(repository.saved).toHaveLength(1);
-    expect(repository.saved[0]).toMatchObject({ workspaceId: 'default', schemaVersion: DRAWING_SCHEMA_VERSION });
-    expect(repository.saved[0].drawings.map((drawing) => drawing.kind)).toEqual(['trendline', 'measure']);
+    expect(repository.saved[0]?.snapshot).toMatchObject({ workspaceId: 'default', schemaVersion: DRAWING_SCHEMA_VERSION });
+    expect(repository.saved[0]?.snapshot.drawings.map((drawing) => drawing.kind)).toEqual(['trendline', 'measure']);
+    expect(store.getState().persistenceStatus).toBe('saved');
 
     store.getState().removeDrawing(measureId);
     expect(repository.saved).toHaveLength(1);
 
     dispose();
     expect(repository.saved).toHaveLength(2);
-    expect(repository.saved[1].drawings.map((drawing) => drawing.kind)).toEqual(['trendline']);
+    expect(repository.saved[1]?.snapshot.drawings.map((drawing) => drawing.kind)).toEqual(['trendline']);
   });
 
-  it('hydrates drawings from the repository when bound', async () => {
+  it('hydrates drawings, symbol, timeframe and watchlist without saving them straight back', async () => {
     const drawing = createTwoAnchorDrawing('trendline', pair, scope);
     const repository = new InMemoryRepository({
       workspaceId: 'default',
       schemaVersion: DRAWING_SCHEMA_VERSION,
       drawings: [drawing],
+      symbol: 'AAPL',
+      timeframe: '4h',
+      watchlist: ['SPY', 'AAPL'],
       savedAt: 0,
     });
     const store = newStore();
 
-    bindWorkspacePersistence(store, repository);
+    bindWorkspacePersistence(store, repository, 400, null);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(store.getState()).toMatchObject({
+      drawings: [drawing],
+      symbol: 'AAPL',
+      timeframe: '4h',
+      watchlist: ['SPY', 'AAPL'],
+    });
+    expect(repository.saved).toHaveLength(0);
+  });
+
+  it('saves when symbol, timeframe or watchlist change', async () => {
+    const repository = new InMemoryRepository();
+    const store = newStore();
+    bindWorkspacePersistence(store, repository, 100, null);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(store.getState().drawings).toEqual([drawing]);
+    store.getState().setSymbol('NVDA');
+    store.getState().setTimeframe('1D');
+    store.getState().addToWatchlist('ORCL');
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(repository.saved).toHaveLength(1);
+    expect(repository.saved[0]?.snapshot).toMatchObject({ symbol: 'NVDA', timeframe: '1D' });
+    expect(repository.saved[0]?.snapshot.watchlist).toContain('ORCL');
+  });
+
+  it('waits for initial load before saving, so defaults never overwrite stored data', async () => {
+    let resolveLoad!: (snapshot: WorkspaceSnapshot | null) => void;
+    const saved: WorkspaceSnapshot[] = [];
+    const repository: WorkspaceRepository = {
+      load: () => new Promise((resolve) => (resolveLoad = resolve)),
+      save: async (snapshot) => {
+        saved.push(snapshot);
+      },
+    };
+    const store = newStore();
+    bindWorkspacePersistence(store, repository, 50, null);
+
+    store.getState().setSymbol('ETHUSD');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(saved).toHaveLength(0);
+
+    resolveLoad(null);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.symbol).toBe('ETHUSD');
+  });
+
+  it('flushes a pending save with keepalive when the page hides', async () => {
+    const repository = new InMemoryRepository();
+    const page = new FakePage();
+    const store = newStore();
+    bindWorkspacePersistence(store, repository, 400, page);
+    await vi.advanceTimersByTimeAsync(0);
+
+    store.getState().addTwoAnchorDrawing('trendline', pair);
+    expect(repository.saved).toHaveLength(0);
+
+    page.hide();
+    expect(repository.saved).toHaveLength(1);
+    expect(repository.saved[0]?.options).toEqual({ keepalive: true });
+  });
+
+  it('reports save and load failures through persistenceStatus', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const repository = new InMemoryRepository();
+    repository.failSave = true;
+    const store = newStore();
+    bindWorkspacePersistence(store, repository, 50, null);
+    await vi.advanceTimersByTimeAsync(0);
+
+    store.getState().addTwoAnchorDrawing('trendline', pair);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(store.getState().persistenceStatus).toBe('error');
+
+    repository.failSave = false;
+    store.getState().setSymbol('AAPL');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(store.getState().persistenceStatus).toBe('saved');
+    expect(errorSpy).toHaveBeenCalled();
   });
 
   it('does not save for unrelated state changes', async () => {
     const repository = new InMemoryRepository();
     const store = newStore();
-    bindWorkspacePersistence(store, repository, 400);
+    bindWorkspacePersistence(store, repository, 400, null);
+    await vi.advanceTimersByTimeAsync(0);
 
     store.getState().toggleMagnet();
     store.getState().setActiveTool('trendline');
     store.getState().selectDrawing('missing');
+    store.getState().toggleWatchlist();
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(repository.saved).toHaveLength(0);
@@ -93,11 +201,71 @@ describe('workspace persistence', () => {
   it('stops saving once disposed', async () => {
     const repository = new InMemoryRepository();
     const store = newStore();
-    bindWorkspacePersistence(store, repository, 400)();
+    const dispose = bindWorkspacePersistence(store, repository, 400, null);
+    await vi.advanceTimersByTimeAsync(0);
+    dispose();
 
     store.getState().addTwoAnchorDrawing('trendline', pair);
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(repository.saved).toHaveLength(0);
+  });
+});
+
+describe('DevWorkspaceRepository and snapshot parsing', () => {
+  it('imports once from browser storage when the file store is empty', async () => {
+    const drawing = createTwoAnchorDrawing('trendline', pair, scope);
+    const browserSnapshot: WorkspaceSnapshot = {
+      workspaceId: 'default',
+      schemaVersion: DRAWING_SCHEMA_VERSION,
+      drawings: [drawing],
+      savedAt: 1,
+    };
+    const files = new InMemoryRepository(null);
+    const browser = new InMemoryRepository(browserSnapshot);
+    const repository = new DevWorkspaceRepository(files, browser);
+
+    expect(await repository.load('default')).toEqual(browserSnapshot);
+    expect(files.saved).toHaveLength(1);
+    expect(files.saved[0]?.snapshot).toEqual(browserSnapshot);
+
+    // Once files have data, browser storage is ignored.
+    const fileSnapshot: WorkspaceSnapshot = { ...browserSnapshot, symbol: 'NVDA' };
+    files.loaded = fileSnapshot;
+    expect(await repository.load('default')).toEqual(fileSnapshot);
+    expect(files.saved).toHaveLength(1);
+  });
+
+  it('parses partial snapshots and drops mismatched schema versions or bad storage payloads', async () => {
+    expect(parseSnapshot({ workspaceId: 'default', schemaVersion: DRAWING_SCHEMA_VERSION, drawings: [] })).toEqual({
+      workspaceId: 'default',
+      schemaVersion: DRAWING_SCHEMA_VERSION,
+      drawings: [],
+      savedAt: 0,
+    });
+    expect(parseSnapshot({ workspaceId: 'default', schemaVersion: 999, drawings: [] })).toBeNull();
+
+    const backing = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (key: string) => backing.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        backing.set(key, value);
+      },
+    } as Storage;
+    const local = new LocalStorageWorkspaceRepository(fakeStorage);
+    backing.set('plotter:workspace:default', '{corrupt');
+    expect(await local.load('default')).toBeNull();
+
+    const snapshot: WorkspaceSnapshot = {
+      workspaceId: 'default',
+      schemaVersion: DRAWING_SCHEMA_VERSION,
+      drawings: [],
+      symbol: 'SPY',
+      timeframe: '1D',
+      watchlist: ['SPY'],
+      savedAt: 42,
+    };
+    await local.save(snapshot);
+    expect(await local.load('default')).toEqual(snapshot);
   });
 });

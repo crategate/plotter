@@ -68,6 +68,17 @@ describe('DrawingsPrimitive', () => {
 
   it('renders every drawing kind, a drag override and a placement preview without throwing', () => {
     const primitive = armed();
+    const harmonic = {
+      ...createTwoAnchorDrawing('measure', pair(0, 0, 0, 0), scope),
+      kind: 'harmonic_xabcd' as const,
+      anchors: {
+        X: { time: 0 as UTCTimestamp, price: 100 },
+        A: { time: 600 as UTCTimestamp, price: 200 },
+        B: { time: 1200 as UTCTimestamp, price: 138.2 },
+        C: { time: 1800 as UTCTimestamp, price: 180 },
+        D: { time: 2400 as UTCTimestamp, price: 121.4 },
+      },
+    };
     const drawings: Drawing[] = [
       trendline(),
       overlappingFib(),
@@ -75,13 +86,17 @@ describe('DrawingsPrimitive', () => {
       createTwoAnchorDrawing('measure', pair(600, 200, 1800, 500), scope),
       // Anchors past the loaded bars exercise the extrapolation path.
       createTwoAnchorDrawing('trendline', pair(9000, 100, 10800, 300), scope),
-      { ...createTwoAnchorDrawing('measure', pair(0, 0, 0, 0), scope), kind: 'harmonic_xabcd', anchors: { X: pair(600, 300, 0, 0)[0] } },
+      harmonic,
     ];
     primitive.setDrawings(drawings);
     primitive.setSelected(drawings[0].id);
+    primitive.setHovered(harmonic.id);
     primitive.setOverride(drawings[2].id, pair(0, 100, 240, 100));
-    primitive.setPending('trendline', pair(600, 200, 1200, 400));
+    primitive.setOverride(harmonic.id, { ...harmonic.anchors, D: { time: 2460 as UTCTimestamp, price: 125 } });
+    primitive.setPending('harmonic_xabcd', { X: harmonic.anchors.X, A: harmonic.anchors.A, B: harmonic.anchors.B });
+    expect(() => primitive.draw(fakeRenderTarget(1000, 600))).not.toThrow();
 
+    primitive.setPending('trendline', pair(600, 200, 1200, 400));
     expect(() => primitive.draw(fakeRenderTarget(1000, 600))).not.toThrow();
     // The preview is grabbable like any other drawing while it is on screen.
     expect(primitive.hitTestAt(200, 200)?.handle).toBe('end');

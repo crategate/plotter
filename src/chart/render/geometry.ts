@@ -44,3 +44,30 @@ export function distanceToSegment(point: Point, a: Point, b: Point): number {
   const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq));
   return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
 }
+
+/** True when `p` lies inside or on the boundary of triangle `a-b-c`. */
+export function pointInTriangle(p: Point, a: Point, b: Point, c: Point): boolean {
+  const cross = (u: Point, v: Point, w: Point): number => (u.x - w.x) * (v.y - w.y) - (v.x - w.x) * (u.y - w.y);
+  const d1 = cross(p, a, b);
+  const d2 = cross(p, b, c);
+  const d3 = cross(p, c, a);
+  const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+  const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(hasNeg && hasPos);
+}
+
+/**
+ * TradingView Shift-snap for trendlines: locks the endpoint to the nearest 45-degree
+ * screen ray (horizontal 0°, vertical 90°, or ±45° diagonal) relative to `origin`.
+ */
+export function snapAnglePoint(origin: Point, target: Point): Point {
+  const dx = target.x - origin.x;
+  const dy = target.y - origin.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist === 0) return target;
+  const snappedAngle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+  return {
+    x: origin.x + Math.cos(snappedAngle) * dist,
+    y: origin.y + Math.sin(snappedAngle) * dist,
+  };
+}

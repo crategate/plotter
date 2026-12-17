@@ -61,11 +61,16 @@ describe('hitTestDrawing', () => {
     expect(hitAt(fib, 2, 40)).toBeNull();
   });
 
-  it('hits fib time zone lines at Fibonacci bar intervals', () => {
+  it('hits fib time zone lines from step 0 onward, hits the baseline, and supports leftward projection', () => {
     const timezone = createTwoAnchorDrawing('fib_timezone', pair(0, 50, 120, 70), scope);
-    expect(timezoneXs(timezone.anchors, project).slice(0, 5)).toEqual([20, 40, 60, 100, 160]);
+    expect(timezoneXs(timezone.anchors, project).slice(0, 6)).toEqual([0, 20, 40, 60, 100, 160]);
     expect(hitAt(timezone, 60, 77)).toBe('body');
     expect(hitAt(timezone, 70, 77)).toBeNull();
+    // Baseline connecting anchor 0 (0, 50) and anchor 1 (120, 30) passes through (60, 40).
+    expect(hitAt(timezone, 60, 40)).toBe('body');
+
+    const leftward = createTwoAnchorDrawing('fib_timezone', pair(120, 50, 60, 70), scope);
+    expect(timezoneXs(leftward.anchors, project).slice(0, 4)).toEqual([120, 110, 100, 90]);
   });
 
   it('hits a measure box anywhere inside it', () => {
@@ -74,14 +79,27 @@ describe('hitTestDrawing', () => {
     expect(hitAt(measure, 40, 45)).toBeNull();
   });
 
-  it('hits placed harmonic points by name', () => {
+  it('hits harmonic points by name, plus legs and shaded triangles as body', () => {
     const harmonic: HarmonicDrawing = {
       ...createTwoAnchorDrawing('measure', pair(0, 0, 0, 0), scope),
       kind: 'harmonic_xabcd',
-      anchors: { X: { time: 10 as UTCTimestamp, price: 50 } },
+      anchors: {
+        X: { time: 10 as UTCTimestamp, price: 20 },
+        A: { time: 30 as UTCTimestamp, price: 80 },
+        B: { time: 50 as UTCTimestamp, price: 45 },
+        C: { time: 70 as UTCTimestamp, price: 75 },
+        D: { time: 90 as UTCTimestamp, price: 30 },
+      },
     };
-    expect(hitAt(harmonic, 12, 52)).toBe('X');
-    expect(hitAt(harmonic, 40, 40)).toBeNull();
+    // Vertex handles take priority.
+    expect(hitAt(harmonic, 12, 78)).toBe('X');
+    expect(hitAt(harmonic, 90, 70)).toBe('D');
+    // Inside shaded XAB triangle: X(10,80), A(30,20), B(50,55) -> centroid (30, 51.6)
+    expect(hitAt(harmonic, 30, 52)).toBe('body');
+    // Inside shaded BCD triangle: B(50,55), C(70,25), D(90,70) -> centroid (70, 50)
+    expect(hitAt(harmonic, 70, 50)).toBe('body');
+    // Far outside the pattern.
+    expect(hitAt(harmonic, 5, 10)).toBeNull();
   });
 
   it('ignores drawings the chart cannot place', () => {

@@ -2,41 +2,81 @@
  * Hotkey resolution, pure and unit-tested. Bindings are data so they can be
  * remapped and stored in a user profile later.
  *
- * Chord format: optional `Ctrl+`/`Meta+`/`Alt+`/`Shift+` prefixes followed by
- * `event.key`, upper-cased for single characters (`Shift+F`, `Escape`, `Delete`).
+ * Chord format: optional `Ctrl+`/`Cmd+`/`Alt+`/`Shift+` prefixes followed by a
+ * key name (`Alt+T`, `Shift+F`, `Escape`, `Delete`). `Mod+` means Ctrl on
+ * Windows and Linux and Cmd on macOS.
  */
+
+import type { ToolId } from '../types/drawing';
+import type { WorkspaceState } from '../store/workspaceStore';
 
 export type HotkeyAction =
   | 'cancel'
+  | 'delete_selected'
+  | 'undo'
+  | 'redo'
+  | 'copy_selected'
+  | 'cut_selected'
+  | 'paste'
+  | 'duplicate_selected'
+  | 'toggle_magnet'
+  | 'toggle_watchlist'
   | 'tool_select'
   | 'tool_trendline'
   | 'tool_fib_retracement'
   | 'tool_fib_timezone'
   | 'tool_measure'
-  | 'toggle_magnet'
-  | 'delete_selected';
+  | 'tool_harmonic_xabcd';
 
-/** `Z` is deliberately left free for undo/redo. */
-export const DEFAULT_KEYMAP: Record<string, HotkeyAction> = {
-  Escape: 'cancel',
-  V: 'tool_select',
-  T: 'tool_trendline',
-  F: 'tool_fib_retracement',
-  'Shift+F': 'tool_fib_timezone',
-  M: 'tool_measure',
-  G: 'toggle_magnet',
-  Delete: 'delete_selected',
-  Backspace: 'delete_selected',
+/** Every chord of an action triggers it. The first is the one the UI shows. */
+export type Keymap = Readonly<Record<HotkeyAction, readonly string[]>>;
+
+/**
+ * Every tool that marks the chart uses Alt+<key> (TradingView convention).
+ * Edit commands keep universal Mod+Z/Shift+Z/X/C/V (Ctrl on Linux/Windows,
+ * Cmd on macOS), and never shadow browser tab/window/find/bookmark Ctrl chords.
+ */
+export const DEFAULT_KEYMAP: Keymap = {
+  undo: ['Mod+Z'],
+  redo: ['Mod+Shift+Z', 'Ctrl+Y'],
+  cut_selected: ['Mod+X'],
+  copy_selected: ['Mod+C'],
+  paste: ['Mod+V'],
+  duplicate_selected: ['Shift+D'],
+  cancel: ['Escape'],
+  delete_selected: ['Delete', 'Backspace'],
+  toggle_magnet: ['Alt+G', 'G'],
+  toggle_watchlist: ['W'],
+  tool_select: ['V'],
+  tool_trendline: ['Alt+T'],
+  tool_fib_retracement: ['Alt+F'],
+  tool_fib_timezone: ['Alt+Shift+F'],
+  tool_measure: ['Alt+M'],
+  tool_harmonic_xabcd: ['Alt+X'],
 };
 
 export const TOOL_ACTION_PREFIX = 'tool_';
 
+/** Which key `Mod` means on this machine: Cmd on Apple platforms, Ctrl everywhere else. */
+export function platformMod(platform = currentPlatform()): 'Ctrl' | 'Cmd' {
+  return /mac|iphone|ipad/i.test(platform) ? 'Cmd' : 'Ctrl';
+}
+
+function currentPlatform(): string {
+  if (typeof navigator === 'undefined') return '';
+  const source = navigator as { userAgentData?: { platform?: string }; platform?: string };
+  return source.userAgentData?.platform ?? source.platform ?? '';
+}
+
 export interface KeyLike {
   key: string;
+  /** Physical key, independent of keyboard layout (`KeyT`). */
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
   shiftKey: boolean;
+  getModifierState?(modifier: 'AltGraph'): boolean;
 }
 
 /** Structural check so it also works in Node tests where `HTMLElement` does not exist. */
@@ -47,19 +87,131 @@ export function isEditableTarget(target: unknown): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || element.isContentEditable === true;
 }
 
+const PHYSICAL_KEY = /^(?:Key([A-Z])|Digit([0-9]))$/;
+
+/** The key part of a chord: the typed character, else the physical key. */
+function keyOf(event: KeyLike): string {
+  // The typed character first, so bare keys follow the printed labels on every keyboard layout.
+  if (/^[a-z0-9]$/i.test(event.key)) return event.key.toUpperCase();
+  // A modifier can turn a letter into a symbol (Option+T is † on macOS), so look at the physical key.
+  if (event.ctrlKey || event.metaKey || event.altKey) {
+    const physical = PHYSICAL_KEY.exec(event.code ?? '');
+    if (physical !== null) return physical[1] ?? physical[2];
+  }
+  return event.code !== undefined && event.code !== '' ? event.code : event.key;
+}
+
+/** The chord an event presses. Empty when the user is only typing a character with AltGr. */
 export function chordOf(event: KeyLike): string {
-  const key = event.key.length === 1 ? event.key.toUpperCase() : event.key;
-  return [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.altKey && 'Alt', event.shiftKey && 'Shift', key]
+  // AltGr is reported as Ctrl+Alt.
+  if (event.getModifierState?.('AltGraph') === true) return '';
+  return [
+    event.ctrlKey ? 'Ctrl' : '',
+    event.metaKey ? 'Cmd' : '',
+    event.altKey ? 'Alt' : '',
+    event.shiftKey ? 'Shift' : '',
+    keyOf(event),
+  ]
     .filter(Boolean)
     .join('+');
 }
 
+/** A chord as shown to the user and matched against key events, with `Mod` resolved to the platform's key. */
+export function labelChord(chord: string, mod: 'Ctrl' | 'Cmd' = platformMod()): string {
+  return chord === 'Mod' || chord.startsWith('Mod+') ? chord.replace('Mod', mod) : chord;
+}
+
+/** Every chord that triggers an action, for tooltips. */
+export function hotkeyLabels(action: HotkeyAction, keymap: Keymap = DEFAULT_KEYMAP): string[] {
+  return keymap[action].map((chord) => labelChord(chord));
+}
+
+type Mod = 'Ctrl' | 'Cmd';
+
+const lookups = new WeakMap<Keymap, Partial<Record<Mod, Map<string, HotkeyAction>>>>();
+
+function lookupFor(keymap: Keymap, mod: Mod): Map<string, HotkeyAction> {
+  const cached = lookups.get(keymap)?.[mod];
+  if (cached !== undefined) return cached;
+  const lookup = new Map<string, HotkeyAction>();
+  for (const [action, chords] of Object.entries(keymap) as [HotkeyAction, readonly string[]][]) {
+    for (const chord of chords) lookup.set(labelChord(chord, mod), action);
+  }
+  lookups.set(keymap, { ...lookups.get(keymap), [mod]: lookup });
+  return lookup;
+}
+
 /**
  * Returns the bound action, or null when the chord is unbound or focus is in a
- * text field. Unbound chords are never intercepted, so browser shortcuts
- * (Ctrl/Cmd+T, W, R, ...) keep working.
+ * text field. Unbound chords are never intercepted, so every browser and
+ * extension shortcut keeps working.
  */
-export function resolveHotkey(event: KeyLike & { target?: unknown }, keymap: Record<string, HotkeyAction> = DEFAULT_KEYMAP): HotkeyAction | null {
+export function resolveHotkey(
+  event: KeyLike & { target?: unknown },
+  keymap: Keymap = DEFAULT_KEYMAP,
+  mod: Mod = platformMod(),
+): HotkeyAction | null {
   if (isEditableTarget(event.target)) return null;
-  return keymap[chordOf(event)] ?? null;
+  return lookupFor(keymap, mod).get(chordOf(event)) ?? null;
+}
+
+/** What an action needs from the store to run. The whole store satisfies it. */
+export type HotkeyStore = Pick<
+  WorkspaceState,
+  | 'setActiveTool'
+  | 'toggleMagnet'
+  | 'toggleWatchlist'
+  | 'selectedDrawingId'
+  | 'removeDrawing'
+  | 'undo'
+  | 'redo'
+  | 'copySelected'
+  | 'cutSelected'
+  | 'paste'
+  | 'duplicateSelected'
+>;
+
+/**
+ * Runs an action. Returns false when there was nothing to do, which leaves the
+ * key to the browser, for example to copy text.
+ */
+export function applyHotkey(action: HotkeyAction, store: HotkeyStore, cancel: (() => void) | null): boolean {
+  switch (action) {
+    case 'tool_select':
+    case 'tool_trendline':
+    case 'tool_fib_retracement':
+    case 'tool_fib_timezone':
+    case 'tool_measure':
+    case 'tool_harmonic_xabcd':
+      store.setActiveTool(action.slice(TOOL_ACTION_PREFIX.length) as ToolId);
+      return true;
+    case 'cancel':
+      cancel?.();
+      store.setActiveTool('select');
+      return true;
+    case 'toggle_magnet':
+      store.toggleMagnet();
+      return true;
+    case 'toggle_watchlist':
+      store.toggleWatchlist();
+      return true;
+    case 'delete_selected':
+      if (store.selectedDrawingId === null) return false;
+      store.removeDrawing(store.selectedDrawingId);
+      return true;
+    case 'undo':
+      store.undo();
+      return true;
+    case 'redo':
+      store.redo();
+      return true;
+    case 'copy_selected':
+      return store.copySelected();
+    case 'cut_selected':
+      return store.cutSelected();
+    case 'paste':
+      return store.paste() !== null;
+    case 'duplicate_selected':
+      return store.duplicateSelected() !== null;
+  }
 }

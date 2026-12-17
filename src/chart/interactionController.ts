@@ -1,39 +1,65 @@
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
 import type { StoreApi } from 'zustand/vanilla';
-import { isTwoAnchor, isTwoAnchorTool, type AnchorPair, type ChartAnchor, type TwoAnchorKind } from '../types/drawing';
+import {
+  HARMONIC_POINTS,
+  isHarmonic,
+  isTwoAnchor,
+  isTwoAnchorTool,
+  type AnchorPair,
+  type ChartAnchor,
+  type HarmonicAnchors,
+  type HarmonicPoint,
+  type TwoAnchorKind,
+} from '../types/drawing';
 import { barIntervalSeconds, type Candle } from '../types/market';
 import type { WorkspaceState } from '../store/workspaceStore';
-import { shiftAnchors, type ChartPosition } from './anchors';
+import { shiftAnchors, shiftHarmonicAnchors, type ChartPosition } from './anchors';
 import type { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
-import type { Point } from './render/geometry';
+import { snapAnglePoint, toPoint, type Point } from './render/geometry';
 
-type DragHandle = 'start' | 'end' | 'body';
-
-interface DragState {
+type TwoAnchorDrag = {
+  kind: 'two_anchor';
+  drawingKind: TwoAnchorKind;
   drawingId: string;
-  handle: DragHandle;
-  /** Pointer position, in pixels, where the drag began. */
-  origin: Point;
-  /** Chart position (time and price) under the pointer when the drag began. */
+  handle: 'start' | 'end' | 'body';
   originPosition: ChartPosition | null;
   /** Anchors as they were when the drag began. Never mutated. */
   original: AnchorPair;
   /** Working copy of the anchors. Committed to the store once, on pointer up. */
   anchors: AnchorPair;
-}
+};
 
-interface Placement {
-  kind: TwoAnchorKind;
-  anchors: AnchorPair;
-}
+type HarmonicDrag = {
+  kind: 'harmonic';
+  drawingId: string;
+  handle: HarmonicPoint | 'body';
+  originPosition: ChartPosition | null;
+  original: HarmonicAnchors;
+  anchors: HarmonicAnchors;
+};
+
+type DragState = TwoAnchorDrag | HarmonicDrag;
+
+type Placement =
+  | { kind: TwoAnchorKind; anchors: AnchorPair }
+  | { kind: 'harmonic_xabcd'; anchors: HarmonicAnchors; placedCount: number };
 
 /** With magnet mode on, a click snaps to the nearest of the bar's open, high, low, close within this radius. */
 const SNAP_RADIUS_PX = 8;
 
+function cloneHarmonicAnchors(anchors: HarmonicAnchors): HarmonicAnchors {
+  const copy: HarmonicAnchors = {};
+  for (const point of HARMONIC_POINTS) {
+    const anchor = anchors[point];
+    if (anchor !== undefined) copy[point] = { ...anchor };
+  }
+  return copy;
+}
+
 /**
- * Imperative pointer handling for the chart. Placement and drag state live
- * here, never in React or Zustand. Only finished interactions reach the store:
- * one add or update per completed gesture.
+ * Imperative pointer handling for the chart. Placement, hover and drag state
+ * live here, never in React or Zustand. Only finished interactions reach the
+ * store: one add or update per completed gesture.
  */
 export class ChartInteractionController {
   private bars: Candle[] = [];
@@ -52,19 +78,22 @@ export class ChartInteractionController {
 
   attach(): void {
     const container = this.container;
-    container.addEventListener('pointerdown', this.onPointerDown);
+    // Capture phase on pointerdown so drawing clicks win before lightweight-charts' internal mousedown handler.
+    container.addEventListener('pointerdown', this.onPointerDown, true);
     container.addEventListener('pointermove', this.onPointerMove);
     container.addEventListener('pointerup', this.onPointerUp);
     container.addEventListener('pointercancel', this.onPointerUp);
+    container.addEventListener('pointerleave', this.onPointerLeave);
     this.syncCursor();
   }
 
   dispose(): void {
     const container = this.container;
-    container.removeEventListener('pointerdown', this.onPointerDown);
+    container.removeEventListener('pointerdown', this.onPointerDown, true);
     container.removeEventListener('pointermove', this.onPointerMove);
     container.removeEventListener('pointerup', this.onPointerUp);
     container.removeEventListener('pointercancel', this.onPointerUp);
+    container.removeEventListener('pointerleave', this.onPointerLeave);
     this.cancel();
   }
 
@@ -87,6 +116,7 @@ export class ChartInteractionController {
 
   /** Re-evaluates the cursor after the active tool changes without a pointer move (hotkeys, toolbar). */
   syncCursor = (): void => {
+    if (this.toolArmed()) this.primitive.setHovered(null);
     if (this.lastPoint === null) {
       this.container.style.cursor = this.toolArmed() ? 'crosshair' : '';
       return;
@@ -95,7 +125,8 @@ export class ChartInteractionController {
   };
 
   private toolArmed(): boolean {
-    return isTwoAnchorTool(this.store.getState().activeTool);
+    const tool = this.store.getState().activeTool;
+    return isTwoAnchorTool(tool) || tool === 'harmonic_xabcd';
   }
 
   private onPointerDown = (event: PointerEvent): void => {
@@ -103,19 +134,39 @@ export class ChartInteractionController {
     const at = this.localPoint(event);
     const state = this.store.getState();
 
-    // Second click of a placement.
+    // Continuing an in-flight placement.
     if (this.placement !== null) {
-      this.finishPlacement(this.placement, at);
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.placement.kind === 'harmonic_xabcd') {
+        this.advanceHarmonicPlacement(this.placement, at);
+      } else {
+        this.finishTwoAnchorPlacement(this.placement, at, event.shiftKey);
+      }
       return;
     }
 
-    // First click with a drawing tool armed. Nothing can be anchored until the chart can resolve a time and price.
+    // First click with a drawing tool armed.
     if (isTwoAnchorTool(state.activeTool)) {
       const first = this.snap(at);
       if (first === null) return;
+      event.preventDefault();
+      event.stopPropagation();
       this.placement = { kind: state.activeTool, anchors: [first, first] };
       this.lockChart();
       this.primitive.setPending(state.activeTool, this.placement.anchors);
+      return;
+    }
+
+    if (state.activeTool === 'harmonic_xabcd') {
+      const first = this.snap(at);
+      if (first === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const anchors: HarmonicAnchors = { X: first, A: first };
+      this.placement = { kind: 'harmonic_xabcd', anchors, placedCount: 1 };
+      this.lockChart();
+      this.primitive.setPending('harmonic_xabcd', anchors);
       return;
     }
 
@@ -127,19 +178,36 @@ export class ChartInteractionController {
     }
     state.selectDrawing(hit.drawingId);
     const drawing = state.drawings.find((candidate) => candidate.id === hit.drawingId);
-    if (drawing === undefined || !isTwoAnchor(drawing)) return;
-    const [first, second] = drawing.anchors;
-    this.drag = {
-      drawingId: drawing.id,
-      handle: hit.handle as DragHandle,
-      origin: at,
-      originPosition: this.positionAt(at),
-      original: [first, second],
-      anchors: [{ ...first }, { ...second }],
-    };
+    if (drawing === undefined) return;
+
+    if (isTwoAnchor(drawing) && (hit.handle === 'start' || hit.handle === 'end' || hit.handle === 'body')) {
+      const [first, second] = drawing.anchors;
+      this.drag = {
+        kind: 'two_anchor',
+        drawingKind: drawing.kind,
+        drawingId: drawing.id,
+        handle: hit.handle,
+        originPosition: this.positionAt(at),
+        original: [first, second],
+        anchors: [{ ...first }, { ...second }],
+      };
+    } else if (isHarmonic(drawing) && (hit.handle === 'body' || (HARMONIC_POINTS as readonly string[]).includes(hit.handle))) {
+      this.drag = {
+        kind: 'harmonic',
+        drawingId: drawing.id,
+        handle: hit.handle as HarmonicPoint | 'body',
+        originPosition: this.positionAt(at),
+        original: cloneHarmonicAnchors(drawing.anchors),
+        anchors: cloneHarmonicAnchors(drawing.anchors),
+      };
+    } else {
+      return;
+    }
+
     this.lockChart();
     this.container.setPointerCapture(event.pointerId);
     event.preventDefault();
+    event.stopPropagation();
   };
 
   private onPointerMove = (event: PointerEvent): void => {
@@ -148,9 +216,18 @@ export class ChartInteractionController {
 
     const placement = this.placement;
     if (placement !== null) {
-      const snapped = this.snap(at);
-      if (snapped !== null) placement.anchors[1] = snapped;
-      this.primitive.setPending(placement.kind, placement.anchors);
+      if (placement.kind === 'harmonic_xabcd') {
+        const nextPoint = HARMONIC_POINTS[placement.placedCount];
+        const snapped = this.snap(at);
+        if (nextPoint !== undefined && snapped !== null) {
+          placement.anchors[nextPoint] = snapped;
+          this.primitive.setPending('harmonic_xabcd', placement.anchors);
+        }
+      } else {
+        const snapped = this.snapEndpoint(at, placement.kind, placement.anchors[0], event.shiftKey);
+        if (snapped !== null) placement.anchors[1] = snapped;
+        this.primitive.setPending(placement.kind, placement.anchors);
+      }
       return;
     }
 
@@ -159,14 +236,30 @@ export class ChartInteractionController {
       this.updateCursor(at);
       return;
     }
+
+    if (drag.kind === 'two_anchor') {
+      if (drag.handle === 'body') {
+        const position = this.positionAt(at);
+        if (drag.originPosition !== null && position !== null) {
+          drag.anchors = shiftAnchors(drag.original, drag.originPosition, position);
+        }
+      } else {
+        const otherIndex = drag.handle === 'start' ? 1 : 0;
+        const snapped = this.snapEndpoint(at, drag.drawingKind, drag.anchors[otherIndex], event.shiftKey);
+        if (snapped !== null) drag.anchors[drag.handle === 'start' ? 0 : 1] = snapped;
+      }
+      this.primitive.setOverride(drag.drawingId, drag.anchors);
+      return;
+    }
+
     if (drag.handle === 'body') {
       const position = this.positionAt(at);
       if (drag.originPosition !== null && position !== null) {
-        drag.anchors = shiftAnchors(drag.original, drag.originPosition, position);
+        drag.anchors = shiftHarmonicAnchors(drag.original, drag.originPosition, position);
       }
     } else {
       const snapped = this.snap(at);
-      if (snapped !== null) drag.anchors[drag.handle === 'start' ? 0 : 1] = snapped;
+      if (snapped !== null) drag.anchors[drag.handle] = snapped;
     }
     this.primitive.setOverride(drag.drawingId, drag.anchors);
   };
@@ -178,16 +271,73 @@ export class ChartInteractionController {
     if (this.container.hasPointerCapture(event.pointerId)) this.container.releasePointerCapture(event.pointerId);
     this.primitive.clearOverride(drag.drawingId);
     this.unlockChart();
-    this.store.getState().updateDrawingAnchors(drag.drawingId, drag.anchors);
+    if (drag.kind === 'two_anchor') {
+      this.store.getState().updateDrawingAnchors(drag.drawingId, drag.anchors);
+    } else {
+      this.store.getState().updateHarmonicAnchors(drag.drawingId, drag.anchors);
+    }
   };
 
-  private finishPlacement(placement: Placement, at: Point): void {
+  private onPointerLeave = (): void => {
+    this.primitive.setHovered(null);
+  };
+
+  private finishTwoAnchorPlacement(placement: { kind: TwoAnchorKind; anchors: AnchorPair }, at: Point, shiftKey: boolean): void {
     // If the end point cannot be resolved, keep the first point rather than dropping the gesture.
-    placement.anchors[1] = this.snap(at) ?? placement.anchors[0];
+    placement.anchors[1] = this.snapEndpoint(at, placement.kind, placement.anchors[0], shiftKey) ?? placement.anchors[0];
     this.placement = null;
     this.primitive.setPending(null);
     this.unlockChart();
-    this.store.getState().addTwoAnchorDrawing(placement.kind, placement.anchors);
+    const store = this.store.getState();
+    const id = store.addTwoAnchorDrawing(placement.kind, placement.anchors);
+    // TradingView workflow: return to select and select the new drawing so it can be adjusted right away.
+    store.setActiveTool('select');
+    store.selectDrawing(id);
+    this.syncCursor();
+  }
+
+  private advanceHarmonicPlacement(
+    placement: { kind: 'harmonic_xabcd'; anchors: HarmonicAnchors; placedCount: number },
+    at: Point,
+  ): void {
+    const currentPoint = HARMONIC_POINTS[placement.placedCount];
+    if (currentPoint === undefined) return;
+    const prevPoint = HARMONIC_POINTS[placement.placedCount - 1];
+    const resolved = this.snap(at) ?? placement.anchors[currentPoint] ?? placement.anchors[prevPoint];
+    if (resolved !== undefined) placement.anchors[currentPoint] = resolved;
+    placement.placedCount += 1;
+
+    if (placement.placedCount >= HARMONIC_POINTS.length) {
+      const finished = cloneHarmonicAnchors(placement.anchors);
+      this.placement = null;
+      this.primitive.setPending(null);
+      this.unlockChart();
+      const store = this.store.getState();
+      const id = store.addHarmonicDrawing(finished);
+      store.setActiveTool('select');
+      store.selectDrawing(id);
+      this.syncCursor();
+      return;
+    }
+
+    const nextPoint = HARMONIC_POINTS[placement.placedCount];
+    if (nextPoint !== undefined && resolved !== undefined) {
+      placement.anchors[nextPoint] = resolved;
+    }
+    this.primitive.setPending('harmonic_xabcd', placement.anchors);
+  }
+
+  /** Resolves an endpoint, applying TradingView's Shift 0°/45°/90° angle lock on trendlines. */
+  private snapEndpoint(at: Point, kind: TwoAnchorKind, opposite: ChartAnchor, shiftKey: boolean): ChartAnchor | null {
+    if (kind !== 'trendline' || !shiftKey || this.primitive.project === null) return this.snap(at);
+    const origin = toPoint(this.primitive.project.anchor(opposite));
+    if (origin === null) return this.snap(at);
+    const constrained = snapAnglePoint(origin, at);
+    const resolved = this.snap(constrained);
+    if (resolved === null) return null;
+    if (Math.abs(constrained.y - origin.y) < 0.01) return { time: resolved.time, price: opposite.price };
+    if (Math.abs(constrained.x - origin.x) < 0.01) return { time: opposite.time, price: resolved.price };
+    return resolved;
   }
 
   /** Chart position (time and price) under a pixel position, or null when the chart cannot resolve it. */
@@ -251,12 +401,14 @@ export class ChartInteractionController {
   }
 
   private updateCursor(at: Point): void {
-    let cursor = this.toolArmed() ? 'crosshair' : '';
-    if (cursor === '') {
-      const hit = this.primitive.hitTestAt(at.x, at.y);
-      if (hit !== null) cursor = hit.handle === 'body' ? 'move' : 'pointer';
+    if (this.toolArmed()) {
+      this.primitive.setHovered(null);
+      this.container.style.cursor = 'crosshair';
+      return;
     }
-    this.container.style.cursor = cursor;
+    const hit = this.primitive.hitTestAt(at.x, at.y);
+    this.primitive.setHovered(hit?.drawingId ?? null);
+    this.container.style.cursor = hit === null ? '' : hit.handle === 'body' ? 'move' : 'pointer';
   }
 
   /** Stops the chart from panning or zooming while the pointer is driving a placement or drag. */

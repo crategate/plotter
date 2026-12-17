@@ -1,7 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import { useWorkspaceStore } from '../store/workspaceStore';
-import type { ToolId } from '../types/drawing';
-import { resolveHotkey, TOOL_ACTION_PREFIX } from './keymap';
+import { applyHotkey, resolveHotkey } from './keymap';
 
 export interface ChartCommands {
   /** Aborts any in-flight placement or drag (Esc). */
@@ -14,24 +13,11 @@ export function useHotkeys(chart: RefObject<ChartCommands | null>): void {
     const onKeyDown = (event: KeyboardEvent): void => {
       const action = resolveHotkey(event);
       if (action === null) return;
+      // If text is highlighted on the page, keep copy/cut with the browser.
+      if ((action === 'copy_selected' || action === 'cut_selected') && window.getSelection()?.toString()) return;
+      // An unbound chord, or one with nothing to do, stays with the browser.
+      if (!applyHotkey(action, useWorkspaceStore.getState(), chart.current?.cancel ?? null)) return;
       event.preventDefault();
-      const store = useWorkspaceStore.getState();
-      if (action.startsWith(TOOL_ACTION_PREFIX)) {
-        store.setActiveTool(action.slice(TOOL_ACTION_PREFIX.length) as ToolId);
-        return;
-      }
-      switch (action) {
-        case 'cancel':
-          chart.current?.cancel();
-          store.setActiveTool('select');
-          break;
-        case 'toggle_magnet':
-          store.toggleMagnet();
-          break;
-        case 'delete_selected':
-          if (store.selectedDrawingId !== null) store.removeDrawing(store.selectedDrawingId);
-          break;
-      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

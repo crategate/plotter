@@ -1,20 +1,48 @@
 import { create, type StateCreator } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 import {
+  cloneDrawing,
+  createHarmonicDrawing,
   createTwoAnchorDrawing,
+  HARMONIC_POINTS,
+  isHarmonic,
   isTwoAnchor,
   type AnchorPair,
   type Drawing,
+  type HarmonicAnchors,
   type ToolId,
   type TwoAnchorKind,
 } from '../types/drawing';
-import type { Timeframe } from '../types/market';
+import { DEFAULT_WATCHLIST } from '../data/instruments';
+import { isTimeframe, TIMEFRAME_SECONDS, type Timeframe } from '../types/market';
 
 export type MagnetMode = 'off' | 'on';
+/** Whether the last change reached the repository. Driven by `bindWorkspacePersistence`. */
+export type PersistenceStatus = 'idle' | 'saved' | 'error';
+
+/** Undo reaches back this many changes. */
+export const HISTORY_LIMIT = 100;
+/** A pasted copy lands this many bars to the right of what was copied, on the chart timeframe at paste time. */
+export const PASTE_OFFSET_BARS = 10;
+
+interface Clipboard {
+  drawing: Drawing;
+  /** How many copies have been pasted. Each one lands one step further right. */
+  pastes: number;
+}
+
+/** What a repository hands back when the workspace loads. A missing optional field keeps its current value. */
+export interface WorkspaceData {
+  drawings: Drawing[];
+  symbol?: string;
+  timeframe?: Timeframe;
+  watchlist?: string[];
+}
 
 /**
- * Durable application state only. Per-frame pointer positions, drag previews and
- * raw candle arrays must never live here (see .agents/state-and-storage.md).
+ * Durable application state plus the session state that hangs off it (undo
+ * history, the clipboard). Per-frame pointer positions, drag previews and raw
+ * candle arrays must never live here (see .agents/state-and-storage.md).
  */
 export interface WorkspaceState {
   // Identity. Carried on every drawing so a multi-user backend needs no schema change later.
@@ -23,67 +51,265 @@ export interface WorkspaceState {
   // Chart context.
   symbol: string;
   timeframe: Timeframe;
+  // Watchlist.
+  watchlist: string[];
+  watchlistOpen: boolean;
   // Tool state.
   activeTool: ToolId;
   magnetMode: MagnetMode;
   selectedDrawingId: string | null;
   drawings: Drawing[];
+  // Session only, never persisted.
+  /** The drawings as they were before each change, oldest first. */
+  past: Drawing[][];
+  /** Drawings brought back by undo, ready for redo, most recent first. */
+  future: Drawing[][];
+  clipboard: Clipboard | null;
+  persistenceStatus: PersistenceStatus;
 
   setSymbol(symbol: string): void;
   setTimeframe(timeframe: Timeframe): void;
+  addToWatchlist(symbol: string): void;
+  removeFromWatchlist(symbol: string): void;
+  toggleWatchlist(): void;
   setActiveTool(tool: ToolId): void;
   toggleMagnet(): void;
   selectDrawing(id: string | null): void;
   /** Adds a drawing and returns its id. */
   addTwoAnchorDrawing(kind: TwoAnchorKind, anchors: AnchorPair): string;
+  /** Adds a harmonic XABCD drawing and returns its id. */
+  addHarmonicDrawing(anchors: HarmonicAnchors): string;
+  /** A drag commits here once, on pointer up. Anchors that did not move change nothing. */
   updateDrawingAnchors(id: string, anchors: AnchorPair): void;
+  updateHarmonicAnchors(id: string, anchors: HarmonicAnchors): void;
+  updateTrendline(id: string, patch: { extendLeft?: boolean; extendRight?: boolean }): void;
   removeDrawing(id: string): void;
-  hydrateDrawings(drawings: Drawing[]): void;
+  undo(): void;
+  redo(): void;
+  /** Copies the selected drawing to the workspace clipboard. Returns false when nothing is selected. */
+  copySelected(): boolean;
+  cutSelected(): boolean;
+  /** Pastes the clipboard onto the current symbol, offset to the right. Returns the new id, or null when the clipboard is empty. */
+  paste(): string | null;
+  /** Duplicates the selected drawing onto the current symbol without changing the clipboard. */
+  duplicateSelected(): string | null;
+  /** Replaces everything that is persisted. Not an undoable change. */
+  hydrateWorkspace(data: WorkspaceData): void;
+  setPersistenceStatus(status: PersistenceStatus): void;
 }
 
-export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => ({
-  workspaceId: 'default',
-  ownerId: 'local',
-  symbol: 'BTCUSD',
-  timeframe: '1h',
-  activeTool: 'select',
-  magnetMode: 'off',
-  selectedDrawingId: null,
-  drawings: [],
+const sameAnchors = (a: AnchorPair, b: AnchorPair): boolean =>
+  a[0].price === b[0].price &&
+  a[1].price === b[1].price &&
+  Number(a[0].time) === Number(b[0].time) &&
+  Number(a[1].time) === Number(b[1].time);
 
-  setSymbol: (symbol) => set({ symbol, selectedDrawingId: null }),
+const sameHarmonicAnchors = (a: HarmonicAnchors, b: HarmonicAnchors): boolean =>
+  HARMONIC_POINTS.every((point) => {
+    const first = a[point];
+    const second = b[point];
+    if (first === undefined || second === undefined) return first === second;
+    return first.price === second.price && Number(first.time) === Number(second.time);
+  });
 
-  setTimeframe: (timeframe) => set({ timeframe }),
-
-  setActiveTool: (activeTool) =>
-    set((state) => ({ activeTool, selectedDrawingId: activeTool === 'select' ? state.selectedDrawingId : null })),
-
-  toggleMagnet: () => set((state) => ({ magnetMode: state.magnetMode === 'off' ? 'on' : 'off' })),
-
-  selectDrawing: (selectedDrawingId) => set({ selectedDrawingId }),
-
-  addTwoAnchorDrawing: (kind, anchors) => {
+export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => {
+  /** Replaces the drawings as one undoable change. A fresh change drops any redo branch. */
+  const commit = (drawings: Drawing[], patch: Partial<WorkspaceState> = {}): void => {
     const state = get();
-    const drawing = createTwoAnchorDrawing(kind, anchors, state);
-    set({ drawings: [...state.drawings, drawing] });
+    set({ ...patch, drawings, past: [...state.past, state.drawings].slice(-HISTORY_LIMIT), future: [] });
+  };
+
+  /** Keeps the selection only when the selected drawing is still there. */
+  const selectionIn = (drawings: Drawing[]): string | null => {
+    const { selectedDrawingId } = get();
+    return selectedDrawingId !== null && drawings.some((drawing) => drawing.id === selectedDrawingId)
+      ? selectedDrawingId
+      : null;
+  };
+
+  const selectedDrawing = (): Drawing | undefined => {
+    const { drawings, selectedDrawingId } = get();
+    return drawings.find((drawing) => drawing.id === selectedDrawingId);
+  };
+
+  /** Adds a copy of `source`, `step` paste offsets to the right, and selects it. One undo step. */
+  const insertCopy = (source: Drawing, step: number, patch: Partial<WorkspaceState> = {}): string => {
+    const state = get();
+    const offset = TIMEFRAME_SECONDS[state.timeframe] * PASTE_OFFSET_BARS * step;
+    const drawing = cloneDrawing(source, state, offset);
+    commit([...state.drawings, drawing], { ...patch, selectedDrawingId: drawing.id });
     return drawing.id;
-  },
+  };
 
-  updateDrawingAnchors: (id, anchors) =>
-    set((state) => ({
-      drawings: state.drawings.map((drawing) =>
-        drawing.id === id && isTwoAnchor(drawing) ? { ...drawing, anchors, updatedAt: Date.now() } : drawing,
-      ),
-    })),
+  return {
+    workspaceId: 'default',
+    ownerId: 'local',
+    symbol: 'BTCUSD',
+    timeframe: '1h',
+    watchlist: [...DEFAULT_WATCHLIST],
+    watchlistOpen: true,
+    activeTool: 'select',
+    magnetMode: 'off',
+    selectedDrawingId: null,
+    drawings: [],
+    past: [],
+    future: [],
+    clipboard: null,
+    persistenceStatus: 'idle',
 
-  removeDrawing: (id) =>
-    set((state) => ({
-      drawings: state.drawings.filter((drawing) => drawing.id !== id),
-      selectedDrawingId: state.selectedDrawingId === id ? null : state.selectedDrawingId,
-    })),
+    setSymbol: (symbol) => set({ symbol, selectedDrawingId: null }),
 
-  hydrateDrawings: (drawings) => set({ drawings }),
-});
+    setTimeframe: (timeframe) => set({ timeframe }),
+
+    addToWatchlist: (symbol) =>
+      set((state) => (state.watchlist.includes(symbol) ? state : { watchlist: [...state.watchlist, symbol] })),
+
+    removeFromWatchlist: (symbol) =>
+      set((state) => ({ watchlist: state.watchlist.filter((listed) => listed !== symbol) })),
+
+    toggleWatchlist: () => set((state) => ({ watchlistOpen: !state.watchlistOpen })),
+
+    setActiveTool: (activeTool) =>
+      set((state) => ({ activeTool, selectedDrawingId: activeTool === 'select' ? state.selectedDrawingId : null })),
+
+    toggleMagnet: () => set((state) => ({ magnetMode: state.magnetMode === 'off' ? 'on' : 'off' })),
+
+    selectDrawing: (selectedDrawingId) => set({ selectedDrawingId }),
+
+    addTwoAnchorDrawing: (kind, anchors) => {
+      const drawing = createTwoAnchorDrawing(kind, anchors, get());
+      commit([...get().drawings, drawing]);
+      return drawing.id;
+    },
+
+    addHarmonicDrawing: (anchors) => {
+      const drawing = createHarmonicDrawing(anchors, get());
+      commit([...get().drawings, drawing]);
+      return drawing.id;
+    },
+
+    updateDrawingAnchors: (id, anchors) => {
+      const state = get();
+      const drawing = state.drawings.find((candidate) => candidate.id === id);
+      // A click without a drag is not a change, so it must not become an undo step.
+      if (drawing === undefined || !isTwoAnchor(drawing) || sameAnchors(drawing.anchors, anchors)) return;
+      commit(
+        state.drawings.map((candidate) =>
+          candidate.id === id && isTwoAnchor(candidate) ? { ...candidate, anchors, updatedAt: Date.now() } : candidate,
+        ),
+      );
+    },
+
+    updateHarmonicAnchors: (id, anchors) => {
+      const state = get();
+      const drawing = state.drawings.find((candidate) => candidate.id === id);
+      if (drawing === undefined || !isHarmonic(drawing) || sameHarmonicAnchors(drawing.anchors, anchors)) return;
+      const copy: HarmonicAnchors = {};
+      for (const point of HARMONIC_POINTS) {
+        const anchor = anchors[point];
+        if (anchor !== undefined) copy[point] = { ...anchor };
+      }
+      commit(
+        state.drawings.map((candidate) =>
+          candidate.id === id && isHarmonic(candidate) ? { ...candidate, anchors: copy, updatedAt: Date.now() } : candidate,
+        ),
+      );
+    },
+
+    updateTrendline: (id, patch) => {
+      const state = get();
+      const drawing = state.drawings.find((candidate) => candidate.id === id);
+      if (drawing === undefined || drawing.kind !== 'trendline') return;
+      const extendLeft = patch.extendLeft ?? drawing.extendLeft;
+      const extendRight = patch.extendRight ?? drawing.extendRight;
+      if (extendLeft === drawing.extendLeft && extendRight === drawing.extendRight) return;
+      commit(
+        state.drawings.map((candidate) =>
+          candidate.id === id && candidate.kind === 'trendline'
+            ? { ...candidate, extendLeft, extendRight, updatedAt: Date.now() }
+            : candidate,
+        ),
+      );
+    },
+
+    removeDrawing: (id) => {
+      const state = get();
+      if (!state.drawings.some((drawing) => drawing.id === id)) return;
+      commit(
+        state.drawings.filter((drawing) => drawing.id !== id),
+        { selectedDrawingId: state.selectedDrawingId === id ? null : state.selectedDrawingId },
+      );
+    },
+
+    undo: () => {
+      const state = get();
+      const previous = state.past.at(-1);
+      if (previous === undefined) return;
+      set({
+        drawings: previous,
+        past: state.past.slice(0, -1),
+        future: [state.drawings, ...state.future],
+        selectedDrawingId: selectionIn(previous),
+      });
+    },
+
+    redo: () => {
+      const state = get();
+      const next = state.future[0];
+      if (next === undefined) return;
+      set({
+        drawings: next,
+        past: [...state.past, state.drawings].slice(-HISTORY_LIMIT),
+        future: state.future.slice(1),
+        selectedDrawingId: selectionIn(next),
+      });
+    },
+
+    copySelected: () => {
+      const drawing = selectedDrawing();
+      if (drawing === undefined) return false;
+      set({ clipboard: { drawing, pastes: 0 } });
+      return true;
+    },
+
+    cutSelected: () => {
+      const { selectedDrawingId } = get();
+      const drawing = selectedDrawing();
+      if (selectedDrawingId === null || drawing === undefined) return false;
+      commit(get().drawings.filter((candidate) => candidate.id !== selectedDrawingId), {
+        selectedDrawingId: null,
+        clipboard: { drawing, pastes: 0 },
+      });
+      return true;
+    },
+
+    paste: () => {
+      const { clipboard } = get();
+      if (clipboard === null) return null;
+      const pastes = clipboard.pastes + 1;
+      return insertCopy(clipboard.drawing, pastes, { clipboard: { drawing: clipboard.drawing, pastes } });
+    },
+
+    duplicateSelected: () => {
+      const drawing = selectedDrawing();
+      if (drawing === undefined) return null;
+      return insertCopy(drawing, 1);
+    },
+
+    hydrateWorkspace: (data) =>
+      set({
+        drawings: data.drawings,
+        symbol: data.symbol ?? get().symbol,
+        timeframe: isTimeframe(data.timeframe) ? data.timeframe : get().timeframe,
+        watchlist: data.watchlist ?? get().watchlist,
+        selectedDrawingId: null,
+        past: [],
+        future: [],
+      }),
+
+    setPersistenceStatus: (persistenceStatus) => set({ persistenceStatus }),
+  };
+};
 
 export const useWorkspaceStore = create<WorkspaceState>()(createWorkspaceState);
 
