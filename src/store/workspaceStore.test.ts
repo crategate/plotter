@@ -331,4 +331,19 @@ describe('workspace store hydration and watchlist', () => {
     store.getState().setSymbol('BTCUSD');
     expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'QQQ' });
   });
+
+  it('locks Treasury-yield charts to daily data, including hydrated workspaces', () => {
+    const store = newStore();
+    store.getState().setTimeframe('1h');
+    store.getState().setSymbol('US5Y');
+    expect(store.getState().timeframe).toBe('1D');
+    store.getState().setTimeframe('15m');
+    expect(store.getState().timeframe).toBe('1D');
+
+    store.getState().hydrateWorkspace({ drawings: [], symbol: 'US10Y', timeframe: '1h' });
+    expect(store.getState()).toMatchObject({ symbol: 'US10Y', timeframe: '1D' });
+    store.getState().setSymbol('AAPL');
+    store.getState().setTimeframe('15m');
+    expect(store.getState().timeframe).toBe('15m');
+  });
 });

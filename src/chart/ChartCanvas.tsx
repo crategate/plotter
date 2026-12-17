@@ -5,6 +5,7 @@ import { useWorkspaceStore } from '../store/workspaceStore';
 import { ChartInteractionController } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
+import { VerticalZoomController } from './verticalZoom';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
 const CANDLE_COLORS = {
@@ -58,6 +59,8 @@ export function ChartCanvas({ controllerRef }: Props) {
     const primitive = new DrawingsPrimitive();
     const indicators = new IndicatorManager(chart);
     series.attachPrimitive(primitive);
+    const verticalZoom = new VerticalZoomController(container, chart);
+    verticalZoom.attach();
     const interactionElement = chart.panes()[0]?.getHTMLElement() ?? container;
     const controller = new ChartInteractionController(interactionElement, chart, series, primitive, useWorkspaceStore);
     controller.attach();
@@ -139,6 +142,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       if (benchmarkTimer !== null) clearTimeout(benchmarkTimer);
       unsubscribe();
       controller.dispose();
+      verticalZoom.dispose();
       indicators.dispose();
       controllerRef.current = null;
       series.detachPrimitive(primitive);

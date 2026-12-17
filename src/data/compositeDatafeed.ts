@@ -1,6 +1,7 @@
 import type { Candle, MarketDatafeed, Quote, SymbolInfo, Timeframe } from '../types/market';
 import { AlpacaDatafeed } from './alpacaDatafeed';
 import { BackpackDatafeed } from './backpackDatafeed';
+import { FredDatafeed } from './fredDatafeed';
 import { INSTRUMENTS } from './instruments';
 
 /** Routes each canonical symbol to its provider without leaking vendor IDs into chart code. */
@@ -8,6 +9,7 @@ export class CompositeDatafeed implements MarketDatafeed {
   constructor(
     private readonly stocks: MarketDatafeed = new AlpacaDatafeed(),
     private readonly crypto: MarketDatafeed = new BackpackDatafeed(),
+    private readonly bonds: MarketDatafeed = new FredDatafeed(),
   ) {}
 
   getSymbols = async (): Promise<SymbolInfo[]> =>
@@ -17,17 +19,22 @@ export class CompositeDatafeed implements MarketDatafeed {
     this.provider(symbol).getBars(symbol, timeframe);
 
   getQuotes = async (symbols: readonly string[]): Promise<Quote[]> => {
-    const groups: [MarketDatafeed, string[]][] = [[this.stocks, []], [this.crypto, []]];
-    for (const symbol of symbols) groups[this.isCrypto(symbol) ? 1 : 0][1].push(symbol);
+    const groups: [MarketDatafeed, string[]][] = [[this.stocks, []], [this.crypto, []], [this.bonds, []]];
+    for (const symbol of symbols) {
+      const assetClass = this.assetClass(symbol);
+      const index = assetClass === 'crypto' ? 1 : assetClass === 'bond' ? 2 : 0;
+      groups[index][1].push(symbol);
+    }
     const results = await Promise.all(groups.map(([provider, listed]) => provider.getQuotes(listed)));
     return results.flat();
   };
 
   private provider(symbol: string): MarketDatafeed {
-    return this.isCrypto(symbol) ? this.crypto : this.stocks;
+    const assetClass = this.assetClass(symbol);
+    return assetClass === 'crypto' ? this.crypto : assetClass === 'bond' ? this.bonds : this.stocks;
   }
 
-  private isCrypto(symbol: string): boolean {
-    return INSTRUMENTS.find((instrument) => instrument.symbol === symbol)?.assetClass === 'crypto';
+  private assetClass(symbol: string) {
+    return INSTRUMENTS.find((instrument) => instrument.symbol === symbol)?.assetClass;
   }
 }

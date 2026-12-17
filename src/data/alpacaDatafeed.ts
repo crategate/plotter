@@ -10,7 +10,7 @@ import {
 import { isTimeframe, type Candle, type MarketDatafeed, type Quote, type SymbolInfo, type Timeframe } from '../types/market';
 
 const MARKET_SYMBOL = /^[A-Z][A-Z0-9.-]{0,14}$/;
-const ALPACA_INSTRUMENTS = INSTRUMENTS.filter((instrument) => instrument.assetClass !== 'crypto');
+const ALPACA_INSTRUMENTS = INSTRUMENTS.filter((instrument) => instrument.assetClass === 'stock' || instrument.assetClass === 'etf');
 
 export interface AlpacaDatafeedOptions {
   fetch?: MarketFetch;

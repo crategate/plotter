@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { datafeed } from '../data';
-import { ASSET_CLASS_NAMES } from '../data/instruments';
+import { ASSET_CLASS_NAMES, INSTRUMENTS } from '../data/instruments';
 import { hotkeyLabels, labelChord, type HotkeyAction } from '../hotkeys/keymap';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import type { ToolId } from '../types/drawing';
@@ -26,7 +26,7 @@ const TOOLS: readonly ToolItem[] = [
 ];
 
 const TIMEFRAMES = Object.keys(TIMEFRAME_SECONDS) as Timeframe[];
-const GROUP_ORDER: readonly AssetClass[] = ['etf', 'stock', 'crypto'];
+const GROUP_ORDER: readonly AssetClass[] = ['etf', 'stock', 'crypto', 'bond'];
 
 /** Primary chord shown on the button face; the full list goes in the tooltip. */
 function badgeFor(action: HotkeyAction | undefined): string {
@@ -60,6 +60,7 @@ function Hint() {
 export function Toolbar() {
   const symbol = useWorkspaceStore((state) => state.symbol);
   const timeframe = useWorkspaceStore((state) => state.timeframe);
+  const isBond = INSTRUMENTS.find((instrument) => instrument.symbol === symbol)?.assetClass === 'bond';
   const activeTool = useWorkspaceStore((state) => state.activeTool);
   const magnetMode = useWorkspaceStore((state) => state.magnetMode);
   const watchlistOpen = useWorkspaceStore((state) => state.watchlistOpen);
@@ -115,8 +116,10 @@ export function Toolbar() {
           <button
             key={candidate}
             type="button"
+            disabled={isBond && candidate !== '1D'}
+            title={isBond && candidate !== '1D' ? 'FRED Treasury yields are published daily' : undefined}
             onClick={() => useWorkspaceStore.getState().setTimeframe(candidate)}
-            className={`px-2 py-1 ${candidate === timeframe ? 'bg-sky-500/20 text-sky-300' : 'text-zinc-400 hover:text-zinc-100'}`}
+            className={`px-2 py-1 disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'bg-sky-500/20 text-sky-300' : 'text-zinc-400 hover:text-zinc-100'}`}
           >
             {candidate}
           </button>

@@ -10,7 +10,7 @@ describe('instruments', () => {
       expect(instrument.basePrice).toBeGreaterThan(0);
     }
     const classes = new Set(INSTRUMENTS.map((instrument) => instrument.assetClass));
-    expect([...classes].sort()).toEqual(['crypto', 'etf', 'stock']);
+    expect([...classes].sort()).toEqual(['bond', 'crypto', 'etf', 'stock']);
     expect(isInstrumentSymbol('BTCUSD')).toBe(true);
     expect(isInstrumentSymbol('AAPL')).toBe(true);
     expect(isInstrumentSymbol('NOPE')).toBe(false);

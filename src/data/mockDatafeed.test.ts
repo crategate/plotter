@@ -37,7 +37,7 @@ describe('generateMockBars', () => {
     const symbols = await new MockDatafeed().getSymbols();
 
     expect(symbols.length).toBeGreaterThan(20);
-    expect(new Set(symbols.map((symbol) => symbol.assetClass))).toEqual(new Set(['stock', 'etf', 'crypto']));
+    expect(new Set(symbols.map((symbol) => symbol.assetClass))).toEqual(new Set(['stock', 'etf', 'crypto', 'bond']));
     expect(symbols[0]).not.toHaveProperty('basePrice');
   });
 });

@@ -12,8 +12,8 @@
   - `indicators/IndicatorManager.ts` — owns overlay series and lower panes; rebuilds only on bars/settings changes, never pointer moves.
 - `src/store/` — Zustand durable state (`workspaceStore.ts`). No storage or network I/O.
 - `src/storage/` — the `WorkspaceRepository` seam, `LocalStorageWorkspaceRepository`, `HttpWorkspaceRepository`, `createWorkspaceRepository()` (file-backed in dev via `dev/workspaceApi.ts`, localStorage in static builds), and `persistWorkspace.ts` (hydrate + debounced save + unload flush).
-- `src/data/` — `MarketDatafeed`, `instruments.ts`, `CompositeDatafeed` (Alpaca stocks/ETFs + Backpack crypto), provider adapters, `mockDatafeed.ts`, and `index.ts`.
-- `dev/` — `workspaceApi.ts` for file-backed workspaces and `marketDataApi.ts` for server-side Alpaca credentials in dev and preview. Both dev and preview proxy `/api/backpack` because Backpack REST has no browser CORS headers; a hosted deployment must provide equivalent server routes.
+- `src/data/` — `MarketDatafeed`, `instruments.ts`, `CompositeDatafeed` (Alpaca stocks/ETFs + Backpack crypto + FRED daily Treasury yields), provider adapters, `mockDatafeed.ts`, and `index.ts`.
+- `dev/` — `workspaceApi.ts` for file-backed workspaces and `marketDataApi.ts` for server-side Alpaca credentials in dev and preview. Both dev and preview proxy `/api/backpack` and `/api/fred`; a hosted deployment must provide equivalent server routes.
 - `src/hotkeys/` — data-driven `keymap.ts` (pure) and the one window listener in `useHotkeys.ts`.
 - `src/ui/` — thin React chrome (`Toolbar.tsx`, `Watchlist.tsx`, `SelectionBar.tsx`). Reads store slices, dispatches actions.
 - `dev/` workspace files live at `~/.local/share/plotter/workspaces/` on Linux, `~/Library/Application Support/plotter/workspaces/` on macOS, or `PLOTTER_DATA_DIR`.

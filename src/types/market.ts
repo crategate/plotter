@@ -19,7 +19,7 @@ export interface Candle {
   close: number;
 }
 
-export type AssetClass = 'stock' | 'etf' | 'crypto';
+export type AssetClass = 'stock' | 'etf' | 'crypto' | 'bond';
 
 /** Something the user can chart or keep on a watchlist. */
 export interface SymbolInfo {

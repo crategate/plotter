@@ -31,7 +31,7 @@ export default function App() {
           TradingView
         </a>{' '}
         Lightweight Charts (Apache-2.0)
-        <span className="ml-2">Stocks: Alpaca IEX · Crypto: Backpack</span>
+        <span className="ml-2">Stocks: Alpaca IEX · Crypto: Backpack · Bonds: FRED</span>
       </footer>
     </div>
   );

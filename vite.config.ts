@@ -4,11 +4,16 @@ import { defineConfig, loadEnv } from 'vite';
 import { plotterMarketDataPlugin } from './dev/marketDataApi';
 import { plotterWorkspacePlugin } from './dev/workspaceApi';
 
-const backpackProxy = {
+const publicProxies = {
   '/api/backpack': {
     target: 'https://api.backpack.exchange',
     changeOrigin: true,
     rewrite: (path: string) => path.replace(/^\/api\/backpack/, ''),
+  },
+  '/api/fred': {
+    target: 'https://fred.stlouisfed.org',
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/api\/fred/, ''),
   },
 };
 
@@ -17,7 +22,7 @@ export default defineConfig(({ mode }) => {
   return {
     // File-backed workspaces and server-side market credentials stay out of the browser bundle.
     plugins: [react(), tailwindcss(), plotterWorkspacePlugin(), plotterMarketDataPlugin({ env })],
-    server: { proxy: backpackProxy },
-    preview: { proxy: backpackProxy },
+    server: { proxy: publicProxies },
+    preview: { proxy: publicProxies },
   };
 });

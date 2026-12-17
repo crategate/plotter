@@ -9,6 +9,7 @@ export const ASSET_CLASS_NAMES: Record<AssetClass, string> = {
   stock: 'Stocks',
   etf: 'ETFs',
   crypto: 'Crypto',
+  bond: 'Bonds',
 };
 
 const STOCKS: [symbol: string, name: string, basePrice: number][] = [
@@ -64,6 +65,11 @@ const CRYPTO: [symbol: string, name: string, basePrice: number][] = [
   ['BPUSD', 'Backpack', 0.6],
 ];
 
+const BONDS: [symbol: string, name: string, basePrice: number][] = [
+  ['US5Y', 'US 5-Year Treasury Yield', 4],
+  ['US10Y', 'US 10-Year Treasury Yield', 4.2],
+];
+
 function instruments(assetClass: AssetClass, rows: [string, string, number][]): Instrument[] {
   return rows.map(([symbol, name, basePrice]) => ({ symbol, name, assetClass, basePrice }));
 }
@@ -72,6 +78,7 @@ export const INSTRUMENTS: readonly Instrument[] = [
   ...instruments('etf', ETFS),
   ...instruments('stock', STOCKS),
   ...instruments('crypto', CRYPTO),
+  ...instruments('bond', BONDS),
 ];
 
 /** What a workspace with no saved watchlist starts with: the index ETFs, the largest tech names, then the blue-chip crypto. */
@@ -97,6 +104,8 @@ export const DEFAULT_WATCHLIST: readonly string[] = [
   'AVAXUSD',
   'LINKUSD',
   'BPUSD',
+  'US5Y',
+  'US10Y',
 ];
 
 export function isInstrumentSymbol(symbol: string): boolean {

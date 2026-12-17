@@ -25,6 +25,7 @@ Recall of this API is unreliable. On 2026-12-01 two confidently remembered membe
 7. **Gesture lock.** The controller sets `handleScroll: false, handleScale: false` for the length of a placement or drag and restores both afterwards.
 8. **Attach/detach symmetry.** React StrictMode mounts, unmounts, and remounts in dev, so `detached()` must fully undo `attached()`.
 9. **Opening range.** Use `setVisibleLogicalRange`. There is no `scrollToRealPosition` on this version.
+10. **Zoom ownership.** Ordinary wheel/horizontal zoom uses the chart's one shared time scale, so every pane always has the same time range. `VerticalZoomController` handles Shift+wheel (including the right price axis), disables autoscale only on the hovered pane, and calls that pane's `priceScale.setVisibleRange` around the cursor. Never add a second time scale or couple vertical zoom across panes.
 
 ## Not Used
 `@tradingview/lwc-toolkit` (the official helper package) and the `lwc-plugin` scaffolding are not installed. The primitive is small enough to hand-roll. Revisit if a second primitive or a custom series is added.

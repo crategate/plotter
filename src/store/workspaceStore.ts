@@ -182,6 +182,7 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
       const previousDefault = previousClass === undefined ? null : defaultBenchmarkFor(previousClass);
       return {
         symbol,
+        timeframe: nextClass === 'bond' ? '1D' : state.timeframe,
         selectedDrawingId: null,
         indicators: previousClass === nextClass || nextClass === undefined
           ? state.indicators
@@ -191,7 +192,11 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
       };
     }),
 
-    setTimeframe: (timeframe) => set({ timeframe }),
+    setTimeframe: (timeframe) => {
+      const state = get();
+      const bond = INSTRUMENTS.find((instrument) => instrument.symbol === state.symbol)?.assetClass === 'bond';
+      if (!bond || timeframe === '1D') set({ timeframe });
+    },
 
     addToWatchlist: (symbol) =>
       set((state) => (state.watchlist.includes(symbol) ? state : { watchlist: [...state.watchlist, symbol] })),
@@ -378,17 +383,20 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
 
     removeIndicator: (id) => set((state) => ({ indicators: state.indicators.filter((indicator) => indicator.id !== id) })),
 
-    hydrateWorkspace: (data) =>
+    hydrateWorkspace: (data) => {
+      const symbol = data.symbol ?? get().symbol;
+      const bond = INSTRUMENTS.find((instrument) => instrument.symbol === symbol)?.assetClass === 'bond';
       set({
         drawings: data.drawings,
-        symbol: data.symbol ?? get().symbol,
-        timeframe: isTimeframe(data.timeframe) ? data.timeframe : get().timeframe,
+        symbol,
+        timeframe: bond ? '1D' : isTimeframe(data.timeframe) ? data.timeframe : get().timeframe,
         watchlist: data.watchlist ?? get().watchlist,
         indicators: data.indicators ?? get().indicators,
         selectedDrawingId: null,
         past: [],
         future: [],
-      }),
+      });
+    },
 
     setPersistenceStatus: (persistenceStatus) => set({ persistenceStatus }),
   };
