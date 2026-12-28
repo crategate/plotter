@@ -2,21 +2,33 @@ import { CandlestickSeries, ColorType, createChart, type IChartApi, type ISeries
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { datafeed } from '../data';
 import { useWorkspaceStore } from '../store/workspaceStore';
+import { paletteFor, type ChartPalette } from '../theme/palettes';
 import { ChartInteractionController } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
-const CANDLE_COLORS = {
-  up: '#26a69a',
-  down: '#ef5350',
-  wickUp: '#26a69a',
-  wickDown: '#ef5350',
-};
-
 interface Props {
   controllerRef: RefObject<ChartCommands | null>;
+}
+
+/** Maps a palette onto the chart library's options. Option names verified against the v5 typings. */
+export function chartThemeOptions(palette: ChartPalette) {
+  return {
+    layout: { background: { type: ColorType.Solid, color: palette.bg }, textColor: palette.axisText },
+    grid: { vertLines: { color: palette.grid }, horzLines: { color: palette.grid } },
+    rightPriceScale: { borderColor: palette.axisBorder },
+    timeScale: { borderColor: palette.axisBorder },
+    crosshair: {
+      vertLine: { color: palette.crosshair, labelBackgroundColor: palette.crosshairLabel },
+      horzLine: { color: palette.crosshair, labelBackgroundColor: palette.crosshairLabel },
+    },
+  };
+}
+
+export function candleThemeOptions(palette: ChartPalette) {
+  return { upColor: palette.up, downColor: palette.down, wickUpColor: palette.up, wickDownColor: palette.down, borderVisible: false };
 }
 
 /**
@@ -34,27 +46,19 @@ export function ChartCanvas({ controllerRef }: Props) {
     const container = containerRef.current;
     if (container === null) return;
 
+    const palette = paletteFor(useWorkspaceStore.getState().themeId);
+    const applyTheme = (next: ChartPalette) => {
+      chart.applyOptions(chartThemeOptions(next));
+      series.applyOptions(candleThemeOptions(next));
+      primitive.setTheme(next);
+    };
+
     const chart: IChartApi = createChart(container, {
       autoSize: true,
-      layout: {
-        background: { type: ColorType.Solid, color: 'transparent' },
-        textColor: '#a1a1aa',
-      },
-      grid: {
-        vertLines: { color: '#18181b' },
-        horzLines: { color: '#18181b' },
-      },
-      rightPriceScale: { borderColor: '#27272a' },
-      timeScale: { borderColor: '#27272a', timeVisible: true, secondsVisible: false, rightOffset: 8 },
-      crosshair: {
-        vertLine: { color: '#52525b', labelBackgroundColor: '#3f3f46' },
-        horzLine: { color: '#52525b', labelBackgroundColor: '#3f3f46' },
-      },
+      ...chartThemeOptions(palette),
+      timeScale: { ...chartThemeOptions(palette).timeScale, timeVisible: true, secondsVisible: false, rightOffset: 8 },
     });
-    const series: ISeriesApi<'Candlestick'> = chart.addSeries(CandlestickSeries, {
-      ...CANDLE_COLORS,
-      borderVisible: false,
-    });
+    const series: ISeriesApi<'Candlestick'> = chart.addSeries(CandlestickSeries, candleThemeOptions(palette));
 
     const primitive = new DrawingsPrimitive();
     const indicators = new IndicatorManager(chart);
@@ -102,10 +106,12 @@ export function ChartCanvas({ controllerRef }: Props) {
     const syncSelection = () => primitive.setSelected(useWorkspaceStore.getState().selectedDrawingId);
     syncDrawings();
     syncSelection();
+    applyTheme(palette);
     const unsubscribe = useWorkspaceStore.subscribe((state, prev) => {
       if (state.drawings !== prev.drawings) syncDrawings();
       if (state.selectedDrawingId !== prev.selectedDrawingId) syncSelection();
       if (state.indicators !== prev.indicators) syncIndicators();
+      if (state.themeId !== prev.themeId) applyTheme(paletteFor(state.themeId));
       if (state.activeTool !== prev.activeTool) {
         if (state.activeTool === 'select') controller.cancel();
         controller.syncCursor();
@@ -153,9 +159,9 @@ export function ChartCanvas({ controllerRef }: Props) {
   return (
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" style={{ touchAction: 'none' }} />
-      {loading && <div className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-zinc-500">Loading {symbol} {timeframe}…</div>}
+      {loading && <div className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-[var(--pl-muted)]">Loading {symbol} {timeframe}…</div>}
       {error !== null && (
-        <div role="alert" className="absolute left-3 right-3 top-3 rounded border border-rose-900 bg-zinc-950/95 px-3 py-2 text-xs text-rose-300">
+        <div role="alert" className="absolute left-3 right-3 top-3 rounded border border-[var(--pl-down)] bg-[var(--pl-bg)]/95 px-3 py-2 text-xs text-[var(--pl-down)]">
           {error}
         </div>
       )}

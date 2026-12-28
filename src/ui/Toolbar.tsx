@@ -5,6 +5,7 @@ import { hotkeyLabels, labelChord, type HotkeyAction } from '../hotkeys/keymap';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import type { ToolId } from '../types/drawing';
 import { IndicatorMenu } from './IndicatorMenu';
+import { ThemeMenu } from './ThemeMenu';
 import { TIMEFRAME_SECONDS, type AssetClass, type SymbolInfo, type Timeframe } from '../types/market';
 
 interface ToolItem {
@@ -91,14 +92,14 @@ export function Toolbar() {
   );
 
   return (
-    <header className="flex flex-wrap items-center gap-2 border-b border-zinc-800 bg-zinc-950 px-3 py-2 text-sm">
-      <span className="mr-2 font-semibold tracking-tight text-zinc-100">Plotter</span>
+    <header className="flex flex-wrap items-center gap-2 border-b border-[var(--pl-border)] bg-[var(--pl-panel)] px-3 py-2 text-sm">
+      <span className="mr-2 font-semibold tracking-tight text-[var(--pl-text)]">Plotter</span>
 
       <select
         aria-label="Symbol"
         value={symbol}
         onChange={(event) => useWorkspaceStore.getState().setSymbol(event.target.value)}
-        className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-100"
+        className="rounded border border-[var(--pl-border)] bg-[var(--pl-bg)] px-2 py-1 text-[var(--pl-text)]"
       >
         {groupedSymbols.map((group) => (
           <optgroup key={group.assetClass} label={group.label}>
@@ -111,7 +112,7 @@ export function Toolbar() {
         ))}
       </select>
 
-      <div className="flex overflow-hidden rounded border border-zinc-700">
+      <div className="flex overflow-hidden rounded border border-[var(--pl-border)]">
         {TIMEFRAMES.map((candidate) => (
           <button
             key={candidate}
@@ -119,18 +120,20 @@ export function Toolbar() {
             disabled={isBond && candidate !== '1D'}
             title={isBond && candidate !== '1D' ? 'FRED Treasury yields are published daily' : undefined}
             onClick={() => useWorkspaceStore.getState().setTimeframe(candidate)}
-            className={`px-2 py-1 disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'bg-sky-500/20 text-sky-300' : 'text-zinc-400 hover:text-zinc-100'}`}
+            className={`px-2 py-1 disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]' : 'text-[var(--pl-muted)] hover:text-[var(--pl-text)]'}`}
           >
             {candidate}
           </button>
         ))}
       </div>
 
-      <div className="mx-1 h-5 w-px bg-zinc-800" />
+      <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />
 
       <IndicatorMenu />
 
-      <div className="mx-1 h-5 w-px bg-zinc-800" />
+      <ThemeMenu />
+
+      <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />
 
       {TOOLS.map((tool) => (
         <button
@@ -141,12 +144,12 @@ export function Toolbar() {
           onClick={() => useWorkspaceStore.getState().setActiveTool(tool.id)}
           className={`rounded border px-2 py-1 ${
             tool.id === activeTool
-              ? 'border-sky-500/40 bg-sky-500/20 text-sky-300'
-              : 'border-zinc-700 text-zinc-400 hover:text-zinc-100'
+              ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
+              : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
           } disabled:cursor-not-allowed disabled:opacity-40`}
         >
           {tool.label}
-          {tool.action !== undefined && <kbd className="ml-1.5 text-[10px] text-zinc-500">{badgeFor(tool.action)}</kbd>}
+          {tool.action !== undefined && <kbd className="ml-1.5 text-[10px] text-[var(--pl-muted)]">{badgeFor(tool.action)}</kbd>}
         </button>
       ))}
 
@@ -156,24 +159,24 @@ export function Toolbar() {
         onClick={() => useWorkspaceStore.getState().toggleMagnet()}
         className={`rounded border px-2 py-1 ${
           magnetMode === 'on'
-            ? 'border-amber-500/40 bg-amber-500/20 text-amber-300'
-            : 'border-zinc-700 text-zinc-400 hover:text-zinc-100'
+            ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
+            : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
         }`}
       >
         Magnet
-        <kbd className="ml-1.5 text-[10px] text-zinc-500">{badgeFor('toggle_magnet')}</kbd>
+        <kbd className="ml-1.5 text-[10px] text-[var(--pl-muted)]">{badgeFor('toggle_magnet')}</kbd>
       </button>
 
-      <div className="mx-1 h-5 w-px bg-zinc-800" />
+      <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />
 
-      <div className="flex overflow-hidden rounded border border-zinc-700">
+      <div className="flex overflow-hidden rounded border border-[var(--pl-border)]">
         <button
           type="button"
           disabled={!canUndo}
           title={tooltipFor('Undo', 'undo')}
           aria-label="Undo"
           onClick={() => useWorkspaceStore.getState().undo()}
-          className="px-2 py-1 text-zinc-400 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-35"
+          className="px-2 py-1 text-[var(--pl-muted)] hover:text-[var(--pl-text)] disabled:cursor-not-allowed disabled:opacity-35"
         >
           Undo
         </button>
@@ -183,18 +186,18 @@ export function Toolbar() {
           title={tooltipFor('Redo', 'redo')}
           aria-label="Redo"
           onClick={() => useWorkspaceStore.getState().redo()}
-          className="border-l border-zinc-700 px-2 py-1 text-zinc-400 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-35"
+          className="border-l border-[var(--pl-border)] px-2 py-1 text-[var(--pl-muted)] hover:text-[var(--pl-text)] disabled:cursor-not-allowed disabled:opacity-35"
         >
           Redo
         </button>
       </div>
 
-      <span className="ml-auto hidden text-xs text-zinc-500 xl:inline">
+      <span className="ml-auto hidden text-xs text-[var(--pl-muted)] xl:inline">
         <Hint />
       </span>
 
       <span
-        className={`ml-auto text-xs xl:ml-2 ${persistenceStatus === 'error' ? 'font-medium text-rose-400' : 'text-zinc-600'}`}
+        className={`ml-auto text-xs xl:ml-2 ${persistenceStatus === 'error' ? 'font-medium text-[var(--pl-down)]' : 'text-[var(--pl-muted)]'}`}
       >
         {persistenceStatus === 'error' ? 'Save failed' : `${drawingCount} saved`}
       </span>
@@ -205,12 +208,12 @@ export function Toolbar() {
         onClick={() => useWorkspaceStore.getState().toggleWatchlist()}
         className={`rounded border px-2 py-1 ${
           watchlistOpen
-            ? 'border-sky-500/40 bg-sky-500/20 text-sky-300'
-            : 'border-zinc-700 text-zinc-400 hover:text-zinc-100'
+            ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
+            : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
         }`}
       >
         Watchlist
-        <kbd className="ml-1.5 text-[10px] text-zinc-500">{badgeFor('toggle_watchlist')}</kbd>
+        <kbd className="ml-1.5 text-[10px] text-[var(--pl-muted)]">{badgeFor('toggle_watchlist')}</kbd>
       </button>
     </header>
   );

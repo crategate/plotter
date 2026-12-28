@@ -16,6 +16,8 @@ function toSnapshot(state: WorkspaceState): WorkspaceSnapshot {
     timeframe: state.timeframe,
     watchlist: state.watchlist,
     indicators: state.indicators,
+    themeId: state.themeId,
+    themeRotation: state.themeRotation,
     drawings: state.drawings.filter((drawing) => drawing.workspaceId === state.workspaceId),
     savedAt: Date.now(),
   };
@@ -29,7 +31,9 @@ function changed(state: WorkspaceState, prev: WorkspaceState): boolean {
     state.symbol !== prev.symbol ||
     state.timeframe !== prev.timeframe ||
     state.watchlist !== prev.watchlist ||
-    state.indicators !== prev.indicators
+    state.indicators !== prev.indicators ||
+    state.themeId !== prev.themeId ||
+    state.themeRotation !== prev.themeRotation
   );
 }
 
@@ -43,6 +47,8 @@ export function bindWorkspacePersistence(
   repository: WorkspaceRepository,
   debounceMs = 400,
   page: PageLifecycle | null = typeof window === 'undefined' ? null : window,
+  /** Runs once the initial load settles (with data or null), after hydrate applied any loaded state. */
+  onHydrated?: () => void,
 ): () => void {
   let disposed = false;
   // Nothing is saved until the first load settles. Saving earlier would overwrite the stored workspace with the defaults.
@@ -107,6 +113,7 @@ export function bindWorkspacePersistence(
     },
   ).finally(() => {
     settled = true;
+    onHydrated?.();
     // A change made before the load settled still needs saving, unless already disposed.
     if (!disposed && changedBeforeLoad) schedule();
   });

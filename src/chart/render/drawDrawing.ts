@@ -11,22 +11,10 @@ import {
   type MeasureDrawing,
   type TrendlineDrawing,
 } from '../../types/drawing';
+import type { DrawingColors } from '../../theme/palettes';
 import { lineEndpoints, toPoint, type Point, type Projected } from './geometry';
 import { timezoneXs } from './hitTest';
 import type { Projector } from './projector';
-
-export const COLORS = {
-  line: '#38bdf8',
-  selected: '#fbbf24',
-  harmonic: '#a78bfa',
-  harmonicFill: '#8b5cf6',
-  prz: '#22c55e',
-  label: '#e4e4e7',
-  labelBackground: '#18181b',
-  up: '#22c55e',
-  down: '#ef4444',
-  handleFill: '#09090b',
-};
 
 const HANDLE_RADIUS = 5;
 const LABEL_FONT = 'ui-sans-serif, system-ui, sans-serif';
@@ -56,6 +44,8 @@ export interface Frame {
   scale: number;
   phase: Phase;
   selected: boolean;
+  /** Theme-derived colors. Per-drawing style overrides are resolved on top by `drawDrawing`. */
+  colors: DrawingColors;
   /** True when the cursor hovers this drawing, lighting up its anchor handles like TradingView. */
   hovered?: boolean;
   /** True while the drawing is still being placed, enabling live PRZ candidate bands for harmonics. */
@@ -92,13 +82,31 @@ function stroke(frame: Frame, color: string, width: number): void {
   ctx.lineCap = 'round';
 }
 
+/**
+ * Stroke color and width for a drawing: selection amber wins, then the user's
+ * style override, then the theme default. Selection still respects the width.
+ */
+function strokeOf(frame: Frame, drawing: Drawing, kindColor: string, kindWidth: number): { color: string; width: number } {
+  const style = drawing.style;
+  return {
+    color: frame.selected ? frame.colors.selected : (style?.line ?? kindColor),
+    width: style?.lineWidth ?? kindWidth,
+  };
+}
+
+/** Fill color and alpha for a drawing's shaded areas, with the same override order. */
+function fillOf(drawing: Drawing, kindColor: string, kindAlpha: number): { color: string; alpha: number } {
+  const style = drawing.style;
+  return { color: style?.fill ?? kindColor, alpha: style?.fillOpacity ?? kindAlpha };
+}
+
 function drawLabel(
   frame: Frame,
   text: string,
   x: number,
   y: number,
   align: CanvasTextAlign = 'left',
-  textColor: string = COLORS.label,
+  textColor: string = frame.colors.label,
 ): void {
   const { ctx, scale } = frame;
   ctx.font = `${11 * scale}px ${LABEL_FONT}`;
@@ -107,7 +115,7 @@ function drawLabel(
   const width = ctx.measureText(text).width + padX * 2;
   const left = align === 'right' ? x - width : align === 'center' ? x - width / 2 : x;
   ctx.globalAlpha = 0.88;
-  ctx.fillStyle = COLORS.labelBackground;
+  ctx.fillStyle = frame.colors.labelBackground;
   ctx.fillRect(left, y - height / 2, width, height);
   ctx.globalAlpha = 1;
   ctx.fillStyle = textColor;
@@ -120,7 +128,8 @@ function drawAxisLine(drawing: AxisLineDrawing, projected: Projected, frame: Fra
   if (frame.phase !== 'geometry') return;
   const coordinate = drawing.kind === 'horizontal_line' ? projected.y : projected.x;
   if (coordinate === null) return;
-  stroke(frame, frame.selected ? COLORS.selected : COLORS.line, frame.selected ? 2 : 1.5);
+  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.5);
+  stroke(frame, color, width);
   frame.ctx.beginPath();
   if (drawing.kind === 'horizontal_line') {
     frame.ctx.moveTo(0, coordinate);
@@ -137,7 +146,8 @@ function drawTrendline(drawing: TrendlineDrawing, pa: Projected, pb: Projected, 
   const to = toPoint(pb);
   if (frame.phase !== 'geometry' || from === null || to === null) return;
   const [start, end] = lineEndpoints(from, to, drawing.extendLeft, drawing.extendRight, frame.width, frame.height);
-  stroke(frame, frame.selected ? COLORS.selected : COLORS.line, frame.selected ? 2 : 1.5);
+  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.5);
+  stroke(frame, color, width);
   frame.ctx.beginPath();
   frame.ctx.moveTo(start.x, start.y);
   frame.ctx.lineTo(end.x, end.y);
@@ -147,11 +157,22 @@ function drawTrendline(drawing: TrendlineDrawing, pa: Projected, pb: Projected, 
 function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: Projected, frame: Frame): void {
   if (pa.y === null || pb.y === null) return;
   const left = Math.max(0, Math.min(pa.x ?? 0, pb.x ?? 0));
-  const color = frame.selected ? COLORS.selected : COLORS.line;
+  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.5);
   if (frame.phase === 'geometry' && pa.x !== null && pb.x !== null) {
+    // Shaded bands between consecutive levels, the way TradingView fills a retracement.
+    const fill = fillOf(drawing, color, 0.08);
+    for (let index = 0; index < drawing.levels.length - 1; index++) {
+      const top = pa.y + drawing.levels[index]! * (pb.y - pa.y);
+      const bottom = pa.y + drawing.levels[index + 1]! * (pb.y - pa.y);
+      if (Math.abs(bottom - top) < 1) continue;
+      frame.ctx.globalAlpha = fill.alpha;
+      frame.ctx.fillStyle = fill.color;
+      frame.ctx.fillRect(left, Math.min(top, bottom), frame.width - left, Math.abs(bottom - top));
+      frame.ctx.globalAlpha = 1;
+    }
     // Dashed trendline connecting the 0 and 1 anchors, just like TradingView.
     frame.ctx.globalAlpha = 0.55;
-    stroke(frame, color, 1);
+    stroke(frame, color, Math.min(width, 1));
     frame.ctx.setLineDash([4 * frame.scale, 4 * frame.scale]);
     frame.ctx.beginPath();
     frame.ctx.moveTo(pa.x, pa.y);
@@ -160,10 +181,12 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
     frame.ctx.setLineDash([]);
     frame.ctx.globalAlpha = 1;
   }
+  const textColor = drawing.style?.text ?? frame.colors.label;
   for (const level of drawing.levels) {
     const y = pa.y + level * (pb.y - pa.y);
     if (frame.phase === 'geometry') {
-      stroke(frame, color, level === 0 || level === 1 ? 1.5 : 1);
+      const levelWidth = level === 0 || level === 1 ? width : Math.min(width, 1);
+      stroke(frame, color, levelWidth);
       frame.ctx.setLineDash(level === 0 || level === 0.5 || level === 1 ? [] : [4 * frame.scale, 4 * frame.scale]);
       frame.ctx.beginPath();
       frame.ctx.moveTo(left, y);
@@ -174,16 +197,17 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
     }
     if (y < -frame.height || y > frame.height * 2) continue;
     const price = drawing.anchors[0].price + level * (drawing.anchors[1].price - drawing.anchors[0].price);
-    drawLabel(frame, `${level}  ${formatPrice(price)}`, frame.width - 6 * frame.scale, y, 'right');
+    drawLabel(frame, `${level}  ${formatPrice(price)}`, frame.width - 6 * frame.scale, y, 'right', textColor);
   }
 }
 
 function drawFibTimezone(drawing: FibTimezoneDrawing, pa: Projected, pb: Projected, frame: Frame): void {
-  const color = frame.selected ? COLORS.selected : COLORS.line;
+  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.25);
+  const textColor = drawing.style?.text ?? frame.colors.label;
   // TradingView baseline connecting anchor 0 and anchor 1 so handles are visibly tied to the interval.
   if (frame.phase === 'geometry' && pa.x !== null && pa.y !== null && pb.x !== null && pb.y !== null) {
     frame.ctx.globalAlpha = 0.7;
-    stroke(frame, color, 1.25);
+    stroke(frame, color, Math.min(width, 1));
     frame.ctx.setLineDash([4 * frame.scale, 4 * frame.scale]);
     frame.ctx.beginPath();
     frame.ctx.moveTo(pa.x, pa.y);
@@ -198,7 +222,7 @@ function drawFibTimezone(drawing: FibTimezoneDrawing, pa: Projected, pb: Project
     const step = FIB_TIMEZONE_STEPS[index];
     if (frame.phase === 'geometry') {
       frame.ctx.globalAlpha = step === 0 || step === 1 ? 0.95 : 0.75;
-      stroke(frame, color, step === 0 || step === 1 ? 1.5 : 1);
+      stroke(frame, color, step === 0 || step === 1 ? width : Math.min(width, 1));
       frame.ctx.beginPath();
       frame.ctx.moveTo(x, 0);
       frame.ctx.lineTo(x, frame.height);
@@ -206,7 +230,7 @@ function drawFibTimezone(drawing: FibTimezoneDrawing, pa: Projected, pb: Project
       frame.ctx.globalAlpha = 1;
       return;
     }
-    drawLabel(frame, String(step), x + 3 * frame.scale, Math.max(12 * frame.scale, frame.height - 14 * frame.scale));
+    drawLabel(frame, String(step), x + 3 * frame.scale, Math.max(12 * frame.scale, frame.height - 14 * frame.scale), 'left', textColor);
   });
 }
 
@@ -217,14 +241,15 @@ function drawMeasure(drawing: MeasureDrawing, pa: Projected, pb: Projected, fram
   const width = Math.abs(pb.x - pa.x);
   const height = Math.abs(pb.y - pa.y);
   const rising = drawing.anchors[1].price >= drawing.anchors[0].price;
-  const color = rising ? COLORS.up : COLORS.down;
+  const { color } = strokeOf(frame, drawing, rising ? frame.colors.up : frame.colors.down, 1);
+  const fill = fillOf(drawing, rising ? frame.colors.up : frame.colors.down, 0.18);
 
   if (frame.phase === 'geometry') {
-    frame.ctx.globalAlpha = 0.18;
-    frame.ctx.fillStyle = color;
+    frame.ctx.globalAlpha = fill.alpha;
+    frame.ctx.fillStyle = fill.color;
     frame.ctx.fillRect(x, y, width, height);
     frame.ctx.globalAlpha = 1;
-    stroke(frame, color, 1);
+    stroke(frame, color, strokeOf(frame, drawing, color, 1).width);
     frame.ctx.strokeRect(x, y, width, height);
     return;
   }
@@ -236,8 +261,9 @@ function drawMeasure(drawing: MeasureDrawing, pa: Projected, pb: Projected, fram
   const bars = barSeconds > 0 ? Math.round(Math.abs(Number(b.time) - Number(a.time)) / barSeconds) : null;
   const lines = [`${delta >= 0 ? '+' : ''}${formatPrice(delta)}  (${percent >= 0 ? '+' : ''}${percent.toFixed(2)}%)`];
   if (bars !== null) lines.push(`${bars} bars  ${formatDuration(bars * barSeconds)}`);
+  const textColor = drawing.style?.text ?? frame.colors.label;
   lines.forEach((text, index) =>
-    drawLabel(frame, text, x + width / 2, y + height / 2 + (index - (lines.length - 1) / 2) * 16 * frame.scale, 'center'),
+    drawLabel(frame, text, x + width / 2, y + height / 2 + (index - (lines.length - 1) / 2) * 16 * frame.scale, 'center', textColor),
   );
 }
 
@@ -268,8 +294,9 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
   }
 
   const assist = assistHarmonic(drawing.anchors);
-  const strokeColor = frame.selected ? COLORS.selected : COLORS.harmonic;
-  const fillColor = frame.selected ? COLORS.selected : COLORS.harmonicFill;
+  const { color: strokeColor, width: legWidth } = strokeOf(frame, drawing, frame.colors.harmonic, 1.5);
+  const fill = fillOf(drawing, frame.colors.harmonicFill, 0.16);
+  const textColor = drawing.style?.text ?? frame.colors.label;
   const diagonals: [HarmonicPoint, HarmonicPoint, number | null][] = [
     ['X', 'B', assist.ratios.ab],
     ['A', 'C', assist.ratios.bc],
@@ -284,8 +311,8 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
       const b = pts[p2];
       const c = pts[p3];
       if (a === undefined || b === undefined || c === undefined) continue;
-      frame.ctx.globalAlpha = 0.16;
-      frame.ctx.fillStyle = fillColor;
+      frame.ctx.globalAlpha = fill.alpha;
+      frame.ctx.fillStyle = fill.color;
       frame.ctx.beginPath();
       frame.ctx.moveTo(a.x, a.y);
       frame.ctx.lineTo(b.x, b.y);
@@ -298,7 +325,7 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
     // Dashed ratio diagonals (XB, AC, BD, XD).
     frame.ctx.setLineDash([4 * frame.scale, 4 * frame.scale]);
     frame.ctx.globalAlpha = 0.75;
-    stroke(frame, strokeColor, 1);
+    stroke(frame, strokeColor, Math.min(legWidth, 1));
     for (const [fromKey, toKey] of diagonals) {
       const a = pts[fromKey];
       const b = pts[toKey];
@@ -312,7 +339,7 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
     frame.ctx.globalAlpha = 1;
 
     // Solid outer legs (XA, AB, BC, CD).
-    stroke(frame, strokeColor, frame.selected ? 2 : 1.5);
+    stroke(frame, strokeColor, frame.selected ? Math.max(legWidth, 2) : legWidth);
     for (const [fromKey, toKey] of HARMONIC_LEGS) {
       const a = pts[fromKey];
       const b = pts[toKey];
@@ -335,13 +362,13 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
         const bandHeight = Math.abs(yMax - yMin);
         if (bandHeight > 2 * frame.scale) {
           frame.ctx.globalAlpha = 0.1;
-          frame.ctx.fillStyle = COLORS.prz;
+          frame.ctx.fillStyle = frame.colors.prz;
           frame.ctx.fillRect(zoneLeft, top, frame.width - zoneLeft, bandHeight);
           frame.ctx.globalAlpha = 1;
         }
         frame.ctx.setLineDash([3 * frame.scale, 4 * frame.scale]);
         frame.ctx.globalAlpha = 0.65;
-        stroke(frame, COLORS.prz, 1);
+        stroke(frame, frame.colors.prz, 1);
         frame.ctx.beginPath();
         frame.ctx.moveTo(zoneLeft, (yMin + yMax) / 2);
         frame.ctx.lineTo(frame.width, (yMin + yMax) / 2);
@@ -351,7 +378,7 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
       }
     }
 
-    if (frame.selected || frame.hovered === true) drawHandles(projectedList, frame);
+    if (frame.selected || frame.hovered === true) drawHandles(projectedList, frame, strokeColor, legWidth);
     return;
   }
 
@@ -366,14 +393,14 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
     const a = pts[fromKey];
     const b = pts[toKey];
     if (a === undefined || b === undefined || value === null) continue;
-    drawLabel(frame, value.toFixed(3), (a.x + b.x) / 2, (a.y + b.y) / 2, 'center');
+    drawLabel(frame, value.toFixed(3), (a.x + b.x) / 2, (a.y + b.y) / 2, 'center', textColor);
   }
 
   // Matched harmonic pattern badge near D once complete.
   const matched = assist.candidates.filter((candidate) => candidate.complete).map((candidate) => candidate.name);
   if (matched.length > 0 && pts.D !== undefined) {
     const offset = vertexLabelOffsetY('D', pts, frame.scale);
-    drawLabel(frame, matched.join(' / '), pts.D.x, pts.D.y + offset * 2.1, 'center', COLORS.prz);
+    drawLabel(frame, matched.join(' / '), pts.D.x, pts.D.y + offset * 2.1, 'center', frame.colors.prz);
   } else if (frame.preview === true && pts.X !== undefined && pts.A !== undefined) {
     // While plotting, label candidate PRZ lines on the right edge.
     const labeledYs: number[] = [];
@@ -386,19 +413,19 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
       if (midY < 10 || midY > frame.height - 10) continue;
       if (labeledYs.some((used) => Math.abs(used - midY) < 15 * frame.scale)) continue;
       labeledYs.push(midY);
-      drawLabel(frame, `${candidate.name} PRZ`, frame.width - 6 * frame.scale, midY, 'right', COLORS.prz);
+      drawLabel(frame, `${candidate.name} PRZ`, frame.width - 6 * frame.scale, midY, 'right', frame.colors.prz);
     }
   }
 }
 
-function drawHandles(points: Projected[], frame: Frame): void {
+function drawHandles(points: Projected[], frame: Frame, lineColor: string, lineWidth: number): void {
   for (const point of points) {
     if (point.x === null || point.y === null) continue;
     frame.ctx.beginPath();
     frame.ctx.arc(point.x, point.y, HANDLE_RADIUS * frame.scale, 0, Math.PI * 2);
-    frame.ctx.fillStyle = COLORS.handleFill;
+    frame.ctx.fillStyle = frame.colors.handleFill;
     frame.ctx.fill();
-    stroke(frame, frame.selected ? COLORS.selected : COLORS.line, 2);
+    stroke(frame, frame.selected ? frame.colors.selected : lineColor, frame.selected ? 2 : Math.min(lineWidth, 2));
     frame.ctx.stroke();
   }
 }
@@ -408,7 +435,10 @@ export function drawDrawing(drawing: Drawing, frame: Frame): void {
   if (drawing.kind === 'horizontal_line' || drawing.kind === 'vertical_line') {
     const projected = frame.project.anchor(drawing.anchor);
     drawAxisLine(drawing, projected, frame);
-    if (frame.phase === 'geometry' && (frame.selected || frame.hovered === true)) drawHandles([projected], frame);
+    if (frame.phase === 'geometry' && (frame.selected || frame.hovered === true)) {
+      const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.5);
+      drawHandles([projected], frame, color, width);
+    }
     return;
   }
   if (drawing.kind === 'harmonic_xabcd') {
@@ -431,5 +461,8 @@ export function drawDrawing(drawing: Drawing, frame: Frame): void {
       drawMeasure(drawing, pa, pb, frame);
       break;
   }
-  if (frame.phase === 'geometry' && (frame.selected || frame.hovered === true)) drawHandles([pa, pb], frame);
+  if (frame.phase === 'geometry' && (frame.selected || frame.hovered === true)) {
+    const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.5);
+    drawHandles([pa, pb], frame, color, width);
+  }
 }

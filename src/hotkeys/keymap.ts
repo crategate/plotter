@@ -21,6 +21,7 @@ export type HotkeyAction =
   | 'duplicate_selected'
   | 'toggle_magnet'
   | 'toggle_watchlist'
+  | 'theme_next'
   | 'tool_select'
   | 'tool_horizontal_line'
   | 'tool_vertical_line'
@@ -49,6 +50,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   delete_selected: ['Delete', 'Backspace'],
   toggle_magnet: ['Alt+G', 'G'],
   toggle_watchlist: ['W'],
+  theme_next: ['Shift+T'],
   tool_select: ['V'],
   tool_horizontal_line: ['Alt+H'],
   tool_vertical_line: ['Alt+V'],
@@ -165,6 +167,7 @@ export type HotkeyStore = Pick<
   | 'setActiveTool'
   | 'toggleMagnet'
   | 'toggleWatchlist'
+  | 'cycleTheme'
   | 'selectedDrawingId'
   | 'removeDrawing'
   | 'undo'
@@ -200,6 +203,9 @@ export function applyHotkey(action: HotkeyAction, store: HotkeyStore, cancel: ((
       return true;
     case 'toggle_watchlist':
       store.toggleWatchlist();
+      return true;
+    case 'theme_next':
+      store.cycleTheme();
       return true;
     case 'delete_selected':
       if (store.selectedDrawingId === null) return false;

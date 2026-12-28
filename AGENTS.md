@@ -3,7 +3,7 @@
 Web-first financial charting & drawing app (Vite + React 19 + TypeScript + Tailwind v4 + Zustand v5 + TradingView `lightweight-charts` v5). Hotkey-first, built for one trading group's workflow. Tauri and multi-user ready by design, neither built yet.
 
 ## Commands
-- `pnpm dev` — local dev server
+- `pnpm dev` — local dev server (fixed port 5199; the sway hotkey + launcher deep-link it)
 - `pnpm typecheck` — TypeScript strict check
 - `pnpm test` — Vitest suite (Node only, no browser needed)
 - `pnpm build` — typecheck + production bundle

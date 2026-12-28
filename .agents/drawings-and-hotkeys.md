@@ -1,7 +1,8 @@
 # Drawings, Harmonic Validator & Hotkeys
 
 ## Status (2026-12-16)
-- **Built and covered by tests**: `horizontal_line`, `vertical_line`, `trendline` (with Shift 0°/45°/90° angle lock + Extend Left/Right controls), `fib_retracement`, `fib_timezone` (0-based sequence with baseline and signed direction), `measure`, and `harmonic_xabcd` (full 5-click interactive placement, live legs/ratios/PRZ candidate zones, shaded XAB/BCD triangles, matched pattern labels, draggable X/A/B/C/D vertices + body drag).
+- **Built and covered by tests**: `horizontal_line`, `vertical_line`, `trendline` (with Shift 0°/45°/90° angle lock + Extend Left/Right controls), `fib_retracement` (shaded bands between levels), `fib_timezone` (0-based sequence with baseline and signed direction), `measure`, and `harmonic_xabcd` (full 5-click interactive placement, live legs/ratios/PRZ candidate zones, shaded XAB/BCD triangles, matched pattern labels, draggable X/A/B/C/D vertices + body drag).
+- **Theming**: drawings default to the active palette's derived colors. The SelectionBar exposes TradingView-style overrides — Line/Fill/Text swatches (fixed palette + "A" = follow theme), fill opacity, line width, Reset. Overrides live on `Drawing.style`, are undoable, persisted, and re-validated by `parseDrawingStyle`.
 - Axis lines use one-click placement, one handle, and axis-locked body drag: horizontal changes price only; vertical changes time only.
 - **TradingView placement workflow**: finishing any drawing automatically selects it and returns to `select` mode so it can be moved immediately. Hovering any drawing lights up its anchor handles. Capture-phase `pointerdown` ensures drawing clicks beat Lightweight Charts' drag handler.
 - **Editing**: undo/redo (`HISTORY_LIMIT = 100`), copy/cut/paste (offset 10 bars rightward per paste), duplicate, floating `SelectionBar` when a drawing is selected.
@@ -45,6 +46,7 @@ Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit comma
 | `Esc` | Cancel placement/drag, back to select |
 | `Alt+G` / `G` | Toggle magnet |
 | `W` | Toggle watchlist |
+| `Shift+T` | Next color theme |
 | `Mod+Z` | Undo |
 | `Mod+Shift+Z` / `Ctrl+Y` | Redo |
 | `Mod+C` / `Mod+X` / `Mod+V` | Copy / Cut / Paste drawing |

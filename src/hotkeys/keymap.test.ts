@@ -4,6 +4,7 @@ import { isTwoAnchor, type AnchorPair } from '../types/drawing';
 import type { UTCTimestamp } from 'lightweight-charts';
 import { createWorkspaceState, type WorkspaceState } from '../store/workspaceStore';
 import { applyHotkey, chordOf, DEFAULT_KEYMAP, hotkeyLabels, type KeyLike, labelChord, resolveHotkey } from './keymap';
+import { nextThemeId } from '../theme/palettes';
 
 interface Mods {
   code?: string;
@@ -83,6 +84,7 @@ describe('hotkey chords', () => {
     expect(resolveHotkey(key('g'))).toBe('toggle_magnet');
     expect(resolveHotkey(key('g', { altKey: true }))).toBe('toggle_magnet');
     expect(resolveHotkey(key('w'))).toBe('toggle_watchlist');
+    expect(resolveHotkey(key('t', { shiftKey: true }))).toBe('theme_next');
     expect(resolveHotkey(key('d', { shiftKey: true }))).toBe('duplicate_selected');
     expect(resolveHotkey(key('Escape'))).toBe('cancel');
     expect(resolveHotkey(key('Backspace'))).toBe('delete_selected');
@@ -199,6 +201,51 @@ describe('hotkey actions', () => {
     expect(store.getState().watchlistOpen).toBe(true);
     expect(applyHotkey('toggle_watchlist', store.getState(), null)).toBe(true);
     expect(store.getState().watchlistOpen).toBe(false);
+  });
+
+  it('cycles the theme, and any manual pick turns daily rotation off', () => {
+    const store = newStore();
+    const first = store.getState().themeId;
+
+    expect(applyHotkey('theme_next', store.getState(), null)).toBe(true);
+    expect(store.getState().themeId).toBe(nextThemeId(first));
+
+    store.getState().toggleThemeRotation();
+    expect(store.getState().themeRotation).toBe(true);
+    // A manual pick (menu or Shift+T) snaps rotation off.
+    store.getState().cycleTheme();
+    expect(store.getState().themeRotation).toBe(false);
+
+    store.getState().toggleThemeRotation();
+    store.getState().setTheme('nord');
+    expect(store.getState().themeRotation).toBe(false);
+    expect(store.getState().themeId).toBe('nord');
+  });
+
+  it('merges per-drawing style overrides and clears them back to the theme', () => {
+    const store = newStore();
+    const id = store.getState().addTwoAnchorDrawing('trendline', pair);
+
+    store.getState().updateDrawingStyle(id, { line: '#ff5555', lineWidth: 3 });
+    const drawing = store.getState().drawings.find((candidate) => candidate.id === id);
+    expect(drawing?.style).toEqual({ line: '#ff5555', lineWidth: 3 });
+
+    // A second patch merges instead of replacing.
+    store.getState().updateDrawingStyle(id, { fillOpacity: 0.3 });
+    expect(store.getState().drawings[0]?.style).toEqual({ line: '#ff5555', lineWidth: 3, fillOpacity: 0.3 });
+
+    // Undo steps back through style changes.
+    store.getState().undo();
+    expect(store.getState().drawings[0]?.style).toEqual({ line: '#ff5555', lineWidth: 3 });
+
+    // null clears every override so the drawing follows the theme again.
+    store.getState().updateDrawingStyle(id, null);
+    expect(store.getState().drawings[0]?.style).toBeUndefined();
+
+    // Clearing again with nothing to clear is not an undo step.
+    const historyLength = store.getState().past.length;
+    store.getState().updateDrawingStyle(id, null);
+    expect(store.getState().past).toHaveLength(historyLength);
   });
 
   it('reports an edit command with nothing to do, so the key stays with the browser', () => {

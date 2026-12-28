@@ -11,11 +11,12 @@
   - `render/` — `projector.ts` (chart coords to pixels), `geometry.ts`, `hitTest.ts`, `drawDrawing.ts` (canvas drawing).
   - `indicators/IndicatorManager.ts` — owns overlay series and lower panes; rebuilds only on bars/settings changes, never pointer moves.
 - `src/store/` — Zustand durable state (`workspaceStore.ts`). No storage or network I/O.
+- `src/theme/` — `palettes.ts`: the 17-palette registry (pure data + CSS var applier + per-day rotation + canvas drawing colors). No DOM except `applyThemeVars(target)`.
 - `src/storage/` — the `WorkspaceRepository` seam, `LocalStorageWorkspaceRepository`, `HttpWorkspaceRepository`, `createWorkspaceRepository()` (file-backed in dev via `dev/workspaceApi.ts`, localStorage in static builds), and `persistWorkspace.ts` (hydrate + debounced save + unload flush).
 - `src/data/` — `MarketDatafeed`, `instruments.ts`, `CompositeDatafeed` (Alpaca stocks/ETFs + Backpack crypto + FRED daily Treasury yields), provider adapters, `mockDatafeed.ts`, and `index.ts`.
 - `dev/` — `workspaceApi.ts` for file-backed workspaces and `marketDataApi.ts` for server-side Alpaca credentials in dev and preview. Both dev and preview proxy `/api/backpack` and `/api/fred`; a hosted deployment must provide equivalent server routes.
 - `src/hotkeys/` — data-driven `keymap.ts` (pure) and the one window listener in `useHotkeys.ts`.
-- `src/ui/` — thin React chrome (`Toolbar.tsx`, `Watchlist.tsx`, `SelectionBar.tsx`). Reads store slices, dispatches actions.
+- `src/ui/` — thin React chrome (`Toolbar.tsx`, `Watchlist.tsx`, `SelectionBar.tsx`, `IndicatorMenu.tsx`, `ThemeMenu.tsx`, `ThemeGallery.tsx`). Reads store slices, dispatches actions.
 - `dev/` workspace files live at `~/.local/share/plotter/workspaces/` on Linux, `~/Library/Application Support/plotter/workspaces/` on macOS, or `PLOTTER_DATA_DIR`.
 - `src/test/` — Node-only fakes for the chart and canvas (`chartFakes.ts`). Never imported by app code.
 
@@ -44,3 +45,15 @@ Controller and primitive tests run in Node against the fakes in `src/test/chartF
 - No browser-only globals in `src/types/`, `src/drawings/`, or `src/chart/render/geometry.ts`, so they stay fast to test in Node.
 - All external data goes through `MarketDatafeed` and all persistence through `WorkspaceRepository`. Moving to Tauri IPC or a hosted API touches only those adapters.
 - Keep files small and cohesive, so an edit reads one to three files.
+
+## Themes
+- `src/theme/palettes.ts` is the single source of truth. UI reads `--pl-*` CSS vars written by `applyThemeVars` (on `<html>` for the app, on each card in the gallery); the chart + drawing canvas read the palette object directly.
+- Theme state is durable in the workspace snapshot (`themeId`, `themeRotation`, schema v3). A manual pick turns rotation off; `advanceDailyTheme` is the midnight tick that keeps it on.
+- Per-drawing overrides (`Drawing.style`: line/fill/text/fillOpacity/lineWidth) beat the theme; absent keys follow it. `parseDrawingStyle` re-validates at the storage boundary.
+- Gallery: `http://localhost:5199/?gallery=1` renders one live mockup card per palette; `?only=<id>` shows one full-screen. Renderings also saved in `~/Pictures/plotter-themes/`.
+
+## Desktop Integration
+- Dev/preview server is pinned to port 5199 (`vite.config.ts`, strictPort) — the launcher deep-links it.
+- Launcher `~/.local/bin/plotter-launch` (stowed from `~/dotfiles/plotter/`): starts the dev server on demand (log `~/.local/state/plotter/dev-server.log`), then `firefox --new-window` — every invocation is another window.
+- Sway: `bindsym $mod+p` runs it. `.desktop` entry `plotter.desktop` exposes it to fuzzel/rofi.
+- URL params: `?symbol=NVDA` boots a window straight onto a symbol (applied after hydration); `?gallery=1`, `?only=<id>` for the gallery.

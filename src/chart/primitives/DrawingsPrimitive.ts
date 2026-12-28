@@ -23,6 +23,7 @@ import {
   type TwoAnchorKind,
 } from '../../types/drawing';
 import { drawDrawing, type Frame } from '../render/drawDrawing';
+import { DEFAULT_DRAW_COLORS, drawingColorsFor, type ChartPalette, type DrawingColors } from '../../theme/palettes';
 import type { Viewport } from '../render/hitTest';
 import { hitTestDrawing, type HitResult } from '../render/hitTest';
 import { createProjector, scaleProjector, type Projector, type SeriesMeta } from '../render/projector';
@@ -48,6 +49,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private pending: Drawing | null = null;
   private meta: SeriesMeta = { barSeconds: 0, lastTime: null, count: 0 };
   private viewport: Viewport = { width: 0, height: 0 };
+  private colors: DrawingColors = DEFAULT_DRAW_COLORS;
   /** The library caches by array reference, so this array must stay stable. */
   private readonly views: readonly IPrimitivePaneView[];
 
@@ -116,6 +118,12 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     this.invalidate();
   }
 
+  /** Retints every drawing that has no explicit style overrides to match `palette`. */
+  setTheme(palette: ChartPalette): void {
+    this.colors = drawingColorsFor(palette);
+    this.invalidate();
+  }
+
   setHovered(id: string | null): void {
     if (this.hoveredId === id) return;
     this.hoveredId = id;
@@ -177,6 +185,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
         scale: horizontalPixelRatio,
         phase: 'geometry',
         selected: false,
+        colors: this.colors,
       };
       this.drawAll(list, frame);
     });
@@ -190,6 +199,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
         scale: 1,
         phase: 'labels',
         selected: false,
+        colors: this.colors,
       };
       this.drawAll(list, frame);
     });

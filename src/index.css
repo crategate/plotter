@@ -13,3 +13,13 @@ body,
 #root {
   height: 100%;
 }
+
+/*
+ * Theme colors come from src/theme/palettes.ts via applyThemeVars(), which sets
+ * --pl-* custom properties on <html>. The fallbacks here only cover the instant
+ * before the app module runs; they match the default palette.
+ */
+body {
+  background: var(--pl-bg, #131722);
+  color: var(--pl-text, #d1d4dc);
+}

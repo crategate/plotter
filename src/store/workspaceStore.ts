@@ -13,6 +13,7 @@ import {
   type AxisLineKind,
   type ChartAnchor,
   type Drawing,
+  type DrawingStyle,
   type HarmonicAnchors,
   type ToolId,
   type TwoAnchorKind,
@@ -20,6 +21,7 @@ import {
 import { DEFAULT_WATCHLIST, INSTRUMENTS } from '../data/instruments';
 import { DEFAULT_INDICATORS, defaultBenchmarkFor, type IndicatorConfig } from '../types/indicator';
 import { isTimeframe, TIMEFRAME_SECONDS, type Timeframe } from '../types/market';
+import { DEFAULT_THEME_ID, nextThemeId, themeIdForDate } from '../theme/palettes';
 
 export type MagnetMode = 'off' | 'on';
 /** Whether the last change reached the repository. Driven by `bindWorkspacePersistence`. */
@@ -43,6 +45,8 @@ export interface WorkspaceData {
   timeframe?: Timeframe;
   watchlist?: string[];
   indicators?: IndicatorConfig[];
+  themeId?: string;
+  themeRotation?: boolean;
 }
 
 /**
@@ -57,6 +61,9 @@ export interface WorkspaceState {
   // Chart context.
   symbol: string;
   timeframe: Timeframe;
+  // Theme. `themeId` is durable; rotation picks it automatically each day.
+  themeId: string;
+  themeRotation: boolean;
   // Watchlist.
   watchlist: string[];
   watchlistOpen: boolean;
@@ -108,6 +115,16 @@ export interface WorkspaceState {
   updateIndicator(indicator: IndicatorConfig): void;
   addIndicator(kind: 'sma' | 'ema'): void;
   removeIndicator(id: string): void;
+  /** Switches to a palette. A manual pick turns daily rotation off. */
+  setTheme(themeId: string): void;
+  /** Moves to the next palette (Shift+T). Also turns daily rotation off. */
+  cycleTheme(): void;
+  /** When enabled, the palette advances to the next one every day. */
+  toggleThemeRotation(): void;
+  /** The rotation tick swaps the palette at midnight without turning rotation off. */
+  advanceDailyTheme(): void;
+  /** Merges per-drawing style overrides; `null` clears them back to the theme. One undo step. */
+  updateDrawingStyle(id: string, patch: Partial<DrawingStyle> | null): void;
   /** Replaces everything that is persisted. Not an undoable change. */
   hydrateWorkspace(data: WorkspaceData): void;
   setPersistenceStatus(status: PersistenceStatus): void;
@@ -164,6 +181,8 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     ownerId: 'local',
     symbol: 'BTCUSD',
     timeframe: '1h',
+    themeId: DEFAULT_THEME_ID,
+    themeRotation: false,
     watchlist: [...DEFAULT_WATCHLIST],
     watchlistOpen: true,
     activeTool: 'select',
@@ -383,6 +402,40 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
 
     removeIndicator: (id) => set((state) => ({ indicators: state.indicators.filter((indicator) => indicator.id !== id) })),
 
+    setTheme: (themeId) => set({ themeId, themeRotation: false }),
+
+    cycleTheme: () => set((state) => ({ themeId: nextThemeId(state.themeId), themeRotation: false })),
+
+    toggleThemeRotation: () => set((state) => {
+      const themeRotation = !state.themeRotation;
+      // Turning rotation on snaps straight to today's palette.
+      return themeRotation ? { themeRotation, themeId: themeIdForDate(new Date()) } : { themeRotation };
+    }),
+
+    /** The rotation tick swaps the palette at midnight without turning rotation off. */
+    advanceDailyTheme: () => set({ themeId: themeIdForDate(new Date()) }),
+
+    updateDrawingStyle: (id, patch) => {
+      const state = get();
+      const drawing = state.drawings.find((candidate) => candidate.id === id);
+      if (drawing === undefined) return;
+      if (patch === null) {
+        if (drawing.style === undefined) return;
+        commit(state.drawings.map((candidate) => {
+          if (candidate.id !== id) return candidate;
+          const { style: _cleared, ...rest } = candidate;
+          return { ...rest, updatedAt: Date.now() };
+        }));
+        return;
+      }
+      const current = (drawing.style ?? {}) as Record<string, unknown>;
+      const patchEntries = Object.entries(patch);
+      if (patchEntries.every(([key, value]) => current[key] === value)) return;
+      commit(state.drawings.map((candidate) => (
+        candidate.id === id ? { ...candidate, style: { ...(drawing.style ?? {}), ...patch }, updatedAt: Date.now() } : candidate
+      )));
+    },
+
     hydrateWorkspace: (data) => {
       const symbol = data.symbol ?? get().symbol;
       const bond = INSTRUMENTS.find((instrument) => instrument.symbol === symbol)?.assetClass === 'bond';
@@ -392,6 +445,8 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
         timeframe: bond ? '1D' : isTimeframe(data.timeframe) ? data.timeframe : get().timeframe,
         watchlist: data.watchlist ?? get().watchlist,
         indicators: data.indicators ?? get().indicators,
+        themeId: data.themeId ?? get().themeId,
+        themeRotation: data.themeRotation ?? get().themeRotation,
         selectedDrawingId: null,
         past: [],
         future: [],

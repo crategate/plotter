@@ -1,8 +1,14 @@
-import { DRAWING_SCHEMA_VERSION, HARMONIC_POINTS, TWO_ANCHOR_KINDS, type Drawing } from '../types/drawing';
+import {
+  DRAWING_SCHEMA_VERSION,
+  HARMONIC_POINTS,
+  parseDrawingStyle,
+  TWO_ANCHOR_KINDS,
+  type Drawing,
+} from '../types/drawing';
 import { DEFAULT_INDICATORS, type IndicatorConfig } from '../types/indicator';
 import { isTimeframe, type Timeframe } from '../types/market';
 
-export const WORKSPACE_SCHEMA_VERSION = 2;
+export const WORKSPACE_SCHEMA_VERSION = 3;
 
 export interface WorkspaceSnapshot {
   workspaceId: string;
@@ -14,6 +20,10 @@ export interface WorkspaceSnapshot {
   timeframe?: Timeframe;
   watchlist?: string[];
   indicators?: IndicatorConfig[];
+  /** Look and feel. Snapshots from before theming existed load with the default palette. */
+  themeId?: string;
+  /** When true, the theme advances to the next palette every day. */
+  themeRotation?: boolean;
 }
 
 export interface SaveOptions {
@@ -98,12 +108,13 @@ function parseIndicator(value: unknown): IndicatorConfig | null {
 }
 
 /**
- * Reads current and v1 snapshots. Adding indicator settings is a workspace
- * migration, not a drawing migration: existing drawings survive unchanged.
+ * Reads current and older snapshots. Indicator settings, theming and drawing
+ * styles were each additive migrations, not data migrations: existing drawings
+ * survive unchanged.
  */
 export function parseSnapshot(value: unknown): WorkspaceSnapshot | null {
   if (!isRecord(value)) return null;
-  if (!isString(value.workspaceId) || (value.schemaVersion !== 1 && value.schemaVersion !== WORKSPACE_SCHEMA_VERSION)) return null;
+  if (!isString(value.workspaceId) || (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== WORKSPACE_SCHEMA_VERSION)) return null;
   if (value.drawings !== undefined && !Array.isArray(value.drawings)) return null;
   const indicators = Array.isArray(value.indicators)
     ? value.indicators.map(parseIndicator).filter((indicator) => indicator !== null)
@@ -111,11 +122,18 @@ export function parseSnapshot(value: unknown): WorkspaceSnapshot | null {
   return {
     workspaceId: value.workspaceId,
     schemaVersion: WORKSPACE_SCHEMA_VERSION,
-    drawings: Array.isArray(value.drawings) ? value.drawings.filter(isDrawing) : [],
+    // Styles are re-validated so junk keys in a workspace file never reach the canvas.
+    drawings: (Array.isArray(value.drawings) ? value.drawings : []).flatMap((drawing) => {
+      if (!isDrawing(drawing)) return [];
+      // `style` may be undefined here, which strips an invalid override entirely.
+      return [{ ...drawing, style: parseDrawingStyle((drawing as { style?: unknown }).style) }];
+    }),
     savedAt: typeof value.savedAt === 'number' ? value.savedAt : 0,
     ...(isString(value.symbol) ? { symbol: value.symbol } : {}),
     ...(isTimeframe(value.timeframe) ? { timeframe: value.timeframe } : {}),
     ...(Array.isArray(value.watchlist) ? { watchlist: value.watchlist.filter(isString) } : {}),
     indicators,
+    ...(isString(value.themeId) ? { themeId: value.themeId } : {}),
+    ...(typeof value.themeRotation === 'boolean' ? { themeRotation: value.themeRotation } : {}),
   };
 }

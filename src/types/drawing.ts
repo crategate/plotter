@@ -31,6 +31,55 @@ interface DrawingBase {
   schemaVersion: number;
   createdAt: number;
   updatedAt: number;
+  /**
+   * Per-drawing style overrides. Absent keys follow the active theme, so a
+   * drawing created on the default look re-themes with the palette.
+   */
+  style?: DrawingStyle;
+}
+
+/**
+ * User overrides set from the selection toolbar. Every key is optional;
+ * `undefined` means "use the theme color for this".
+ */
+export interface DrawingStyle {
+  /** Stroke color (lines, harmonic legs). */
+  line?: string;
+  /** Fill color (fib bands, harmonic triangles, measure box). */
+  fill?: string;
+  /** Label text color. */
+  text?: string;
+  /** Fill transparency, 0..1. */
+  fillOpacity?: number;
+  /** Stroke width, 1..4. */
+  lineWidth?: number;
+}
+
+const COLOR_PATTERN = /^(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\))$/;
+
+/**
+ * Validates a style object coming from storage, keeping only known, well-formed
+ * keys so junk in a workspace file can never reach the canvas.
+ */
+export function parseDrawingStyle(value: unknown): DrawingStyle | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const source = value as Record<string, unknown>;
+  const style: DrawingStyle = {};
+  for (const key of ['line', 'fill', 'text'] as const) {
+    if (typeof source[key] === 'string' && COLOR_PATTERN.test(source[key] as string)) style[key] = source[key] as string;
+  }
+  if (
+    typeof source.fillOpacity === 'number' &&
+    Number.isFinite(source.fillOpacity) &&
+    source.fillOpacity >= 0 &&
+    source.fillOpacity <= 1
+  ) {
+    style.fillOpacity = source.fillOpacity;
+  }
+  if (typeof source.lineWidth === 'number' && Number.isInteger(source.lineWidth) && source.lineWidth >= 1 && source.lineWidth <= 4) {
+    style.lineWidth = source.lineWidth;
+  }
+  return Object.keys(style).length > 0 ? style : undefined;
 }
 
 export interface TrendlineDrawing extends DrawingBase {

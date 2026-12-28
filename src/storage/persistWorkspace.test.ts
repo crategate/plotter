@@ -130,6 +130,39 @@ describe('workspace persistence', () => {
     expect(repository.saved[0]?.snapshot.indicators?.find((indicator) => indicator.id === 'rsi-14')).toMatchObject({ enabled: true });
   });
 
+  it('saves and hydrates the theme choice and rotation flag', async () => {
+    const repository = new InMemoryRepository({
+      workspaceId: 'default',
+      schemaVersion: WORKSPACE_SCHEMA_VERSION,
+      drawings: [],
+      themeId: 'nord',
+      themeRotation: true,
+      savedAt: 0,
+    });
+    const store = newStore();
+    bindWorkspacePersistence(store, repository, 400, null);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(store.getState()).toMatchObject({ themeId: 'nord', themeRotation: true });
+
+    store.getState().cycleTheme();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(repository.saved).toHaveLength(1);
+    expect(repository.saved[0]?.snapshot.themeId).toBe(store.getState().themeId);
+    expect(repository.saved[0]?.snapshot.themeRotation).toBe(false);
+  });
+
+  it('runs onHydrated once the initial load settles, with or without stored data', async () => {
+    const repository = new InMemoryRepository(null);
+    const store = newStore();
+    let hydrated = 0;
+    const dispose = bindWorkspacePersistence(store, repository, 400, null, () => {
+      hydrated += 1;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hydrated).toBe(1);
+    dispose();
+  });
+
   it('waits for initial load before saving, so defaults never overwrite stored data', async () => {
     let resolveLoad!: (snapshot: WorkspaceSnapshot | null) => void;
     const saved: WorkspaceSnapshot[] = [];
@@ -285,5 +318,27 @@ describe('DevWorkspaceRepository and snapshot parsing', () => {
       schemaVersion: WORKSPACE_SCHEMA_VERSION,
       drawings: [{ ...horizontal, anchor: { ...horizontal.anchor, time: 1.5 as UTCTimestamp } }],
     })?.drawings).toEqual([]);
+  });
+
+  it('passes theme fields through parsing and drops junk theme values', () => {
+    const themed = parseSnapshot({ workspaceId: 'default', schemaVersion: 2, drawings: [], themeId: 'dracula', themeRotation: true });
+    expect(themed).toMatchObject({ schemaVersion: WORKSPACE_SCHEMA_VERSION, themeId: 'dracula', themeRotation: true });
+    expect(parseSnapshot({ workspaceId: 'default', schemaVersion: 2, drawings: [], themeId: 42 })?.themeId).toBeUndefined();
+    expect(parseSnapshot({ workspaceId: 'default', schemaVersion: 2, drawings: [], themeRotation: 'yes' })?.themeRotation).toBeUndefined();
+  });
+
+  it('re-validates drawing styles, keeping overrides and stripping junk keys', () => {
+    const styled = { ...createTwoAnchorDrawing('trendline', pair, scope), style: { line: '#ff0000', lineWidth: 3, junk: 'nope' } };
+    const parsed = parseSnapshot({ workspaceId: 'default', schemaVersion: WORKSPACE_SCHEMA_VERSION, drawings: [styled] });
+    expect(parsed?.drawings[0]?.style).toEqual({ line: '#ff0000', lineWidth: 3 });
+
+    const invalid = { ...styled, style: { lineWidth: 99 } };
+    expect(
+      parseSnapshot({ workspaceId: 'default', schemaVersion: WORKSPACE_SCHEMA_VERSION, drawings: [invalid] })?.drawings[0]?.style,
+    ).toBeUndefined();
+    expect(
+      parseSnapshot({ workspaceId: 'default', schemaVersion: WORKSPACE_SCHEMA_VERSION, drawings: [{ ...styled, style: 'red' }] })?.drawings[0]
+        ?.style,
+    ).toBeUndefined();
   });
 });
