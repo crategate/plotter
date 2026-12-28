@@ -11,6 +11,25 @@ export const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
   '1D': 86400,
 };
 
+/**
+ * Compact chart labels for the window title (Firefox tab strips show only the
+ * title): minutes and hours keep their number (1M, 15M, 4H); the day chart is
+ * just D. Add week/month timeframes here as `W` / `M` when they exist.
+ */
+export const TIMEFRAME_LABELS: Record<Timeframe, string> = {
+  '1m': '1M',
+  '5m': '5M',
+  '15m': '15M',
+  '1h': '1H',
+  '4h': '4H',
+  '1D': 'D',
+};
+
+/** Window/tab title: bare ticker, one space, the active chart's compact label. */
+export function chartTitle(symbol: string, timeframe: Timeframe): string {
+  return `${symbol} ${TIMEFRAME_LABELS[timeframe]}`;
+}
+
 export interface Candle {
   time: UTCTimestamp;
   open: number;

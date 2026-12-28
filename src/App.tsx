@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ChartCanvas } from './chart/ChartCanvas';
 import { INSTRUMENTS } from './data/instruments';
 import { type ChartCommands, useHotkeys } from './hotkeys/useHotkeys';
+import { chartTitle } from './types/market';
 import { createWorkspaceRepository } from './storage';
 import { bindWorkspacePersistence } from './storage/persistWorkspace';
 import { useWorkspaceStore } from './store/workspaceStore';
@@ -12,6 +13,14 @@ import { Watchlist } from './ui/Watchlist';
 export default function App() {
   const controllerRef = useRef<ChartCommands | null>(null);
   useHotkeys(controllerRef);
+  const symbol = useWorkspaceStore((state) => state.symbol);
+  const timeframe = useWorkspaceStore((state) => state.timeframe);
+
+  // The Firefox tab strip reads the document title, so the ticker + chart label
+  // are the whole title: "GME 1M". No suffix, no punctuation.
+  useEffect(() => {
+    document.title = chartTitle(symbol, timeframe);
+  }, [symbol, timeframe]);
 
   // Daily rotation ticks over at 03:00 local time. The chart itself re-themes via ChartCanvas.
   useEffect(() => {
