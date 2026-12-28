@@ -89,6 +89,56 @@ export function easeInOutCubic(progress: number): number {
   return progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
 }
 
+/**
+ * Min/max of `values(item)` over items whose timestamp falls inside the
+ * library's strict bar window for `range` (floor left, ceil right, clamped to
+ * bars). Items are matched by time because `series.data()` omits whitespace.
+ * Returns raw extremes without scaleMargins — `getVisibleRange()` omits them
+ * too (margins apply in coordinate conversion). Null if nothing is in view.
+ */
+export function priceRangeInWindow<T extends { time: unknown }>(
+  items: readonly T[],
+  bars: readonly Candle[],
+  range: LogicalRange,
+  values: (item: T) => readonly (number | null | undefined)[],
+): LogicalRange | null {
+  if (bars.length === 0) return null;
+  const from = Math.max(0, Math.floor(range.from));
+  const to = Math.min(bars.length - 1, Math.ceil(range.to));
+  if (from > to) return null;
+  const timeFrom = Number(bars[from].time);
+  const timeTo = Number(bars[to].time);
+  let min = Infinity;
+  let max = -Infinity;
+  for (const item of items) {
+    const t = Number(item.time);
+    if (t < timeFrom || t > timeTo) continue;
+    for (const v of values(item)) {
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+  }
+  return min <= max ? { from: min, to: max } : null;
+}
+
+/** Union of per-series autoscale ranges on one price scale (mirrors autoscale merging). */
+export function mergePriceRanges(ranges: readonly (LogicalRange | null)[]): LogicalRange | null {
+  let from = Infinity;
+  let to = -Infinity;
+  for (const r of ranges) {
+    if (r === null) continue;
+    if (r.from < from) from = r.from;
+    if (r.to > to) to = r.to;
+  }
+  if (!(from <= to)) return null;
+  if (from === to) {
+    const pad = Math.max(Math.abs(from) * 1e-8, 1e-8);
+    return { from: from - pad, to: to + pad };
+  }
+  return { from, to };
+}
+
 /** Linear blend of two logical ranges at eased progress. */
 export function glideRange(plan: { start: LogicalRange; target: LogicalRange }, eased: number): LogicalRange {
   return {

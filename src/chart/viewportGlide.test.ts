@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easeInOutCubic, glideRange, planTimeframeSwap, restingBarCount, restingRange } from './viewportGlide';
+import { easeInOutCubic, glideRange, mergePriceRanges, planTimeframeSwap, priceRangeInWindow, restingBarCount, restingRange, type LogicalRange } from './viewportGlide';
 import type { Candle } from '../types/market';
 
 function bars(count: number, stepSeconds: number, startTime = 1_700_000_000): Candle[] {
@@ -82,6 +82,64 @@ describe('planTimeframeSwap', () => {
     expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: NaN, to: 10 }, oldSeconds: 3600, newBars: fresh })).toBeNull();
     expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 5, to: 5 }, oldSeconds: 3600, newBars: fresh })).toBeNull();
     expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 0, to: 10 }, oldSeconds: 3600, newBars: [] })).toBeNull();
+  });
+});
+
+describe('priceRangeInWindow and mergePriceRanges', () => {
+  const bars: Candle[] = [
+    { time: 10 as Candle['time'], open: 10, high: 12, low: 8, close: 10 },
+    { time: 20 as Candle['time'], open: 10, high: 15, low: 7, close: 10 },
+    { time: 30 as Candle['time'], open: 10, high: 14, low: 9, close: 10 },
+    { time: 40 as Candle['time'], open: 10, high: 20, low: 5, close: 10 },
+    { time: 50 as Candle['time'], open: 10, high: 13, low: 6, close: 10 },
+  ];
+  const lowHigh = (b: Candle) => [b.low, b.high];
+  // Series with leading whitespace omitted from data() (like SMA): times 30..50 only.
+  const lineData = [
+    { time: 30, value: 100 },
+    { time: 40, value: 90 },
+    { time: 50, value: 80 },
+  ];
+
+  type Row = { time: number | Candle['time']; low?: number; high?: number; value?: number };
+  const candleValues = (i: Row): number[] => [i.low ?? NaN, i.high ?? NaN];
+  const lineValues = (i: Row): (number | undefined)[] => [i.value];
+  const cases: Array<{ name: string; items: Row[]; bars: Candle[]; range: LogicalRange; values: (i: Row) => (number | undefined)[]; expected: LogicalRange | null }> = [
+    { name: 'candle min low / max high on integer window', items: bars, bars, range: { from: 1, to: 2 }, values: candleValues, expected: { from: 7, to: 15 } },
+    { name: 'floors left and ceils right like the library strict range', items: bars, bars, range: { from: 1.2, to: 2.1 }, values: candleValues, expected: { from: 5, to: 20 } },
+    { name: 'clamps out-of-bounds indices to the bar array', items: bars, bars, range: { from: -10, to: 99 }, values: candleValues, expected: { from: 5, to: 20 } },
+    { name: 'matches whitespace-trimmed line data by timestamp', items: lineData, bars, range: { from: 1, to: 3 }, values: lineValues, expected: { from: 90, to: 100 } },
+    { name: 'returns null when no bar overlaps the window', items: bars, bars, range: { from: 50, to: 60 }, values: candleValues, expected: null },
+    { name: 'returns null for empty bars', items: [], bars: [], range: { from: 0, to: 10 }, values: candleValues, expected: null },
+  ];
+
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(priceRangeInWindow(c.items, c.bars, c.range, c.values)).toEqual(c.expected);
+    });
+  }
+
+  const mergeCases: Array<{ name: string; input: (LogicalRange | null)[]; expected: LogicalRange | null }> = [
+    { name: 'merges candle and overlay extremes', input: [{ from: 40800, to: 61433 }, { from: 48000, to: 69348 }], expected: { from: 40800, to: 69348 } },
+    { name: 'skips null series ranges', input: [null, { from: 5, to: 9 }], expected: { from: 5, to: 9 } },
+    { name: 'returns null when all series ranges are null', input: [null, null], expected: null },
+  ];
+  for (const c of mergeCases) {
+    it(c.name, () => {
+      expect(mergePriceRanges(c.input)).toEqual(c.expected);
+    });
+  }
+
+  it('expands a degenerate single-point merged range slightly', () => {
+    const merged = mergePriceRanges([{ from: 50, to: 50 }])!;
+    expect(merged.from).toBeLessThan(50);
+    expect(merged.to).toBeGreaterThan(50);
+  });
+
+  it('glides linearly between old and target price ranges via glideRange', () => {
+    const start = priceRangeInWindow(bars, bars, { from: 0, to: 1 }, lowHigh)!;
+    const target = priceRangeInWindow(bars, bars, { from: 3, to: 4 }, lowHigh)!;
+    expect(glideRange({ start, target }, 0.5)).toEqual({ from: (start.from + target.from) / 2, to: (start.to + target.to) / 2 });
   });
 });
 

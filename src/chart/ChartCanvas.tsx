@@ -8,7 +8,7 @@ import { ChartInteractionController } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
-import { easeInOutCubic, glideRange, planTimeframeSwap, restingRange, type LogicalRange } from './viewportGlide';
+import { easeInOutCubic, glideRange, mergePriceRanges, planTimeframeSwap, priceRangeInWindow, restingRange, type LogicalRange } from './viewportGlide';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
 interface Props {
@@ -266,18 +266,51 @@ export function ChartCanvas({ controllerRef }: Props) {
       setLoading(false);
       // Swap the candles immediately (the swap frame preserves the old pixel
       // layout, right-anchored on the same time), then one glide to the
-      // resting view. The price scale autoscales off the animated visible
-      // range, so the vertical rescale comes along for free.
+      // resting view. Each auto-scaling price scale is parked on its old
+      // visible price range and interpolated to the target window's autoscale
+      // range (all series on that pane, matching the library's min/max merge)
+      // over the same easing so the vertical rescale doesn't snap. Scales with
+      // autoscale already off (e.g. Shift+wheel zoom) are left untouched.
+      const panes = chart.panes();
+      const candidates = panes.map((_, paneIndex) => {
+        const scale = paneIndex === 0 ? series.priceScale() : chart.priceScale('right', paneIndex);
+        if (!scale.options().autoScale) return null;
+        const oldRange = scale.getVisibleRange();
+        return oldRange === null ? null : { scale, oldRange };
+      });
+
       swap();
       if (plan === null) {
         timeScale.setVisibleLogicalRange(restingRange(loadedBars, widthPx) as never);
         return;
       }
+      const paneTargets = candidates.map((candidate, paneIndex) => {
+        if (candidate === null) return null;
+        const targetRange = mergePriceRanges(panes[paneIndex].getSeries().map((s) => {
+          const data = s.data() as unknown as ReadonlyArray<{ time: unknown }>;
+          const isCandle = s.seriesType() === 'Candlestick';
+          const base = (s.options() as { base?: number }).base ?? 0;
+          return priceRangeInWindow(data, loadedBars, plan.target, (d) => {
+            const row = d as Record<string, unknown>;
+            if (isCandle) return [row.low as number, row.high as number];
+            if (typeof row.value !== 'number') return [];
+            return s.seriesType() === 'Histogram' ? [row.value, base] : [row.value];
+          });
+        }));
+        return targetRange === null ? null : { scale: candidate.scale, plan: { start: candidate.oldRange, target: targetRange } };
+      }).filter((g): g is NonNullable<typeof g> => g !== null);
       timeScale.setVisibleLogicalRange(plan.start as never);
+      for (const g of paneTargets) g.scale.setAutoScale(false);
 
       let raf = 0;
       let timer: ReturnType<typeof setTimeout> | null = null;
       let listenersOn = false;
+      let autoScaleParked = paneTargets.length > 0;
+      const restoreAutoScale = () => {
+        if (!autoScaleParked) return;
+        autoScaleParked = false;
+        for (const g of paneTargets) g.scale.setAutoScale(true);
+      };
       const cleanup = () => {
         if (raf !== 0) cancelAnimationFrame(raf);
         if (timer !== null) clearTimeout(timer);
@@ -285,12 +318,14 @@ export function ChartCanvas({ controllerRef }: Props) {
           container.removeEventListener('pointerdown', settle);
           container.removeEventListener('wheel', settle);
         }
+        restoreAutoScale();
         glideCancelRef.current = null;
       };
       // A user gesture mid-glide jumps straight to the resting view.
       const settle = () => {
-        cleanup();
         timeScale.setVisibleLogicalRange(plan.target as never);
+        for (const g of paneTargets) g.scale.setVisibleRange(g.plan.target);
+        cleanup();
       };
       glideCancelRef.current = settle;
       container.addEventListener('pointerdown', settle);
@@ -299,7 +334,9 @@ export function ChartCanvas({ controllerRef }: Props) {
       const startedAt = performance.now();
       const step = () => {
         const progress = Math.min(1, (performance.now() - startedAt) / GLIDE_MS);
-        timeScale.setVisibleLogicalRange(glideRange(plan, easeInOutCubic(progress)) as never);
+        const eased = easeInOutCubic(progress);
+        timeScale.setVisibleLogicalRange(glideRange(plan, eased) as never);
+        for (const g of paneTargets) g.scale.setVisibleRange(glideRange(g.plan, eased));
         if (progress >= 1) {
           cleanup();
           return;
