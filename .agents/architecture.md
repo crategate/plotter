@@ -58,4 +58,5 @@ Controller and primitive tests run in Node against the fakes in `src/test/chartF
 - Dev/preview server is pinned to port 5199 (`vite.config.ts`, strictPort) — the launcher deep-links it.
 - Launcher `~/.local/bin/plotter-launch` (stowed from `~/dotfiles/plotter/`): starts the dev server on demand (log `~/.local/state/plotter/dev-server.log`), then `firefox --new-window` — every invocation is another window.
 - Sway: `bindsym $mod+p` runs it. `.desktop` entry `plotter.desktop` exposes it to fuzzel/rofi.
-- URL params: `?symbol=NVDA` boots a window straight onto a symbol (applied after hydration); `?gallery=1`, `?only=<id>` for the gallery.
+- URL params: `?symbol=NVDA&tf=15m` boots a window straight onto a symbol/timeframe (applied after hydration); `?gallery=1`, `?only=<id>` for the gallery.
+- Agent profile chrome (`~/dotfiles/plotter/.local/share/plotter/firefox-profile/chrome/`): Ctrl+T is handled in `JS/plotter.uc.js` (not `keymap.ts`), reading the saved workspace file synchronously to open the next symbol in `watchlistMode` (crypto / stocks / macro = etf+bond) at the current tab's timeframe, wrapping at the end. Both `userChrome.css` and `.uc.js` load only on a full restart of that Firefox profile.

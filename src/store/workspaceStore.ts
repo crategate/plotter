@@ -19,6 +19,7 @@ import {
   type TwoAnchorKind,
 } from '../types/drawing';
 import { DEFAULT_WATCHLIST, INSTRUMENTS } from '../data/instruments';
+import { isWatchlistMode, type WatchlistMode } from '../data/watchlistModes';
 import { DEFAULT_INDICATORS, defaultBenchmarkFor, type IndicatorConfig, type PaneIndicatorKind } from '../types/indicator';
 import { isTimeframe, TIMEFRAME_SECONDS, type Timeframe } from '../types/market';
 import { DEFAULT_THEME_ID, nextThemeId, themeIdForDate } from '../theme/palettes';
@@ -44,6 +45,7 @@ export interface WorkspaceData {
   symbol?: string;
   timeframe?: Timeframe;
   watchlist?: string[];
+  watchlistMode?: WatchlistMode;
   indicators?: IndicatorConfig[];
   themeId?: string;
   themeRotation?: boolean;
@@ -66,6 +68,7 @@ export interface WorkspaceState {
   themeRotation: boolean;
   // Watchlist.
   watchlist: string[];
+  watchlistMode: WatchlistMode;
   watchlistOpen: boolean;
   // Tool state.
   activeTool: ToolId;
@@ -87,6 +90,7 @@ export interface WorkspaceState {
   addToWatchlist(symbol: string): void;
   removeFromWatchlist(symbol: string): void;
   toggleWatchlist(): void;
+  setWatchlistMode(mode: WatchlistMode): void;
   setActiveTool(tool: ToolId): void;
   toggleMagnet(): void;
   selectDrawing(id: string | null): void;
@@ -185,6 +189,7 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     themeId: DEFAULT_THEME_ID,
     themeRotation: false,
     watchlist: [...DEFAULT_WATCHLIST],
+    watchlistMode: 'crypto',
     watchlistOpen: true,
     activeTool: 'select',
     magnetMode: 'off',
@@ -225,6 +230,8 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
       set((state) => ({ watchlist: state.watchlist.filter((listed) => listed !== symbol) })),
 
     toggleWatchlist: () => set((state) => ({ watchlistOpen: !state.watchlistOpen })),
+
+    setWatchlistMode: (watchlistMode) => set({ watchlistMode }),
 
     setActiveTool: (activeTool) =>
       set((state) => ({ activeTool, selectedDrawingId: activeTool === 'select' ? state.selectedDrawingId : null })),
@@ -457,6 +464,7 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
         symbol,
         timeframe: bond ? '1D' : isTimeframe(data.timeframe) ? data.timeframe : get().timeframe,
         watchlist: data.watchlist ?? get().watchlist,
+        watchlistMode: isWatchlistMode(data.watchlistMode) ? data.watchlistMode : get().watchlistMode,
         indicators: data.indicators ?? get().indicators,
         themeId: data.themeId ?? get().themeId,
         themeRotation: data.themeRotation ?? get().themeRotation,

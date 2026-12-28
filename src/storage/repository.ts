@@ -7,6 +7,7 @@ import {
 } from '../types/drawing';
 import { DEFAULT_INDICATORS, type IndicatorConfig } from '../types/indicator';
 import { isTimeframe, type Timeframe } from '../types/market';
+import { isWatchlistMode, type WatchlistMode } from '../data/watchlistModes';
 
 export const WORKSPACE_SCHEMA_VERSION = 3;
 
@@ -19,6 +20,7 @@ export interface WorkspaceSnapshot {
   symbol?: string;
   timeframe?: Timeframe;
   watchlist?: string[];
+  watchlistMode?: WatchlistMode;
   indicators?: IndicatorConfig[];
   /** Look and feel. Snapshots from before theming existed load with the default palette. */
   themeId?: string;
@@ -132,6 +134,7 @@ export function parseSnapshot(value: unknown): WorkspaceSnapshot | null {
     ...(isString(value.symbol) ? { symbol: value.symbol } : {}),
     ...(isTimeframe(value.timeframe) ? { timeframe: value.timeframe } : {}),
     ...(Array.isArray(value.watchlist) ? { watchlist: value.watchlist.filter(isString) } : {}),
+    ...(isWatchlistMode(value.watchlistMode) ? { watchlistMode: value.watchlistMode } : {}),
     indicators,
     ...(isString(value.themeId) ? { themeId: value.themeId } : {}),
     ...(typeof value.themeRotation === 'boolean' ? { themeRotation: value.themeRotation } : {}),

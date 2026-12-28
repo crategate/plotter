@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { datafeed } from '../data';
 import { ASSET_CLASS_NAMES, searchInstruments } from '../data/instruments';
+import { symbolsInWatchlistMode, WATCHLIST_MODE_LABELS, WATCHLIST_MODES } from '../data/watchlistModes';
 import { hotkeyLabels } from '../hotkeys/keymap';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import type { AssetClass, Quote, SymbolInfo } from '../types/market';
@@ -23,7 +24,9 @@ export function Watchlist() {
     const open = useWorkspaceStore((state) => state.watchlistOpen);
     const symbol = useWorkspaceStore((state) => state.symbol);
     const watchlist = useWorkspaceStore((state) => state.watchlist);
+    const watchlistMode = useWorkspaceStore((state) => state.watchlistMode);
     const drawings = useWorkspaceStore((state) => state.drawings);
+    const visibleWatchlist = useMemo(() => symbolsInWatchlistMode(watchlist, watchlistMode), [watchlist, watchlistMode]);
 
     const [catalog, setCatalog] = useState<Map<string, SymbolInfo>>(new Map());
     const [quotes, setQuotes] = useState<Map<string, Quote>>(new Map());
@@ -62,7 +65,7 @@ export function Watchlist() {
 
     const sections = useMemo(() => {
         const grouped = new Map<AssetClass | 'other', string[]>();
-        for (const listed of watchlist) {
+        for (const listed of visibleWatchlist) {
             const group = catalog.get(listed)?.assetClass ?? 'other';
             const bucket = grouped.get(group);
             if (bucket !== undefined) bucket.push(listed);
@@ -80,7 +83,7 @@ export function Watchlist() {
             ordered.push({ key: 'other', label: 'Other', symbols: other });
         }
         return ordered;
-    }, [watchlist, catalog]);
+    }, [visibleWatchlist, catalog]);
 
     const searchResults = useMemo(() => {
         const trimmed = query.trim();
@@ -141,7 +144,7 @@ export function Watchlist() {
                 <div className="flex items-center gap-1.5">
                     <span className="font-semibold tracking-tight text-[var(--pl-text)]">Watchlist</span>
                     <span className="rounded bg-[var(--pl-bg)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--pl-muted)]">
-                        {watchlist.length}
+                        {visibleWatchlist.length}
                     </span>
                 </div>
                 <button
@@ -153,6 +156,27 @@ export function Watchlist() {
                 >
                     ×
                 </button>
+            </div>
+
+            <div role="tablist" aria-label="Watchlist mode" className="grid grid-cols-3 gap-1 border-b border-[var(--pl-border)] p-1.5">
+                {WATCHLIST_MODES.map((mode) => {
+                    const active = mode === watchlistMode;
+                    return (
+                        <button
+                            key={mode}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() => useWorkspaceStore.getState().setWatchlistMode(mode)}
+                            className={`rounded px-1 py-1 text-[11px] font-medium transition-colors ${active
+                                    ? 'bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
+                                    : 'text-[var(--pl-muted)] hover:bg-[var(--pl-panel-hover)] hover:text-[var(--pl-text)]'
+                                }`}
+                        >
+                            {WATCHLIST_MODE_LABELS[mode]}
+                        </button>
+                    );
+                })}
             </div>
 
             <div className="relative border-b border-[var(--pl-border)] p-2">
@@ -218,8 +242,10 @@ export function Watchlist() {
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto">
-                {watchlist.length === 0 ? (
-                    <div className="px-3 py-6 text-center text-[var(--pl-muted)]">Search above to add stocks or crypto.</div>
+                {visibleWatchlist.length === 0 ? (
+                    <div className="px-3 py-6 text-center text-[var(--pl-muted)]">
+                        {watchlist.length === 0 ? 'Search above to add stocks or crypto.' : `No ${WATCHLIST_MODE_LABELS[watchlistMode].toLowerCase()} symbols on the watchlist yet.`}
+                    </div>
                 ) : (
                     sections.map((section) => (
                         <div key={section.key}>

@@ -15,6 +15,7 @@ function toSnapshot(state: WorkspaceState): WorkspaceSnapshot {
     symbol: state.symbol,
     timeframe: state.timeframe,
     watchlist: state.watchlist,
+    watchlistMode: state.watchlistMode,
     indicators: state.indicators,
     themeId: state.themeId,
     themeRotation: state.themeRotation,
@@ -31,6 +32,7 @@ function changed(state: WorkspaceState, prev: WorkspaceState): boolean {
     state.symbol !== prev.symbol ||
     state.timeframe !== prev.timeframe ||
     state.watchlist !== prev.watchlist ||
+    state.watchlistMode !== prev.watchlistMode ||
     state.indicators !== prev.indicators ||
     state.themeId !== prev.themeId ||
     state.themeRotation !== prev.themeRotation
