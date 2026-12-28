@@ -75,6 +75,7 @@ describe('hotkey chords', () => {
     expect(resolveHotkey(key('g', { altKey: true }))).toBe('toggle_magnet');
     expect(resolveHotkey(key('w'))).toBe('toggle_watchlist');
     expect(resolveHotkey(key('t', { shiftKey: true }))).toBe('theme_next');
+    expect(resolveHotkey(key('t', { shiftKey: true, altKey: true, code: 'KeyT' }))).toBe('theme_next');
     expect(resolveHotkey(key('d', { shiftKey: true }))).toBe('duplicate_selected');
     expect(resolveHotkey(key('Escape'))).toBe('cancel');
     expect(resolveHotkey(key('Backspace'))).toBe('delete_selected');
@@ -172,6 +173,8 @@ describe('hotkey actions', () => {
 
   it('toggles the watchlist panel', () => {
     const store = newStore();
+    expect(store.getState().watchlistOpen).toBe(false);
+    expect(applyHotkey('toggle_watchlist', store.getState(), null)).toBe(true);
     expect(store.getState().watchlistOpen).toBe(true);
     expect(applyHotkey('toggle_watchlist', store.getState(), null)).toBe(true);
     expect(store.getState().watchlistOpen).toBe(false);
@@ -188,8 +191,9 @@ describe('hotkey actions', () => {
     // Pane 1 is the candle pane: consumed but a no-op.
     expect(applyHotkey('toggle_pane_1', store.getState(), null)).toBe(true);
 
-    store.getState().togglePaneIndicator('rsi');
     // RSI starts enabled by default, so the first toggle turns it off.
+    expect(enabled('rsi')).toBe(true);
+    expect(applyHotkey('toggle_pane_2', store.getState(), null)).toBe(true);
     expect(enabled('rsi')).toBe(false);
     expect(applyHotkey('toggle_pane_2', store.getState(), null)).toBe(true);
     expect(enabled('rsi')).toBe(true);

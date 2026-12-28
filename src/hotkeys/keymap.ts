@@ -48,7 +48,10 @@ export type Keymap = Readonly<Record<HotkeyAction, readonly string[]>>;
 /**
  * Every tool that marks the chart uses Alt+<key> (TradingView convention).
  * Edit commands keep universal Mod+Z/Shift+Z/X/C/V (Ctrl on Linux/Windows,
- * Cmd on macOS), and never shadow browser tab/window/find/bookmark Ctrl chords.
+ * Cmd on macOS). Chords that collide with browser defaults (Mod+L, ...) are
+ * allowed: Plotter only ever runs in a custom Firefox agent profile whose
+ * stock browser hotkeys have been removed, and `useHotkeys` preventDefaults
+ * any chord it handles.
  */
 export const DEFAULT_KEYMAP: Keymap = {
   undo: ['Mod+Z'],
@@ -60,7 +63,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   cancel: ['Escape'],
   delete_selected: ['Delete', 'Backspace'],
   toggle_magnet: ['Alt+G', 'G'],
-  toggle_watchlist: ['W'],
+  toggle_watchlist: ['Mod+L', 'W'],
   // Panes are numbered: 1 = candles (always shown), 2 = RSI, 3 = DMI/ADX, 4 = MACD.
   toggle_pane_1: ['Alt+1'],
   toggle_pane_2: ['Alt+2'],
@@ -73,7 +76,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   timeframe_4: ['4'],
   timeframe_5: ['5'],
   timeframe_6: ['6'],
-  theme_next: ['Shift+T'],
+  theme_next: ['Shift+T', 'Alt+Shift+T'],
   tool_select: ['V'],
   tool_horizontal_line: ['Alt+H'],
   tool_vertical_line: ['Alt+V'],
