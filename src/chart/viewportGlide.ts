@@ -58,10 +58,11 @@ function firstIndexAtOrAfter(bars: readonly Candle[], timeSeconds: number): numb
 export function planTimeframeSwap(params: {
   oldBars: readonly Candle[];
   oldRange: LogicalRange;
+  oldSeconds: number;
   newBars: readonly Candle[];
   widthPx: number;
 }): { start: LogicalRange; target: LogicalRange } | null {
-  const { oldBars, oldRange, newBars, widthPx } = params;
+  const { oldBars, oldRange, oldSeconds, newBars, widthPx } = params;
   if (oldBars.length === 0 || newBars.length === 0) return null;
   if (!Number.isFinite(oldRange.from) || !Number.isFinite(oldRange.to) || oldRange.to <= oldRange.from) return null;
 
@@ -69,9 +70,11 @@ export function planTimeframeSwap(params: {
   // Not clamped: a negative `from` is whitespace left of the data start, and
   // preserving it keeps the swap frame's layout identical to the old view.
   const oldFrom = Math.floor(oldRange.from);
-  const anchorTime = Number(oldBars[oldTo].time);
-  
-  const anchorIndex = Math.min(firstIndexAtOrAfter(newBars, anchorTime), newBars.length - 1);
+  // Anchor on the old right-edge bar's CLOSE, not its open: the bar's visible
+  // right edge is its close, and anchoring on the open (coarse -> fine) puts
+  // the view a full old bar into the past — a backwards jerk before the glide.
+  const anchorCloseTime = Number(oldBars[oldTo].time) + (oldSeconds > 0 ? oldSeconds : 0);
+  const anchorIndex = Math.min(Math.max(firstIndexAtOrAfter(newBars, anchorCloseTime) - 1, 0), newBars.length - 1);
   // Preserve the old view's span in bars (pixel layout) and its right-edge
   // whitespace; anchor the right edge on the same time as before. `from` may
   // go negative near the array start — logical space extends there.

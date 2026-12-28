@@ -2,8 +2,8 @@ import { CandlestickSeries, ColorType, createChart, type IChartApi, type ISeries
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { datafeed } from '../data';
 import { useWorkspaceStore } from '../store/workspaceStore';
-import { paneSeparatorFor, paneSeparatorHoverFor, paletteFor, type ChartPalette } from '../theme/palettes';
-import { type Candle, type Timeframe } from '../types/market';
+import { mixPalettes, paneSeparatorFor, paneSeparatorHoverFor, paletteFor, type ChartPalette } from '../theme/palettes';
+import { TIMEFRAME_SECONDS, type Candle, type Timeframe } from '../types/market';
 import { ChartInteractionController } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
@@ -94,14 +94,32 @@ export function ChartCanvas({ controllerRef }: Props) {
     if (container === null) return;
 
     const palette = paletteFor(useWorkspaceStore.getState().themeId);
+    // Kev: theme changes glide over ~350ms instead of snapping. The container
+    // background (gradient or flat) fades via CSS transition; the canvas
+    // options tween through mixPalettes on rAF.
+    container.style.transition = 'background 350ms ease';
     container.style.background = chartBackdrop(palette);
+    let appliedTheme = palette;
+    let themeRaf: number | null = null;
     const applyTheme = (next: ChartPalette) => {
-      container.style.background = chartBackdrop(next);
+      appliedTheme = next;
       chart.applyOptions(chartThemeOptions(next));
       series.applyOptions(candleThemeOptions(next));
       primitive.setTheme(next);
       indicators.setTheme(next);
       indicators.update(useWorkspaceStore.getState().indicators, barsRef.current);
+    };
+    const animateTheme = (target: ChartPalette) => {
+      if (themeRaf !== null) cancelAnimationFrame(themeRaf);
+      container.style.background = chartBackdrop(target);
+      const from = appliedTheme;
+      const start = performance.now();
+      const step = (now: number) => {
+        const t = Math.min(1, (now - start) / 350);
+        applyTheme(mixPalettes(from, target, easeInOutCubic(t)));
+        themeRaf = t < 1 ? requestAnimationFrame(step) : null;
+      };
+      themeRaf = requestAnimationFrame(step);
     };
 
     const chart: IChartApi = createChart(container, {
@@ -166,7 +184,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       if (state.drawings !== prev.drawings) syncDrawings();
       if (state.selectedDrawingId !== prev.selectedDrawingId) syncSelection();
       if (state.indicators !== prev.indicators) syncIndicators();
-      if (state.themeId !== prev.themeId) applyTheme(paletteFor(state.themeId));
+      if (state.themeId !== prev.themeId) animateTheme(paletteFor(state.themeId));
       if (state.activeTool !== prev.activeTool) {
         if (state.activeTool === 'select') controller.cancel();
         controller.syncCursor();
@@ -175,6 +193,7 @@ export function ChartCanvas({ controllerRef }: Props) {
 
     return () => {
       disposed = true;
+      if (themeRaf !== null) cancelAnimationFrame(themeRaf);
       if (benchmarkTimerRef.current !== null) clearTimeout(benchmarkTimerRef.current);
       unsubscribe();
       controller.dispose();
@@ -208,7 +227,11 @@ export function ChartCanvas({ controllerRef }: Props) {
     // switch snaps. The old logical range is captured before the swap because
     // indices are meaningless across timeframes — the glide maps by time.
     const glideSource = loadedRef.current?.symbol === symbol && barsRef.current.length > 0
-      ? { bars: barsRef.current, range: chart.timeScale().getVisibleLogicalRange() as unknown as LogicalRange }
+      ? {
+          bars: barsRef.current,
+          range: chart.timeScale().getVisibleLogicalRange() as unknown as LogicalRange,
+          seconds: TIMEFRAME_SECONDS[loadedRef.current.timeframe],
+        }
       : null;
     glideCancelRef.current?.();
     glideCancelRef.current = null;
@@ -238,7 +261,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       const widthPx = container.clientWidth;
       const plan = glideSource === null
         ? null
-        : planTimeframeSwap({ widthPx, oldBars: glideSource.bars, oldRange: glideSource.range, newBars: loadedBars });
+        : planTimeframeSwap({ widthPx, oldBars: glideSource.bars, oldRange: glideSource.range, oldSeconds: glideSource.seconds, newBars: loadedBars });
       const timeScale = chart.timeScale();
       setLoading(false);
       // Swap the candles immediately (the swap frame preserves the old pixel

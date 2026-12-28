@@ -34,20 +34,32 @@ describe('restingRange', () => {
 });
 
 describe('planTimeframeSwap', () => {
-  it('preserves the old view span in bars, right-anchored on the same time', () => {
+  it('preserves the old view span in bars, anchored on the old right-edge close', () => {
     // Hourly -> daily: swap frame shows the same number of bars at the same
-    // spacing, anchored on the old right-edge time (no zoom cut).
+    // spacing, anchored on the old right-edge close (no zoom cut).
     const old = bars(500, 3600);
     const fresh = bars(200, 86_400);
-    const plan = planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 350, to: 500 }, newBars: fresh });
+    const plan = planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 350, to: 500 }, oldSeconds: 3600, newBars: fresh });
     expect(plan).not.toBeNull();
-    // Old right edge = base + 499*3600s -> first daily bar at/after it is index 21;
-    // the old view's 1 bar of right whitespace (to = 500) is preserved (+1).
-    expect(plan!.start.to).toBe(22);
-    // Same 149-bar span as the old view (350..499), so the swap frame's pixel
-    // layout matches exactly: `from` = 21 - 149 = -128.
-    expect(plan!.start.from).toBe(-128);
+    // Old right-edge close = base + 500*3600s, inside daily bar 20
+    // (base+20*86400 <= close < base+21*86400); the old view's 1 bar of right
+    // whitespace (to = 500) is preserved (+1).
+    expect(plan!.start.to).toBe(21);
+    // Same 149-bar span as the old view (350..499): `from` = 20 - 149.
+    expect(plan!.start.from).toBe(20 - 149);
     expect(plan!.target).toEqual(restingRange(fresh, 800));
+  });
+
+  it('anchors on the close so coarse -> fine does not jump backwards', () => {
+    // 4h -> 5m: anchoring on the old bar's open would put the right edge ~48
+    // five-minute bars in the past; anchoring on the close lands on the last bar.
+    const old = bars(500, 14_400);
+    const fresh = bars(30_000, 300);
+    const plan = planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 350, to: 500 }, oldSeconds: 14_400, newBars: fresh });
+    expect(plan).not.toBeNull();
+    // Old close = base + 500*14400 = base + 24000*300 -> last 5m bar < close is index 23999.
+    expect(plan!.start.to).toBe(23_999 + 1); // + the preserved right whitespace
+    expect(plan!.start.from).toBe(23_999 - 149);
   });
 
   it('preserves the old right-edge whitespace', () => {
@@ -55,6 +67,7 @@ describe('planTimeframeSwap', () => {
       widthPx: 800,
       oldBars: bars(100, 3600),
       oldRange: { from: -12, to: 100 }, // 12 bars of projection whitespace on the left
+      oldSeconds: 3600,
       newBars: bars(100, 3600),
     });
     expect(plan).not.toBeNull();
@@ -65,10 +78,10 @@ describe('planTimeframeSwap', () => {
   it('returns null without usable old bars or a valid old range', () => {
     const fresh = bars(100, 60);
     const old = bars(10, 3600);
-    expect(planTimeframeSwap({ widthPx: 800, oldBars: [], oldRange: { from: 0, to: 10 }, newBars: fresh })).toBeNull();
-    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: NaN, to: 10 }, newBars: fresh })).toBeNull();
-    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 5, to: 5 }, newBars: fresh })).toBeNull();
-    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 0, to: 10 }, newBars: [] })).toBeNull();
+    expect(planTimeframeSwap({ widthPx: 800, oldBars: [], oldRange: { from: 0, to: 10 }, oldSeconds: 3600, newBars: fresh })).toBeNull();
+    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: NaN, to: 10 }, oldSeconds: 3600, newBars: fresh })).toBeNull();
+    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 5, to: 5 }, oldSeconds: 3600, newBars: fresh })).toBeNull();
+    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 0, to: 10 }, oldSeconds: 3600, newBars: [] })).toBeNull();
   });
 });
 
