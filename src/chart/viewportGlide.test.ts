@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easeInOutCubic, glideRange, planTimeframeGlide, restingBarCount, restingRange } from './viewportGlide';
+import { easeInOutCubic, glideRange, planTimeframeFlip, restingBarCount, restingRange } from './viewportGlide';
 import type { Candle } from '../types/market';
 
 function bars(count: number, stepSeconds: number, startTime = 1_700_000_000): Candle[] {
@@ -33,56 +33,65 @@ describe('restingRange', () => {
   });
 });
 
-describe('planTimeframeGlide', () => {
-  it('anchors the start range on the old viewport times, mapped onto the new grid', () => {
-    const old = bars(400, 3600);
-    const fresh = bars(24_000, 60); // covers the same span as the hourly bars, minute-resolved
-    // Old viewport: last 150 hourly bars (times 250..399 in the new minute grid).
-    const plan = planTimeframeGlide({ widthPx: 800, oldBars: old, oldRange: { from: 250, to: 400 }, newBars: fresh });
-    expect(plan).not.toBeNull();
-    expect(plan!.start.to).toBe(23_940); // anchor: bar at/after the old right-edge time
-    expect(plan!.start.from).toBe(15_000); // same time window on the finer grid
-    expect(plan!.target).toEqual(restingRange(fresh, 800));
-  });
+describe('planTimeframeFlip', () => {
+  const spacing = (widthPx: number, range: { from: number; to: number }) => widthPx / (range.to - range.from);
 
-  it('anchors on the last bar when the old right edge extends past the new data', () => {
-    const plan = planTimeframeGlide({
+  it('makes the seam invisible: entry spacing matches on both grids', () => {
+    // Hourly -> daily: the pre phase ends where the main phase begins, bar for bar.
+    const plan = planTimeframeFlip({
       widthPx: 800,
-      oldBars: bars(100, 3600),
-      oldRange: { from: 0, to: 105 },
-      newBars: bars(100, 3600),
+      oldBars: bars(500, 3600),
+      oldRange: { from: 350, to: 500 },
+      oldSeconds: 3600,
+      newBars: bars(200, 86_400),
+      newSeconds: 86_400,
     });
-    expect(plan!.start.to).toBe(99);
+    expect(plan).not.toBeNull();
+    // Bars-per-pixel at the end of the pre phase equals the main phase's start.
+    expect(spacing(800, plan!.pre.target)).toBeCloseTo(spacing(800, plan!.main.start));
+    // Anchor: the main phase starts at the new-grid bar at/after the old right-edge time.
+    // Old right edge = base + 499*3600s -> first daily bar at/after it is index 21.
+    expect(plan!.main.start.to).toBe(21);
+    expect(plan!.main.target).toEqual(restingRange(bars(200, 86_400), 800));
   });
 
-  it('clamps the start span to a drawable width', () => {
-    // One daily bar spans 1440 minute bars; the same time window is far too wide to draw.
-    const plan = planTimeframeGlide({
+  it('clamps entry spacing so coarse -> fine stays drawable', () => {
+    const plan = planTimeframeFlip({
       widthPx: 800,
       oldBars: bars(50, 86_400),
       oldRange: { from: 10, to: 50 },
+      oldSeconds: 86_400,
       newBars: bars(5000, 60),
+      newSeconds: 60,
     });
     expect(plan).not.toBeNull();
-    expect(plan!.start.to - plan!.start.from).toBeLessThanOrEqual(800); // ~2px bars on an 800px pane
+    // Daily bars at 8px/1440 -> sub-pixel; clamped to 2px => span 400 on both grids.
+    expect(plan!.pre.target.to - plan!.pre.target.from).toBeCloseTo(400);
+    expect(plan!.main.start.to - plan!.main.start.from).toBeCloseTo(400);
   });
 
-  it('grows the span up to the minimum when the new grid is coarser', () => {
-    const plan = planTimeframeGlide({
+  it('clamps entry spacing so fine -> coarse never shows one whole-pane candle', () => {
+    const plan = planTimeframeFlip({
       widthPx: 800,
       oldBars: bars(50, 60),
       oldRange: { from: 45, to: 50 },
+      oldSeconds: 60,
       newBars: bars(200, 86_400),
+      newSeconds: 86_400,
     });
     expect(plan).not.toBeNull();
-    expect(plan!.start.to - plan!.start.from).toBeGreaterThanOrEqual(12); // bars never thinner than ~pane/12
+    expect(plan!.main.start.to - plan!.main.start.from).toBeGreaterThanOrEqual(6); // pane/6 cap
   });
 
-  it('returns null without usable old bars or a valid old range', () => {
+  it('returns null without usable old bars, ranges, or steps', () => {
     const fresh = bars(100, 60);
-    expect(planTimeframeGlide({ widthPx: 800, oldBars: [], oldRange: { from: 0, to: 10 }, newBars: fresh })).toBeNull();
-    expect(planTimeframeGlide({ widthPx: 800, oldBars: bars(10, 60), oldRange: { from: NaN, to: 10 }, newBars: fresh })).toBeNull();
-    expect(planTimeframeGlide({ widthPx: 800, oldBars: bars(10, 60), oldRange: { from: 0, to: 10 }, newBars: [] })).toBeNull();
+    const old = bars(10, 3600);
+    const range = { from: 0, to: 10 };
+    expect(planTimeframeFlip({ widthPx: 800, oldBars: [], oldRange: range, oldSeconds: 3600, newBars: fresh, newSeconds: 60 })).toBeNull();
+    expect(planTimeframeFlip({ widthPx: 800, oldBars: old, oldRange: { from: NaN, to: 10 }, oldSeconds: 3600, newBars: fresh, newSeconds: 60 })).toBeNull();
+    expect(planTimeframeFlip({ widthPx: 800, oldBars: old, oldRange: { from: 5, to: 5 }, oldSeconds: 3600, newBars: fresh, newSeconds: 60 })).toBeNull();
+    expect(planTimeframeFlip({ widthPx: 800, oldBars: old, oldRange: range, oldSeconds: 0, newBars: fresh, newSeconds: 60 })).toBeNull();
+    expect(planTimeframeFlip({ widthPx: 800, oldBars: old, oldRange: range, oldSeconds: 3600, newBars: [], newSeconds: 60 })).toBeNull();
   });
 });
 

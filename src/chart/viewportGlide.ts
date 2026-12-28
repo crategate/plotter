@@ -21,8 +21,56 @@ const MIN_RESTING_BARS = 40;
 const MAX_RESTING_BARS = 220;
 /** Bars of empty space left of the right edge for projections. */
 export const RIGHT_OFFSET_BARS = 12;
-/** Clamp on the glide's start span in bars: bars never thinner than ~2px or fatter than pane/12. */
-const MIN_START_SPAN_BARS = 12;
+/** Entry-state clamps: new-grid bars never thinner than 2px or fatter than pane/6. */
+const MIN_ENTRY_SPACING_PX = 2;
+const MIN_ENTRY_BARS = 6;
+
+/** One phase of the flip: an eased glide between two logical ranges. */
+export interface GlidePhase {
+  start: LogicalRange;
+  target: LogicalRange;
+}
+
+/**
+ * Timeframe-switch plan using the flip technique (first, last, inverse play):
+ *
+ * 1. `pre` — on the OLD data, ease the old viewport into an entry state whose
+ *    bar spacing equals what the new grid's entry state will show. At the seam
+ *    the bars land on identical x positions and widths, so the data swap is
+ *    invisible — the candles just become the other timeframe's bodies.
+ * 2. `main` — on the NEW data, ease from that entry state out to the resting
+ *    view (the inverse of the pre motion).
+ */
+export function planTimeframeFlip(params: {
+  widthPx: number;
+  oldBars: readonly Candle[];
+  oldRange: LogicalRange;
+  oldSeconds: number;
+  newBars: readonly Candle[];
+  newSeconds: number;
+}): { pre: GlidePhase; main: GlidePhase } | null {
+  const { widthPx, oldBars, oldRange, oldSeconds, newBars, newSeconds } = params;
+  if (oldBars.length === 0 || newBars.length === 0) return null;
+  if (!Number.isFinite(oldRange.from) || !Number.isFinite(oldRange.to) || oldRange.to <= oldRange.from) return null;
+  if (!(oldSeconds > 0) || !(newSeconds > 0)) return null;
+
+  const oldTo = Math.min(Math.max(Math.floor(oldRange.to), 0), oldBars.length - 1);
+  const anchorTime = Number(oldBars[oldTo].time);
+  const anchorIndex = Math.min(firstIndexAtOrAfter(newBars, anchorTime), newBars.length - 1);
+
+  // Entry spacing carries the old view's pixels-per-time onto the new grid so
+  // the swap at the seam is invisible. Clamped to a drawable range: coarse ->
+  // fine can imply sub-pixel spacing, fine -> coarse whole-pane candles.
+  const ratio = newSeconds / oldSeconds;
+  const oldSpacing = widthPx / (oldRange.to - oldRange.from);
+  const entrySpacing = Math.min(Math.max(oldSpacing * ratio, MIN_ENTRY_SPACING_PX), widthPx / MIN_ENTRY_BARS);
+  const entrySpan = widthPx / entrySpacing;
+
+  return {
+    pre: { start: { from: oldRange.from, to: oldRange.to }, target: { from: oldTo - entrySpan, to: oldTo } },
+    main: { start: { from: anchorIndex - entrySpan, to: anchorIndex }, target: restingRange(newBars, widthPx) },
+  };
+}
 
 /** Bar count for the resting view: fills the pane at RESTING_BAR_SPACING_PX, clamped. */
 export function restingBarCount(widthPx: number): number {
@@ -48,39 +96,6 @@ function firstIndexAtOrAfter(bars: readonly Candle[], timeSeconds: number): numb
     else high = mid;
   }
   return low;
-}
-
-/**
- * Maps the old timeframe's viewport onto the new bars by time (logical indices
- * are meaningless across timeframes) and returns the glide plan: a start range
- * that shows the same time window compressed into the new bar grid, and the
- * resting target range.
- */
-export function planTimeframeGlide(params: {
-  widthPx: number;
-  oldBars: readonly Candle[];
-  oldRange: LogicalRange;
-  newBars: readonly Candle[];
-}): { start: LogicalRange; target: LogicalRange } | null {
-  const { widthPx, oldBars, oldRange, newBars } = params;
-  if (oldBars.length === 0 || newBars.length === 0) return null;
-  if (!Number.isFinite(oldRange.from) || !Number.isFinite(oldRange.to)) return null;
-
-  const oldTo = Math.min(Math.max(Math.floor(oldRange.to), 0), oldBars.length - 1);
-  const oldFrom = Math.min(Math.max(Math.floor(oldRange.from), 0), oldBars.length - 1);
-  const anchorTime = Number(oldBars[oldTo].time);
-  const leftTime = Number(oldBars[oldFrom].time);
-
-  const anchorIndex = Math.min(firstIndexAtOrAfter(newBars, anchorTime), newBars.length - 1);
-  const leftIndex = firstIndexAtOrAfter(newBars, leftTime);
-  // Same time window on the new grid; clamped so bars stay drawable (coarse
-  // -> fine can imply thousands of bars, fine -> coarse a handful of huge ones).
-  const span = Math.max(MIN_START_SPAN_BARS, anchorIndex - leftIndex);
-  // from may go negative when the anchor sits near the array start; logical
-  // space extends there and the glide pulls it back to the resting target.
-  const start: LogicalRange = { from: anchorIndex - span, to: anchorIndex };
-
-  return { start, target: restingRange(newBars, widthPx) };
 }
 
 /** House easing, shared with IndicatorManager's pane tweens. */

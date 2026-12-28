@@ -208,7 +208,11 @@ export function ChartCanvas({ controllerRef }: Props) {
     // switch snaps. The old logical range is captured before the swap because
     // indices are meaningless across timeframes — the glide maps by time.
     const glideSource = loadedRef.current?.symbol === symbol && barsRef.current.length > 0
-      ? { bars: barsRef.current, range: chart.timeScale().getVisibleLogicalRange() as unknown as LogicalRange }
+      ? {
+          bars: barsRef.current,
+          range: chart.timeScale().getVisibleLogicalRange() as unknown as LogicalRange,
+          timeframe: loadedRef.current.timeframe,
+        }
       : null;
     glideCancelRef.current?.();
     glideCancelRef.current = null;
