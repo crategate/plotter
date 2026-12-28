@@ -21,56 +21,6 @@ const MIN_RESTING_BARS = 40;
 const MAX_RESTING_BARS = 220;
 /** Bars of empty space left of the right edge for projections. */
 export const RIGHT_OFFSET_BARS = 12;
-/** Entry-state clamps: new-grid bars never thinner than 2px or fatter than pane/6. */
-const MIN_ENTRY_SPACING_PX = 2;
-const MIN_ENTRY_BARS = 6;
-
-/** One phase of the flip: an eased glide between two logical ranges. */
-export interface GlidePhase {
-  start: LogicalRange;
-  target: LogicalRange;
-}
-
-/**
- * Timeframe-switch plan using the flip technique (first, last, inverse play):
- *
- * 1. `pre` — on the OLD data, ease the old viewport into an entry state whose
- *    bar spacing equals what the new grid's entry state will show. At the seam
- *    the bars land on identical x positions and widths, so the data swap is
- *    invisible — the candles just become the other timeframe's bodies.
- * 2. `main` — on the NEW data, ease from that entry state out to the resting
- *    view (the inverse of the pre motion).
- */
-export function planTimeframeFlip(params: {
-  widthPx: number;
-  oldBars: readonly Candle[];
-  oldRange: LogicalRange;
-  oldSeconds: number;
-  newBars: readonly Candle[];
-  newSeconds: number;
-}): { pre: GlidePhase; main: GlidePhase } | null {
-  const { widthPx, oldBars, oldRange, oldSeconds, newBars, newSeconds } = params;
-  if (oldBars.length === 0 || newBars.length === 0) return null;
-  if (!Number.isFinite(oldRange.from) || !Number.isFinite(oldRange.to) || oldRange.to <= oldRange.from) return null;
-  if (!(oldSeconds > 0) || !(newSeconds > 0)) return null;
-
-  const oldTo = Math.min(Math.max(Math.floor(oldRange.to), 0), oldBars.length - 1);
-  const anchorTime = Number(oldBars[oldTo].time);
-  const anchorIndex = Math.min(firstIndexAtOrAfter(newBars, anchorTime), newBars.length - 1);
-
-  // Entry spacing carries the old view's pixels-per-time onto the new grid so
-  // the swap at the seam is invisible. Clamped to a drawable range: coarse ->
-  // fine can imply sub-pixel spacing, fine -> coarse whole-pane candles.
-  const ratio = newSeconds / oldSeconds;
-  const oldSpacing = widthPx / (oldRange.to - oldRange.from);
-  const entrySpacing = Math.min(Math.max(oldSpacing * ratio, MIN_ENTRY_SPACING_PX), widthPx / MIN_ENTRY_BARS);
-  const entrySpan = widthPx / entrySpacing;
-
-  return {
-    pre: { start: { from: oldRange.from, to: oldRange.to }, target: { from: oldTo - entrySpan, to: oldTo } },
-    main: { start: { from: anchorIndex - entrySpan, to: anchorIndex }, target: restingRange(newBars, widthPx) },
-  };
-}
 
 /** Bar count for the resting view: fills the pane at RESTING_BAR_SPACING_PX, clamped. */
 export function restingBarCount(widthPx: number): number {
@@ -96,6 +46,39 @@ function firstIndexAtOrAfter(bars: readonly Candle[], timeSeconds: number): numb
     else high = mid;
   }
   return low;
+}
+
+/**
+ * Timeframe-switch plan: swap the candles in place, then one eased glide to
+ * the resting view. The swap frame preserves the old view's pixel layout —
+ * same bar count and spacing (span), right-anchored on the same time — so
+ * there is no zoom cut in either direction; the candles and indicator lines
+ * just become the other timeframe's shape, then the viewport glides.
+ */
+export function planTimeframeSwap(params: {
+  oldBars: readonly Candle[];
+  oldRange: LogicalRange;
+  newBars: readonly Candle[];
+  widthPx: number;
+}): { start: LogicalRange; target: LogicalRange } | null {
+  const { oldBars, oldRange, newBars, widthPx } = params;
+  if (oldBars.length === 0 || newBars.length === 0) return null;
+  if (!Number.isFinite(oldRange.from) || !Number.isFinite(oldRange.to) || oldRange.to <= oldRange.from) return null;
+
+  const oldTo = Math.min(Math.max(Math.floor(oldRange.to), 0), oldBars.length - 1);
+  // Not clamped: a negative `from` is whitespace left of the data start, and
+  // preserving it keeps the swap frame's layout identical to the old view.
+  const oldFrom = Math.floor(oldRange.from);
+  const anchorTime = Number(oldBars[oldTo].time);
+  
+  const anchorIndex = Math.min(firstIndexAtOrAfter(newBars, anchorTime), newBars.length - 1);
+  // Preserve the old view's span in bars (pixel layout) and its right-edge
+  // whitespace; anchor the right edge on the same time as before. `from` may
+  // go negative near the array start — logical space extends there.
+  const barsSpan = oldTo - oldFrom;
+  const rightGap = oldRange.to - oldTo;
+  const start: LogicalRange = { from: anchorIndex - barsSpan, to: anchorIndex + rightGap };
+  return { start, target: restingRange(newBars, widthPx) };
 }
 
 /** House easing, shared with IndicatorManager's pane tweens. */

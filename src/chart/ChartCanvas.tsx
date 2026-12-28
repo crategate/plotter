@@ -3,12 +3,12 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { datafeed } from '../data';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { paneSeparatorFor, paneSeparatorHoverFor, paletteFor, type ChartPalette } from '../theme/palettes';
-import { TIMEFRAME_SECONDS, type Candle, type Timeframe } from '../types/market';
+import { type Candle, type Timeframe } from '../types/market';
 import { ChartInteractionController } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
-import { easeInOutCubic, glideRange, planTimeframeFlip, restingRange, type GlidePhase, type LogicalRange } from './viewportGlide';
+import { easeInOutCubic, glideRange, planTimeframeSwap, restingRange, type LogicalRange } from './viewportGlide';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
 interface Props {
@@ -58,8 +58,8 @@ export function candleThemeOptions(palette: ChartPalette) {
   return { upColor: palette.up, downColor: palette.down, wickUpColor: palette.up, wickDownColor: palette.down, borderVisible: false };
 }
 
-/** Duration of each flip phase (first + inverse play). */
-const PHASE_MS = 175;
+/** Glide duration for a same-symbol timeframe switch. */
+const GLIDE_MS = 350;
 /** Fallback frame step for environments without requestAnimationFrame. */
 const TICK_MS = 16;
 
@@ -208,11 +208,7 @@ export function ChartCanvas({ controllerRef }: Props) {
     // switch snaps. The old logical range is captured before the swap because
     // indices are meaningless across timeframes — the glide maps by time.
     const glideSource = loadedRef.current?.symbol === symbol && barsRef.current.length > 0
-      ? {
-          bars: barsRef.current,
-          range: chart.timeScale().getVisibleLogicalRange() as unknown as LogicalRange,
-          timeframe: loadedRef.current.timeframe,
-        }
+      ? { bars: barsRef.current, range: chart.timeScale().getVisibleLogicalRange() as unknown as LogicalRange }
       : null;
     glideCancelRef.current?.();
     glideCancelRef.current = null;
@@ -242,27 +238,20 @@ export function ChartCanvas({ controllerRef }: Props) {
       const widthPx = container.clientWidth;
       const plan = glideSource === null
         ? null
-        : planTimeframeFlip({
-            widthPx,
-            oldBars: glideSource.bars,
-            oldRange: glideSource.range,
-            oldSeconds: TIMEFRAME_SECONDS[glideSource.timeframe],
-            newBars: loadedBars,
-            newSeconds: TIMEFRAME_SECONDS[timeframe],
-          });
+        : planTimeframeSwap({ widthPx, oldBars: glideSource.bars, oldRange: glideSource.range, newBars: loadedBars });
       const timeScale = chart.timeScale();
       setLoading(false);
+      // Swap the candles immediately (the swap frame preserves the old pixel
+      // layout, right-anchored on the same time), then one glide to the
+      // resting view. The price scale autoscales off the animated visible
+      // range, so the vertical rescale comes along for free.
+      swap();
       if (plan === null) {
-        swap();
         timeScale.setVisibleLogicalRange(restingRange(loadedBars, widthPx) as never);
         return;
       }
+      timeScale.setVisibleLogicalRange(plan.start as never);
 
-      // Flip (first, last, inverse play): ease the OLD chart into the entry
-      // state, swap data at the seam (bars land on identical x positions and
-      // widths), then play the glide to the resting view. The price scale
-      // autoscales off the animated visible range, so the vertical rescale
-      // comes along for free.
       let raf = 0;
       let timer: ReturnType<typeof setTimeout> | null = null;
       let listenersOn = false;
@@ -275,35 +264,27 @@ export function ChartCanvas({ controllerRef }: Props) {
         }
         glideCancelRef.current = null;
       };
-      // A user gesture mid-flip jumps straight to the resting view.
+      // A user gesture mid-glide jumps straight to the resting view.
       const settle = () => {
         cleanup();
-        swap();
-        timeScale.setVisibleLogicalRange(plan.main.target as never);
+        timeScale.setVisibleLogicalRange(plan.target as never);
       };
       glideCancelRef.current = settle;
       container.addEventListener('pointerdown', settle);
       container.addEventListener('wheel', settle);
       listenersOn = true;
-      const runPhase = (phase: GlidePhase, onDone: () => void) => {
-        const startedAt = performance.now();
-        const step = () => {
-          const progress = Math.min(1, (performance.now() - startedAt) / PHASE_MS);
-          timeScale.setVisibleLogicalRange(glideRange(phase, easeInOutCubic(progress)) as never);
-          if (progress >= 1) {
-            onDone();
-            return;
-          }
-          if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(step);
-          else timer = setTimeout(step, TICK_MS);
-        };
-        step();
+      const startedAt = performance.now();
+      const step = () => {
+        const progress = Math.min(1, (performance.now() - startedAt) / GLIDE_MS);
+        timeScale.setVisibleLogicalRange(glideRange(plan, easeInOutCubic(progress)) as never);
+        if (progress >= 1) {
+          cleanup();
+          return;
+        }
+        if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(step);
+        else timer = setTimeout(step, TICK_MS);
       };
-      runPhase(plan.pre, () => {
-        swap();
-        timeScale.setVisibleLogicalRange(plan.main.start as never);
-        runPhase(plan.main, cleanup);
-      });
+      step();
     }).catch((reason: unknown) => {
       if (cancelled) return;
       setLoading(false);
