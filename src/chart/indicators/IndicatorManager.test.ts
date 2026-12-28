@@ -7,7 +7,24 @@ import type { Candle } from '../../types/market';
 function chartFake() {
   const added: { pane: number; setData: ReturnType<typeof vi.fn>; createPriceLine: ReturnType<typeof vi.fn> }[] = [];
   const removed: unknown[] = [];
-  const panes = [{}];
+  const panes: object[] = [];
+  const makePane = (): object => {
+    let stretch = 1;
+    const pane = {
+      setStretchFactor: vi.fn((factor: number) => { stretch = factor; }),
+      getStretchFactor: vi.fn(() => stretch),
+      paneIndex: vi.fn(() => panes.indexOf(pane)),
+      moveTo: vi.fn((target: number) => {
+        const current = panes.indexOf(pane);
+        if (current !== target) {
+          panes.splice(current, 1);
+          panes.splice(target, 0, pane);
+        }
+      }),
+    };
+    return pane;
+  };
+  panes.push(makePane()); // main pane
   const chart = {
     addSeries: vi.fn((_definition: unknown, _options: unknown, pane = 0) => {
       const series = { setData: vi.fn(), createPriceLine: vi.fn() };
@@ -16,19 +33,7 @@ function chartFake() {
     }),
     removeSeries: vi.fn((series: unknown) => removed.push(series)),
     addPane: vi.fn(() => {
-      let stretch = 1;
-      const pane = {
-        setStretchFactor: vi.fn((factor: number) => { stretch = factor; }),
-        getStretchFactor: vi.fn(() => stretch),
-        paneIndex: vi.fn(() => panes.indexOf(pane)),
-        moveTo: vi.fn((target: number) => {
-          const current = panes.indexOf(pane);
-          if (current !== target) {
-            panes.splice(current, 1);
-            panes.splice(target, 0, pane);
-          }
-        }),
-      };
+      const pane = makePane();
       panes.push(pane);
       return pane;
     }),

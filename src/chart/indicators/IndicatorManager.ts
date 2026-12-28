@@ -167,40 +167,50 @@ export class IndicatorManager {
       }
     }
 
-    // Geometry pass: reuse panes in place, create missing ones as slivers, and
-    // move the new ones into the fixed PANE_INDICATORS order while they are
-    // still invisible slivers — moveTo of a grown pane would make siblings jump.
+    // Geometry pass: reuse panes in place, create missing ones as slivers.
+    // preserveEmptyPane is critical: series recreation empties stable panes
+    // for a few statements, and the library silently prunes empty panes on
+    // relayout, which invalidates every cached pane reference.
     const added: IPaneApi<Time>[] = [];
     for (const { kind } of PANE_INDICATORS) {
       const config = configs.find((candidate) => candidate.kind === kind);
       if (config === undefined || !config.enabled) continue;
-      const reused = reuse.get(kind);
-      if (reused !== undefined) continue;
-      const pane = this.chart.addPane();
+      if (reuse.has(kind)) continue;
+      const pane = this.chart.addPane(true);
       pane.setStretchFactor(firstRender ? PANE_STRETCH : PANE_MIN_STRETCH);
       added.push(pane);
       this.paneByKind.set(kind, pane);
     }
     const desiredOrder = this.desiredPaneOrder();
+    // Order pass, after series exist (empty panes cannot be moved safely):
+    // new panes slide into the fixed PANE_INDICATORS slot while still slivers —
+    // moving a grown pane would make siblings jump. The target must account
+    // for dying panes interleaved above, so place after the last preceding pane.
     for (const pane of added) {
       const target = desiredOrder.indexOf(pane);
-      if (target > 0 && pane.paneIndex() !== target) pane.moveTo(target);
+      if (target <= 0) continue;
+      const preceding = desiredOrder.slice(0, target);
+      const desiredIndex = Math.max(...preceding.map((candidate) => candidate.paneIndex()), 0) + 1;
+      if (pane.paneIndex() !== desiredIndex) pane.moveTo(desiredIndex);
     }
-    // Grow pass, after ordering: new panes rise from a sliver to full size, and
-    // restored panes continue from wherever their interrupted collapse left them.
+
+    // Grow pass: new panes rise from a sliver to full size, and restored panes
+    // continue from wherever their interrupted collapse left them.
     if (!firstRender) {
       for (const pane of added) this.tweenPane(pane, PANE_STRETCH);
       for (const pane of restored) this.tweenPane(pane, PANE_STRETCH);
     }
 
-    // Series pass: pane indexes are final, so series land on the right pane.
+    // Series pass: panes are non-empty after this, so they are stable to move.
     for (const { kind } of PANE_INDICATORS) {
       const config = configs.find((candidate) => candidate.kind === kind);
       if (config === undefined || !config.enabled) continue;
-      const paneIndex = this.paneByKind.get(kind)?.paneIndex() ?? 0;
+      const pane = this.paneByKind.get(kind);
+      if (pane === undefined || pane.paneIndex() < 0) continue; // never reference a pruned pane
+      const paneIndex = pane.paneIndex();
       switch (config.kind) {
         case 'rsi': {
-          const series = this.line(this.paneByKind.get(kind) as IPaneApi<Time>, paneIndex, `RSI ${config.period}`, alignedData(bars, calculateRsi(bars, config.period)), colors.rsi);
+          const series = this.line(pane, paneIndex, `RSI ${config.period}`, alignedData(bars, calculateRsi(bars, config.period)), colors.rsi);
           series.createPriceLine({ price: 30, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
           series.createPriceLine({ price: 70, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
           break;
@@ -278,7 +288,8 @@ export class IndicatorManager {
     const startedAt = Date.now();
     const step = (): void => {
       const progress = Math.min(1, (Date.now() - startedAt) / PANE_ANIMATION_MS);
-      const eased = 1 - (1 - progress) ** 3;
+      // Ease-in-out: no first-frame burst, symmetric settle.
+      const eased = progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
       pane.setStretchFactor(from + (to - from) * eased);
       if (progress >= 1) {
         this.stopTween(pane);
