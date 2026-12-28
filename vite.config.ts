@@ -22,7 +22,8 @@ export default defineConfig(({ mode }) => {
   return {
     // File-backed workspaces and server-side market credentials stay out of the browser bundle.
     plugins: [react(), tailwindcss(), plotterWorkspacePlugin(), plotterMarketDataPlugin({ env })],
-    server: { proxy: publicProxies },
-    preview: { proxy: publicProxies },
+    // Fixed port: the sway hotkey and .desktop launcher deep-link http://localhost:5199.
+    server: { port: 5199, strictPort: true, proxy: publicProxies },
+    preview: { port: 5199, strictPort: true, proxy: publicProxies },
   };
 });
