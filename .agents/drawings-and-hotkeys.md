@@ -31,7 +31,9 @@ interface ChartAnchor {
 - `PATTERN_DEFINITIONS`: Gartley, Bat, Butterfly, Crab, Deep Crab, Cypher, Shark.
 
 ## Hotkeys (`src/hotkeys/keymap.ts`)
-Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit commands use `Mod` (`Ctrl` on Linux/Windows, `Cmd` on macOS). Browser tab/window/find/bookmark `Ctrl` chords are never bound.
+Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit commands use `Mod` (`Ctrl` on Linux/Windows, `Cmd` on macOS).
+
+**Chords may shadow browser defaults — this is a decision, not an oversight.** Plotter runs exclusively in a custom Firefox agent profile with the stock browser hotkeys removed (see `architecture.md` on the agent profile chrome), and the window-level keydown listener `preventDefault()`s every chord it handles, so e.g. `Mod+L` never reaches the address bar. There is deliberately no "reserved browser chords" guard test anymore.
 
 | Chord | Action |
 | :--- | :--- |
@@ -45,7 +47,8 @@ Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit comma
 | `V` | Select tool |
 | `Esc` | Cancel placement/drag, back to select |
 | `Alt+G` / `G` | Toggle magnet |
-| `W` | Toggle watchlist |
+| `Mod+L` / `W` | Toggle watchlist |
+| `1`–`6` | Timeframe slot (1m, 5m, 15m, 1h, 4h, 1D — toolbar order; bonds stay on 1D) |
 | `Shift+T` | Next color theme |
 | `Mod+Z` | Undo |
 | `Mod+Shift+Z` / `Ctrl+Y` | Redo |
@@ -54,6 +57,7 @@ Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit comma
 | `Delete` / `Backspace` | Delete selected drawing |
 
 - One window-level listener (`useHotkeys.ts`). Bindings are data in `DEFAULT_KEYMAP`.
+- Lower indicator panes animate: `IndicatorManager` tweens each pane's stretch factor (0.01 ↔ 0.65, ~200ms ease-out) on toggle, restoring a pane mid-collapse if its hotkey is hit again before the collapse finishes.
 - `Alt` chords match by physical `event.code` (`KeyT`, `KeyF`, `KeyX`, `KeyM`) so macOS `Option` symbols work identically.
 - Keys typed into inputs, textareas, selects, and contenteditable elements are ignored. Edit commands with nothing to do (no selection / empty clipboard) or active text selection leave the event to the browser.
 - Sizes: magnet snap radius 8px (`SNAP_RADIUS_PX`), handle grab radius 12px, line tolerance 6px (`HIT_TOLERANCE_PX`).

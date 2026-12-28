@@ -3,7 +3,7 @@ import { createStore } from 'zustand/vanilla';
 import { isTwoAnchor, type AnchorPair } from '../types/drawing';
 import type { UTCTimestamp } from 'lightweight-charts';
 import { createWorkspaceState, type WorkspaceState } from '../store/workspaceStore';
-import { applyHotkey, chordOf, DEFAULT_KEYMAP, hotkeyLabels, type KeyLike, labelChord, resolveHotkey } from './keymap';
+import { applyHotkey, chordOf, DEFAULT_KEYMAP, hotkeyLabels, type HotkeyAction, type KeyLike, labelChord, resolveHotkey } from './keymap';
 import { nextThemeId } from '../theme/palettes';
 
 interface Mods {
@@ -224,6 +224,20 @@ describe('hotkey actions', () => {
     expect(enabled('dmi')).toBe(true);
     expect(applyHotkey('toggle_pane_4', store.getState(), null)).toBe(true);
     expect(enabled('macd')).toBe(true);
+  });
+
+  it('maps bare number keys 1-6 to the toolbar timeframe slots in order', () => {
+    const store = newStore();
+    const expected = ['1m', '5m', '15m', '1h', '4h', '1D'];
+    expect(resolveHotkey(key('7', { code: 'Digit7' }))).toBeNull();
+    expected.forEach((timeframe, slot) => {
+      const action = `timeframe_${slot + 1}` as HotkeyAction;
+      expect(resolveHotkey(key(String(slot + 1), { code: `Digit${slot + 1}` }))).toBe(action);
+      // A modifier makes it a different chord: the pane toggles keep Alt+<digit>.
+      expect(resolveHotkey(key(String(slot + 1), { altKey: true, code: `Digit${slot + 1}` }))).not.toBe(action);
+      expect(applyHotkey(action, store.getState(), null)).toBe(true);
+      expect(store.getState().timeframe).toBe(timeframe);
+    });
   });
 
   it('cycles the theme, and any manual pick turns daily rotation off', () => {

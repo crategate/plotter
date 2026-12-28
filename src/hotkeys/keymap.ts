@@ -9,6 +9,7 @@
 
 import type { ToolId } from '../types/drawing';
 import type { WorkspaceState } from '../store/workspaceStore';
+import { TIMEFRAME_SLOTS } from '../types/market';
 
 export type HotkeyAction =
   | 'cancel'
@@ -25,6 +26,12 @@ export type HotkeyAction =
   | 'toggle_pane_2'
   | 'toggle_pane_3'
   | 'toggle_pane_4'
+  | 'timeframe_1'
+  | 'timeframe_2'
+  | 'timeframe_3'
+  | 'timeframe_4'
+  | 'timeframe_5'
+  | 'timeframe_6'
   | 'theme_next'
   | 'tool_select'
   | 'tool_horizontal_line'
@@ -59,6 +66,13 @@ export const DEFAULT_KEYMAP: Keymap = {
   toggle_pane_2: ['Alt+2'],
   toggle_pane_3: ['Alt+3'],
   toggle_pane_4: ['Alt+4'],
+  // Bare number keys jump to the timeframe slots shown on the toolbar, in the same left-to-right order.
+  timeframe_1: ['1'],
+  timeframe_2: ['2'],
+  timeframe_3: ['3'],
+  timeframe_4: ['4'],
+  timeframe_5: ['5'],
+  timeframe_6: ['6'],
   theme_next: ['Shift+T'],
   tool_select: ['V'],
   tool_horizontal_line: ['Alt+H'],
@@ -177,6 +191,7 @@ export type HotkeyStore = Pick<
   | 'toggleMagnet'
   | 'toggleWatchlist'
   | 'togglePaneIndicator'
+  | 'setTimeframe'
   | 'cycleTheme'
   | 'selectedDrawingId'
   | 'removeDrawing'
@@ -226,6 +241,16 @@ export function applyHotkey(action: HotkeyAction, store: HotkeyStore, cancel: ((
     case 'toggle_pane_4':
       store.togglePaneIndicator('macd');
       return true;
+    case 'timeframe_1':
+    case 'timeframe_2':
+    case 'timeframe_3':
+    case 'timeframe_4':
+    case 'timeframe_5':
+    case 'timeframe_6': {
+      // The store guards bonds (1D only), so an out-of-range pick is a consumed no-op there.
+      store.setTimeframe(TIMEFRAME_SLOTS[Number(action.slice('timeframe_'.length)) - 1]);
+      return true;
+    }
     case 'theme_next':
       store.cycleTheme();
       return true;

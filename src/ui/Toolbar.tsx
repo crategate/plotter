@@ -6,7 +6,7 @@ import { useWorkspaceStore } from '../store/workspaceStore';
 import type { ToolId } from '../types/drawing';
 import { IndicatorMenu } from './IndicatorMenu';
 import { ThemeMenu } from './ThemeMenu';
-import { TIMEFRAME_SECONDS, type AssetClass, type SymbolInfo, type Timeframe } from '../types/market';
+import { TIMEFRAME_SLOTS, type AssetClass, type SymbolInfo } from '../types/market';
 
 interface ToolItem {
   id: ToolId;
@@ -26,7 +26,7 @@ const TOOLS: readonly ToolItem[] = [
   { id: 'harmonic_xabcd', label: 'Harm XABCD', action: 'tool_harmonic_xabcd' },
 ];
 
-const TIMEFRAMES = Object.keys(TIMEFRAME_SECONDS) as Timeframe[];
+const TIMEFRAMES = TIMEFRAME_SLOTS;
 const GROUP_ORDER: readonly AssetClass[] = ['etf', 'stock', 'crypto', 'bond'];
 
 /** Primary chord shown on the button face; the full list goes in the tooltip. */
@@ -113,18 +113,23 @@ export function Toolbar() {
       </select>
 
       <div className="flex overflow-hidden rounded border border-[var(--pl-border)]">
-        {TIMEFRAMES.map((candidate) => (
-          <button
-            key={candidate}
-            type="button"
-            disabled={isBond && candidate !== '1D'}
-            title={isBond && candidate !== '1D' ? 'FRED Treasury yields are published daily' : undefined}
-            onClick={() => useWorkspaceStore.getState().setTimeframe(candidate)}
-            className={`px-2 py-1 disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]' : 'text-[var(--pl-muted)] hover:text-[var(--pl-text)]'}`}
-          >
-            {candidate}
-          </button>
-        ))}
+        {TIMEFRAMES.map((candidate, slot) => {
+          const bondLocked = isBond && candidate !== '1D';
+          return (
+            <button
+              key={candidate}
+              type="button"
+              disabled={bondLocked}
+              title={bondLocked
+                ? 'FRED Treasury yields are published daily'
+                : `${candidate} chart (press ${slot + 1})`}
+              onClick={() => useWorkspaceStore.getState().setTimeframe(candidate)}
+              className={`px-2 py-1 disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]' : 'text-[var(--pl-muted)] hover:text-[var(--pl-text)]'}`}
+            >
+              {candidate}
+            </button>
+          );
+        })}
       </div>
 
       <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />

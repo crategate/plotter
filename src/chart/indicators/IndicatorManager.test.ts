@@ -16,7 +16,11 @@ function chartFake() {
     }),
     removeSeries: vi.fn((series: unknown) => removed.push(series)),
     addPane: vi.fn(() => {
-      const pane = { setStretchFactor: vi.fn() };
+      let stretch = 1;
+      const pane = {
+        setStretchFactor: vi.fn((factor: number) => { stretch = factor; }),
+        getStretchFactor: vi.fn(() => stretch),
+      };
       panes.push(pane);
       return pane;
     }),
@@ -80,5 +84,71 @@ describe('IndicatorManager', () => {
     expect(fake.added.filter((series) => series.pane === 2)).toHaveLength(3); // DMI: +DI, -DI, ADX
     expect(fake.added.filter((series) => series.pane === 3)).toHaveLength(3); // MACD: histogram, MACD, Signal
     expect(fake.added.map((series) => series.pane)).toEqual([1, 2, 2, 2, 3, 3, 3]);
+  });
+});
+
+describe('IndicatorManager pane animations', () => {
+  const configsFor = (rsiEnabled: boolean) =>
+    DEFAULT_INDICATORS.map((indicator) => ({ ...indicator, enabled: indicator.kind === 'rsi' && rsiEnabled }));
+
+  it('grows a new pane in from a sliver to its resting stretch factor', () => {
+    vi.useFakeTimers();
+    try {
+      const fake = chartFake();
+      const manager = new IndicatorManager(fake.chart);
+
+      manager.update(configsFor(true), bars);
+      const pane = fake.panes[1] as { getStretchFactor(): number };
+      expect(pane.getStretchFactor()).toBeLessThan(0.1);
+
+      vi.advanceTimersByTime(300);
+      expect(pane.getStretchFactor()).toBeCloseTo(0.65, 5);
+      expect(fake.panes).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('collapses a disabled pane out before removing it', () => {
+    vi.useFakeTimers();
+    try {
+      const fake = chartFake();
+      const manager = new IndicatorManager(fake.chart);
+      manager.update(configsFor(true), bars);
+      vi.advanceTimersByTime(300);
+      const pane = fake.panes[1] as { getStretchFactor(): number };
+
+      manager.update(configsFor(false), bars);
+      // The pane is kept for the collapse animation instead of vanishing.
+      expect(fake.panes).toHaveLength(2);
+      vi.advanceTimersByTime(300);
+      expect(pane.getStretchFactor()).toBeLessThan(0.02);
+      expect(fake.panes).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('restores a pane mid-collapse instead of popping a fresh one', () => {
+    vi.useFakeTimers();
+    try {
+      const fake = chartFake();
+      const manager = new IndicatorManager(fake.chart);
+      manager.update(configsFor(true), bars);
+      vi.advanceTimersByTime(300);
+      const pane = fake.panes[1] as { getStretchFactor(): number };
+
+      manager.update(configsFor(false), bars);
+      vi.advanceTimersByTime(100);
+      const midCollapse = pane.getStretchFactor();
+
+      manager.update(configsFor(true), bars);
+      vi.advanceTimersByTime(400);
+      expect(fake.panes).toHaveLength(2); // restored, not replaced
+      expect(pane.getStretchFactor()).toBeCloseTo(0.65, 5);
+      expect(midCollapse).toBeLessThan(0.65);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

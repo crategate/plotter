@@ -16,6 +16,9 @@ export const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
  * title): minutes and hours keep their number (1M, 15M, 4H); the day chart is
  * just D. Add week/month timeframes here as `W` / `M` when they exist.
  */
+/** Toolbar and hotkey slot order: number keys 1-6 select these timeframes. */
+export const TIMEFRAME_SLOTS = Object.keys(TIMEFRAME_SECONDS) as Timeframe[];
+
 export const TIMEFRAME_LABELS: Record<Timeframe, string> = {
   '1m': '1M',
   '5m': '5M',
