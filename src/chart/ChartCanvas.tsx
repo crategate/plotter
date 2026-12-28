@@ -8,7 +8,7 @@ import { ChartInteractionController } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
-import { easeInOutCubic, glideRange, mergePriceRanges, planTimeframeSwap, priceRangeInWindow, restingRange, type LogicalRange } from './viewportGlide';
+import { easeInOutCubic, glidePriceRange, glideRange, planTimeframeSwap, restingRange, type LogicalRange, type PriceRange } from './viewportGlide';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
 interface Props {
@@ -264,52 +264,55 @@ export function ChartCanvas({ controllerRef }: Props) {
         : planTimeframeSwap({ widthPx, oldBars: glideSource.bars, oldRange: glideSource.range, oldSeconds: glideSource.seconds, newBars: loadedBars });
       const timeScale = chart.timeScale();
       setLoading(false);
-      // Swap the candles immediately (the swap frame preserves the old pixel
-      // layout, right-anchored on the same time), then one glide to the
-      // resting view. Each auto-scaling price scale is parked on its old
-      // visible price range and interpolated to the target window's autoscale
-      // range (all series on that pane, matching the library's min/max merge)
-      // over the same easing so the vertical rescale doesn't snap. Scales with
-      // autoscale already off (e.g. Shift+wheel zoom) are left untouched.
-      const panes = chart.panes();
-      const candidates = panes.map((_, paneIndex) => {
-        const scale = paneIndex === 0 ? series.priceScale() : chart.priceScale('right', paneIndex);
-        if (!scale.options().autoScale) return null;
-        const oldRange = scale.getVisibleRange();
-        return oldRange === null ? null : { scale, oldRange };
-      });
-
-      swap();
       if (plan === null) {
+        swap();
         timeScale.setVisibleLogicalRange(restingRange(loadedBars, widthPx) as never);
         return;
       }
-      const paneTargets = candidates.map((candidate, paneIndex) => {
-        if (candidate === null) return null;
-        const targetRange = mergePriceRanges(panes[paneIndex].getSeries().map((s) => {
-          const data = s.data() as unknown as ReadonlyArray<{ time: unknown }>;
-          const isCandle = s.seriesType() === 'Candlestick';
-          const base = (s.options() as { base?: number }).base ?? 0;
-          return priceRangeInWindow(data, loadedBars, plan.target, (d) => {
-            const row = d as Record<string, unknown>;
-            if (isCandle) return [row.low as number, row.high as number];
-            if (typeof row.value !== 'number') return [];
-            return s.seriesType() === 'Histogram' ? [row.value, base] : [row.value];
-          });
-        }));
-        return targetRange === null ? null : { scale: candidate.scale, plan: { start: candidate.oldRange, target: targetRange } };
-      }).filter((g): g is NonNullable<typeof g> => g !== null);
+      // FLIP, all inside one synchronous task so the browser never paints Last
+      // before Invert (the classic "end state flashes, then jumps back" bug):
+      // First: old logical range + auto-scaling visible price ranges per pane.
+      // Scales with autoscale already off (e.g. Shift+wheel zoom) are skipped.
+      const candidates = chart.panes().map((_, paneIndex) => {
+        const scale = paneIndex === 0 ? series.priceScale() : chart.priceScale('right', paneIndex);
+        if (!scale.options().autoScale) return null;
+        const firstPrice = scale.getVisibleRange() as PriceRange | null;
+        return firstPrice === null ? null : { scale, firstPrice };
+      });
+      // takeScreenshot(includeCrosshair: true) runs the library's pending
+      // time-scale invalidations and autoscale synchronously via public API.
+      const flushDraw = () => { chart.takeScreenshot(false, true); };
+
+      // Last: apply data and the natural target logical range, let autoscale
+      // compute its exact resting price ranges (overlays included), and read
+      // them back instead of approximating margins or indicator values.
+      swap();
+      timeScale.setVisibleLogicalRange(plan.target as never);
+      flushDraw();
+      const priceGlides = candidates.flatMap((c) => {
+        if (c === null) return [];
+        const targetPrice = c.scale.getVisibleRange() as PriceRange | null;
+        return targetPrice === null ? [] : [{ scale: c.scale, plan: { start: c.firstPrice, target: targetPrice } }];
+      });
+
+      // Invert: put time and price scales back onto the First visual frame and
+      // flush before yielding, so the first composited frame is the start of
+      // the glide (never the end state). Park autoscale on glided scales only.
       timeScale.setVisibleLogicalRange(plan.start as never);
-      for (const g of paneTargets) g.scale.setAutoScale(false);
+      for (const g of priceGlides) {
+        g.scale.setAutoScale(false);
+        g.scale.setVisibleRange(g.plan.start);
+      }
+      flushDraw();
 
       let raf = 0;
       let timer: ReturnType<typeof setTimeout> | null = null;
       let listenersOn = false;
-      let autoScaleParked = paneTargets.length > 0;
+      let autoScaleParked = priceGlides.length > 0;
       const restoreAutoScale = () => {
         if (!autoScaleParked) return;
         autoScaleParked = false;
-        for (const g of paneTargets) g.scale.setAutoScale(true);
+        for (const g of priceGlides) g.scale.setAutoScale(true);
       };
       const cleanup = () => {
         if (raf !== 0) cancelAnimationFrame(raf);
@@ -321,12 +324,16 @@ export function ChartCanvas({ controllerRef }: Props) {
         restoreAutoScale();
         glideCancelRef.current = null;
       };
-      // A user gesture mid-glide jumps straight to the resting view.
-      const settle = () => {
+      // Land cleanly on the resting view and re-enable autoscale with the final
+      // logical range already applied (no residual snap on the restore draw).
+      const land = () => {
         timeScale.setVisibleLogicalRange(plan.target as never);
-        for (const g of paneTargets) g.scale.setVisibleRange(g.plan.target);
+        for (const g of priceGlides) g.scale.setVisibleRange(g.plan.target);
         cleanup();
+        flushDraw();
       };
+      // A user gesture mid-glide jumps straight to the resting view.
+      const settle = () => land();
       glideCancelRef.current = settle;
       container.addEventListener('pointerdown', settle);
       container.addEventListener('wheel', settle);
@@ -336,9 +343,9 @@ export function ChartCanvas({ controllerRef }: Props) {
         const progress = Math.min(1, (performance.now() - startedAt) / GLIDE_MS);
         const eased = easeInOutCubic(progress);
         timeScale.setVisibleLogicalRange(glideRange(plan, eased) as never);
-        for (const g of paneTargets) g.scale.setVisibleRange(glideRange(g.plan, eased));
+        for (const g of priceGlides) g.scale.setVisibleRange(glidePriceRange(g.plan, eased));
         if (progress >= 1) {
-          cleanup();
+          land();
           return;
         }
         if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(step);
