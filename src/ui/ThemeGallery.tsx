@@ -8,7 +8,7 @@ import {
 } from '../types/drawing';
 import type { Candle } from '../types/market';
 import { DrawingsPrimitive } from '../chart/primitives/DrawingsPrimitive';
-import { candleThemeOptions, chartThemeOptions } from '../chart/ChartCanvas';
+import { candleThemeOptions, chartBackdrop, chartThemeOptions } from '../chart/ChartCanvas';
 import { generateMockBars } from '../data/mockDatafeed';
 import { indicatorColorsFor, PALETTES, paletteFor, type ChartPalette } from '../theme/palettes';
 
@@ -157,7 +157,7 @@ function ThemeCard({ palette, standalone }: { palette: ChartPalette; standalone:
         </div>
 
         <div className="relative min-w-0 flex-1">
-          <div ref={chartHostRef} className="h-full w-full" />
+          <div ref={chartHostRef} className="h-full w-full" style={{ background: chartBackdrop(palette) }} />
           <Legend last={bars.at(-1)!} previous={bars.at(-2)!} palette={palette} />
         </div>
 

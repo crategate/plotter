@@ -17,7 +17,8 @@ interface Props {
 export function chartThemeOptions(palette: ChartPalette) {
   return {
     layout: {
-      background: { type: ColorType.Solid, color: palette.bg },
+      // Gradients are CSS on the chart container, so the canvas stays transparent over them.
+      background: { type: ColorType.Solid, color: palette.backgroundGradient !== undefined ? 'rgba(0,0,0,0)' : palette.bg },
       textColor: palette.axisText,
       // Attribution lives in the watchlist footer (Apache-2.0 requires it somewhere).
       attributionLogo: false,
@@ -30,6 +31,11 @@ export function chartThemeOptions(palette: ChartPalette) {
       horzLine: { color: palette.crosshair, labelBackgroundColor: palette.crosshairLabel },
     },
   };
+}
+
+/** The chart container's background: the palette's gradient, or its flat color. */
+export function chartBackdrop(palette: ChartPalette): string {
+  return palette.backgroundGradient ?? palette.bg;
 }
 
 export function candleThemeOptions(palette: ChartPalette) {
@@ -64,7 +70,9 @@ export function ChartCanvas({ controllerRef }: Props) {
     if (container === null) return;
 
     const palette = paletteFor(useWorkspaceStore.getState().themeId);
+    container.style.background = chartBackdrop(palette);
     const applyTheme = (next: ChartPalette) => {
+      container.style.background = chartBackdrop(next);
       chart.applyOptions(chartThemeOptions(next));
       series.applyOptions(candleThemeOptions(next));
       primitive.setTheme(next);
