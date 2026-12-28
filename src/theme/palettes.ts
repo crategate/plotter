@@ -500,6 +500,35 @@ export function indicatorColorsFor(palette: ChartPalette): IndicatorColors {
   };
 }
 
+/** Mixes two `#rrggbb` colors; `ratio` is the weight of `a`. Palette values are all hex. */
+export function mixHex(a: string, b: string, ratio: number): string {
+  const parse = (hex: string): [number, number, number] => {
+    const match = /^#([0-9a-f]{6})$/i.exec(hex);
+    if (match === null) throw new Error(`not a #rrggbb color: ${hex}`);
+    const int = parseInt(match[1] as string, 16);
+    return [(int >> 16) & 255, (int >> 8) & 255, int & 255];
+  };
+  const [r1, g1, b1] = parse(a);
+  const [r2, g2, b2] = parse(b);
+  const channel = (c1: number, c2: number) => Math.round(c1 * ratio + c2 * (1 - ratio));
+  const byte = (n: number) => n.toString(16).padStart(2, '0');
+  return `#${byte(channel(r1, r2))}${byte(channel(g1, g2))}${byte(channel(b1, b2))}`;
+}
+
+/**
+ * Pane separators must read as chrome between panes, not as another line on the
+ * chart. They sit between the axis border and axis text: theme-aware, never the
+ * stark library default — darker accents on light themes, lighter on dark ones.
+ */
+export function paneSeparatorFor(palette: ChartPalette): string {
+  return mixHex(palette.axisBorder, palette.axisText, 0.35);
+}
+
+/** Hover fill for the separator's resize handle: a whisper of axis text. */
+export function paneSeparatorHoverFor(palette: ChartPalette): string {
+  return `${palette.axisText}26`;
+}
+
 /** Resolves a stored id, falling back to the default when a palette no longer exists. */
 export function paletteFor(themeId: string | undefined): ChartPalette {
   return PALETTES.find((palette) => palette.id === themeId) ?? PALETTES[0];

@@ -121,13 +121,14 @@ describe('workspace persistence', () => {
     store.getState().setSymbol('NVDA');
     store.getState().setTimeframe('1D');
     store.getState().addToWatchlist('ORCL');
+    // RSI starts enabled by default; the toggle turns it off and the save reflects it.
     store.getState().toggleIndicator('rsi-14');
     await vi.advanceTimersByTimeAsync(100);
 
     expect(repository.saved).toHaveLength(1);
     expect(repository.saved[0]?.snapshot).toMatchObject({ symbol: 'NVDA', timeframe: '1D' });
     expect(repository.saved[0]?.snapshot.watchlist).toContain('ORCL');
-    expect(repository.saved[0]?.snapshot.indicators?.find((indicator) => indicator.id === 'rsi-14')).toMatchObject({ enabled: true });
+    expect(repository.saved[0]?.snapshot.indicators?.find((indicator) => indicator.id === 'rsi-14')).toMatchObject({ enabled: false });
   });
 
   it('saves and hydrates the theme choice and rotation flag', async () => {

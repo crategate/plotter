@@ -71,9 +71,9 @@ export const DEFAULT_INDICATORS: readonly IndicatorConfig[] = [
   { id: 'sma-200', kind: 'sma', period: 200, color: '#f472b6', enabled: true },
   { id: 'ema-21', kind: 'ema', period: 21, color: '#a78bfa', enabled: false },
   { id: 'bollinger-20-2', kind: 'bollinger', period: 20, deviations: 2, color: '#94a3b8', enabled: false },
-  { id: 'rsi-14', kind: 'rsi', period: 14, color: '#c084fc', enabled: false },
+  { id: 'rsi-14', kind: 'rsi', period: 14, color: '#c084fc', enabled: true },
   { id: 'macd-12-26-9', kind: 'macd', fastPeriod: 12, slowPeriod: 26, signalPeriod: 9, enabled: false },
-  { id: 'dmi-14', kind: 'dmi', period: 14, enabled: false },
+  { id: 'dmi-14', kind: 'dmi', period: 14, enabled: true },
   { id: 'rs-spy', kind: 'relative_strength', benchmark: 'SPY', color: '#4ade80', enabled: false },
 ];
 

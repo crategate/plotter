@@ -205,15 +205,22 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
       const previousClass = INSTRUMENTS.find((instrument) => instrument.symbol === state.symbol)?.assetClass;
       const nextClass = INSTRUMENTS.find((instrument) => instrument.symbol === symbol)?.assetClass;
       const previousDefault = previousClass === undefined ? null : defaultBenchmarkFor(previousClass);
+      // A ticker switch starts that chart fresh on the default panes (RSI + ADX);
+      // pane state then follows the timeframe within the ticker.
+      const switching = symbol !== state.symbol;
       return {
         symbol,
         timeframe: nextClass === 'bond' ? '1D' : state.timeframe,
         selectedDrawingId: null,
-        indicators: previousClass === nextClass || nextClass === undefined
-          ? state.indicators
-          : state.indicators.map((indicator) => indicator.kind === 'relative_strength' && indicator.benchmark === previousDefault
+        indicators: switching
+          ? DEFAULT_INDICATORS.map((indicator) => indicator.kind === 'relative_strength' && nextClass !== undefined
             ? { ...indicator, benchmark: defaultBenchmarkFor(nextClass) }
-            : indicator),
+            : { ...indicator })
+          : previousClass === nextClass || nextClass === undefined
+            ? state.indicators
+            : state.indicators.map((indicator) => indicator.kind === 'relative_strength' && indicator.benchmark === previousDefault
+              ? { ...indicator, benchmark: defaultBenchmarkFor(nextClass) }
+              : indicator),
       };
     }),
 

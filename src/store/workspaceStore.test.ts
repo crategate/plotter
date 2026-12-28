@@ -319,30 +319,37 @@ describe('workspace store hydration and watchlist', () => {
     const store = newStore();
 
     store.getState().togglePaneIndicator('rsi');
-    expect(store.getState().indicators.find((indicator) => indicator.kind === 'rsi')).toMatchObject({ enabled: true });
-    store.getState().togglePaneIndicator('rsi');
+    // RSI is enabled by default, so the first toggle turns it off.
     expect(store.getState().indicators.find((indicator) => indicator.kind === 'rsi')).toMatchObject({ enabled: false });
+    store.getState().togglePaneIndicator('rsi');
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'rsi')).toMatchObject({ enabled: true });
 
     store.getState().removeIndicator('macd-12-26-9');
     store.getState().togglePaneIndicator('macd');
     expect(store.getState().indicators.find((indicator) => indicator.kind === 'macd')).toMatchObject({ enabled: true, fastPeriod: 12 });
   });
 
-  it('uses the asset-class default RS benchmark without overwriting a custom benchmark', () => {
+  it('resets indicators to defaults on a ticker switch, and keeps custom benchmarks within one ticker', () => {
     const store = newStore();
     store.getState().toggleIndicator('rs-spy');
     expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'BTCUSD' });
 
+    // Switching tickers starts the chart on the default panes (RSI + ADX, RS off).
     store.getState().setSymbol('AAPL');
-    expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'SPY' });
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'SPY', enabled: false });
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'rsi')).toMatchObject({ enabled: true });
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'dmi')).toMatchObject({ enabled: true });
+
+    // Within one ticker, a custom benchmark survives enable/disable toggles.
     const rs = store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength');
     if (rs?.kind !== 'relative_strength') throw new Error('Missing RS config');
     store.getState().updateIndicator({ ...rs, benchmark: 'QQQ' });
     store.getState().toggleIndicator('rs-spy');
     store.getState().toggleIndicator('rs-spy');
     expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'QQQ' });
+    // Switching again resets back to the asset-class default benchmark.
     store.getState().setSymbol('BTCUSD');
-    expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'QQQ' });
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'relative_strength')).toMatchObject({ benchmark: 'BTCUSD', enabled: false });
   });
 
   it('locks Treasury-yield charts to daily data, including hydrated workspaces', () => {

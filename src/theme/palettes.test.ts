@@ -6,6 +6,9 @@ import {
   indicatorColorsFor,
   nextThemeId,
   PALETTES,
+  mixHex,
+  paneSeparatorFor,
+  paneSeparatorHoverFor,
   paletteFor,
   themeIdForDate,
 } from './palettes';
@@ -78,5 +81,25 @@ describe('palettes', () => {
 
   it('keeps the pre-theme canvas defaults as the test fallback', () => {
     expect(DEFAULT_DRAW_COLORS.line).toBe('#38bdf8');
+  });
+
+  it('derives pane separator chrome that reads as a separator, not a chart line', () => {
+    const separator = (id: string) => paneSeparatorFor(paletteFor(id));
+    // Distinct from the chart's own line colors: grid and axis border.
+    const dark = paletteFor('tv-dark');
+    const darkSeparator = separator('tv-dark');
+    expect(darkSeparator).not.toBe(dark.grid);
+    expect(darkSeparator).not.toBe(dark.axisBorder);
+    // On dark themes the separator is lighter than the background; on light themes darker.
+    const light = paletteFor('tv-light');
+    const lum = (hex: string): number => {
+      const int = parseInt(hex.slice(1), 16);
+      return 0.299 * ((int >> 16) & 255) + 0.587 * ((int >> 8) & 255) + 0.114 * (int & 255);
+    };
+    expect(lum(darkSeparator)).toBeGreaterThan(lum(dark.bg));
+    expect(lum(separator('tv-light'))).toBeLessThan(lum(light.bg));
+    // Deterministic midpoint between axis border and text.
+    expect(darkSeparator).toBe(mixHex(dark.axisBorder, dark.axisText, 0.35));
+    expect(paneSeparatorHoverFor(dark)).toBe(`${dark.axisText}26`);
   });
 });

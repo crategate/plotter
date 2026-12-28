@@ -3,12 +3,12 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { datafeed } from '../data';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { paneSeparatorFor, paneSeparatorHoverFor, paletteFor, type ChartPalette } from '../theme/palettes';
-import type { Candle, Timeframe } from '../types/market';
+import { TIMEFRAME_SECONDS, type Candle, type Timeframe } from '../types/market';
 import { ChartInteractionController } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
-import { easeInOutCubic, glideRange, planTimeframeGlide, restingRange, type LogicalRange } from './viewportGlide';
+import { easeInOutCubic, glideRange, planTimeframeFlip, restingRange, type GlidePhase, type LogicalRange } from './viewportGlide';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
 interface Props {
@@ -24,9 +24,10 @@ export function chartThemeOptions(palette: ChartPalette) {
       textColor: palette.axisText,
       // Attribution lives in the watchlist footer (Apache-2.0 requires it somewhere).
       attributionLogo: false,
+      // Pane separators: theme-aware chrome between panes, not a stark line.
+      panes: { enableResize: true, separatorColor: paneSeparatorFor(palette), separatorHoverColor: paneSeparatorHoverFor(palette) },
     },
     grid: { vertLines: { color: palette.grid }, horzLines: { color: palette.grid } },
-    panes: { enableResize: true, separatorColor: paneSeparatorFor(palette), separatorHoverColor: paneSeparatorHoverFor(palette) },
     rightPriceScale: { borderColor: palette.axisBorder },
     timeScale: { borderColor: palette.axisBorder },
     crosshair: {
@@ -57,8 +58,8 @@ export function candleThemeOptions(palette: ChartPalette) {
   return { upColor: palette.up, downColor: palette.down, wickUpColor: palette.up, wickDownColor: palette.down, borderVisible: false };
 }
 
-/** Glide duration for a same-symbol timeframe switch. */
-const GLIDE_MS = 350;
+/** Duration of each flip phase (first + inverse play). */
+const PHASE_MS = 175;
 /** Fallback frame step for environments without requestAnimationFrame. */
 const TICK_MS = 16;
 
@@ -223,63 +224,82 @@ export function ChartCanvas({ controllerRef }: Props) {
       loadedRef.current = { symbol, timeframe };
       const lastClose = loadedBars.at(-1)?.close ?? 100;
       const subDollar = Math.abs(lastClose) < 2;
-      series.applyOptions({
-        priceFormat: symbol === 'USDJPY'
-          ? { type: 'price', precision: 3, minMove: 0.001 }
-          : subDollar
-            ? { type: 'price', precision: 4, minMove: 0.0001 }
-            : { type: 'price', precision: 2, minMove: 0.01 },
-      });
-      series.setData(loadedBars);
-      interactionRef.current?.setBars(loadedBars);
-      syncIndicatorsRef.current();
-      setLoading(false);
-
+      const priceFormat = symbol === 'USDJPY'
+        ? { type: 'price' as const, precision: 3, minMove: 0.001 }
+        : subDollar
+          ? { type: 'price' as const, precision: 4, minMove: 0.0001 }
+          : { type: 'price' as const, precision: 2, minMove: 0.01 };
+      const swap = () => {
+        series.applyOptions({ priceFormat });
+        series.setData(loadedBars);
+        interactionRef.current?.setBars(loadedBars);
+        syncIndicatorsRef.current();
+      };
       const widthPx = container.clientWidth;
       const plan = glideSource === null
         ? null
-        : planTimeframeGlide({ widthPx, oldBars: glideSource.bars, oldRange: glideSource.range, newBars: loadedBars });
+        : planTimeframeFlip({
+            widthPx,
+            oldBars: glideSource.bars,
+            oldRange: glideSource.range,
+            oldSeconds: TIMEFRAME_SECONDS[glideSource.timeframe],
+            newBars: loadedBars,
+            newSeconds: TIMEFRAME_SECONDS[timeframe],
+          });
       const timeScale = chart.timeScale();
+      setLoading(false);
       if (plan === null) {
+        swap();
         timeScale.setVisibleLogicalRange(restingRange(loadedBars, widthPx) as never);
         return;
       }
-      // Start on the compressed new grid, then glide to the resting view. The
-      // price scale autoscales off the animated visible range, so the vertical
-      // rescale comes along for free.
-      timeScale.setVisibleLogicalRange(plan.start as never);
 
-      const startedAt = performance.now();
+      // Flip (first, last, inverse play): ease the OLD chart into the entry
+      // state, swap data at the seam (bars land on identical x positions and
+      // widths), then play the glide to the resting view. The price scale
+      // autoscales off the animated visible range, so the vertical rescale
+      // comes along for free.
       let raf = 0;
       let timer: ReturnType<typeof setTimeout> | null = null;
       let listenersOn = false;
-      const stop = (finish: boolean) => {
+      const cleanup = () => {
         if (raf !== 0) cancelAnimationFrame(raf);
         if (timer !== null) clearTimeout(timer);
         if (listenersOn) {
-          container.removeEventListener('pointerdown', cancel);
-          container.removeEventListener('wheel', cancel);
+          container.removeEventListener('pointerdown', settle);
+          container.removeEventListener('wheel', settle);
         }
         glideCancelRef.current = null;
-        if (finish) timeScale.setVisibleLogicalRange(plan.target as never);
       };
-      const cancel = () => stop(true);
-      glideCancelRef.current = () => stop(true);
-      const step = () => {
-        const progress = Math.min(1, (performance.now() - startedAt) / GLIDE_MS);
-        timeScale.setVisibleLogicalRange(glideRange(plan, easeInOutCubic(progress)) as never);
-        if (progress >= 1) {
-          stop(false);
-          return;
-        }
-        if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(step);
-        else timer = setTimeout(step, TICK_MS);
+      // A user gesture mid-flip jumps straight to the resting view.
+      const settle = () => {
+        cleanup();
+        swap();
+        timeScale.setVisibleLogicalRange(plan.main.target as never);
       };
-      // A user gesture mid-glide jumps straight to the resting view.
-      container.addEventListener('pointerdown', cancel);
-      container.addEventListener('wheel', cancel);
+      glideCancelRef.current = settle;
+      container.addEventListener('pointerdown', settle);
+      container.addEventListener('wheel', settle);
       listenersOn = true;
-      step();
+      const runPhase = (phase: GlidePhase, onDone: () => void) => {
+        const startedAt = performance.now();
+        const step = () => {
+          const progress = Math.min(1, (performance.now() - startedAt) / PHASE_MS);
+          timeScale.setVisibleLogicalRange(glideRange(phase, easeInOutCubic(progress)) as never);
+          if (progress >= 1) {
+            onDone();
+            return;
+          }
+          if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(step);
+          else timer = setTimeout(step, TICK_MS);
+        };
+        step();
+      };
+      runPhase(plan.pre, () => {
+        swap();
+        timeScale.setVisibleLogicalRange(plan.main.start as never);
+        runPhase(plan.main, cleanup);
+      });
     }).catch((reason: unknown) => {
       if (cancelled) return;
       setLoading(false);

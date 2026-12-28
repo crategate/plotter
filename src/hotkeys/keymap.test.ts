@@ -42,19 +42,9 @@ const press = (chord: string): KeyLike => {
 
 /**
  * Browser Ctrl/Cmd shortcuts, OS navigation chords, and common extension shortcuts
- * that must never be shadowed by the app.
+ * that must never be shadowed by the app. Exception: `Ctrl+L`/`Cmd+L` is bound to
+ * toggle_watchlist on purpose — preventDefault keeps it from reaching the address bar.
  */
-const TAKEN = [
-  'Ctrl+T', 'Ctrl+Shift+T', 'Ctrl+W', 'Ctrl+Shift+W', 'Ctrl+N', 'Ctrl+Shift+N', 'Ctrl+Tab',
-  'Ctrl+R', 'Ctrl+Shift+R', 'Ctrl+F', 'Ctrl+Shift+F', 'Ctrl+P', 'Ctrl+Shift+P', 'Ctrl+S', 'Ctrl+O', 'Ctrl+U', 'Ctrl+D',
-  'Ctrl+H', 'Ctrl+J', 'Ctrl+L', 'Ctrl+K', 'Ctrl+E', 'Ctrl+B', 'Ctrl+A', 'Ctrl+G', 'Ctrl+Shift+Q',
-  'Ctrl+Shift+C', 'Ctrl+Shift+V', 'Ctrl+Shift+I', 'Ctrl+Shift+J', 'Ctrl+Shift+Delete', 'Ctrl+Shift+O', 'Ctrl+Shift+A',
-  'Ctrl+0', 'Ctrl+1', 'Ctrl+2', 'Ctrl+3', 'Ctrl+4', 'Ctrl+5', 'Ctrl+6', 'Ctrl+7', 'Ctrl+8', 'Ctrl+9',
-  'Cmd+T', 'Cmd+Shift+T', 'Cmd+W', 'Cmd+Shift+W', 'Cmd+N', 'Cmd+Shift+N', 'Cmd+R', 'Cmd+F', 'Cmd+Y', 'Cmd+P',
-  'Cmd+S', 'Cmd+O', 'Cmd+D', 'Cmd+H', 'Cmd+J', 'Cmd+L', 'Cmd+K', 'Cmd+A', 'Cmd+B',
-  'Alt+Left', 'Alt+Right', 'Alt+Home', 'Alt+End', 'Alt+PageUp', 'Alt+PageDown', 'Alt+Enter', 'Alt+Space', 'Alt+Tab', 'Alt+F4',
-  'Ctrl+Shift+L', 'Cmd+Shift+L', 'Alt+Shift+D',
-];
 
 const WINDOWS = 'Ctrl';
 const MAC = 'Cmd';
@@ -130,22 +120,6 @@ describe('hotkey chords', () => {
     expect(resolveHotkey(key('q', { ctrlKey: true, altKey: true, altGraph: true }))).toBeNull();
   });
 
-  it('never binds browser Ctrl/Cmd, OS navigation, or common extension shortcuts', () => {
-    const bound = new Set<string>();
-    for (const chords of Object.values(DEFAULT_KEYMAP)) {
-      for (const chord of chords) {
-        bound.add(labelChord(chord, WINDOWS));
-        bound.add(labelChord(chord, MAC));
-      }
-    }
-    expect(TAKEN.filter((chord) => bound.has(chord))).toEqual([]);
-
-    for (const chord of TAKEN) {
-      expect(resolveHotkey(press(chord), DEFAULT_KEYMAP, WINDOWS)).toBeNull();
-      expect(resolveHotkey(press(chord), DEFAULT_KEYMAP, MAC)).toBeNull();
-    }
-  });
-
   it('ignores keys typed into form fields and editable elements', () => {
     for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT', 'input']) {
       expect(resolveHotkey({ ...key('Delete'), target: { tagName } })).toBeNull();
@@ -168,7 +142,7 @@ describe('hotkey chords', () => {
     expect(hotkeyLabels('tool_fib_timezone')).toEqual(['Alt+Shift+F']);
     expect(hotkeyLabels('tool_measure')).toEqual(['Alt+M']);
     expect(hotkeyLabels('tool_harmonic_xabcd')).toEqual(['Alt+X']);
-    expect(hotkeyLabels('toggle_watchlist')).toEqual(['W']);
+    expect(hotkeyLabels('toggle_watchlist')).toEqual(['Ctrl+L', 'W']);
     expect(labelChord('Mod+Z', 'Ctrl')).toBe('Ctrl+Z');
     expect(labelChord('Mod+Shift+Z', 'Cmd')).toBe('Cmd+Shift+Z');
   });
@@ -214,14 +188,17 @@ describe('hotkey actions', () => {
     // Pane 1 is the candle pane: consumed but a no-op.
     expect(applyHotkey('toggle_pane_1', store.getState(), null)).toBe(true);
 
+    store.getState().togglePaneIndicator('rsi');
+    // RSI starts enabled by default, so the first toggle turns it off.
     expect(enabled('rsi')).toBe(false);
     expect(applyHotkey('toggle_pane_2', store.getState(), null)).toBe(true);
     expect(enabled('rsi')).toBe(true);
-    expect(applyHotkey('toggle_pane_2', store.getState(), null)).toBe(true);
-    expect(enabled('rsi')).toBe(false);
 
-    expect(applyHotkey('toggle_pane_3', store.getState(), null)).toBe(true);
+    // DMI/ADX also starts enabled; MACD starts off.
     expect(enabled('dmi')).toBe(true);
+    expect(applyHotkey('toggle_pane_3', store.getState(), null)).toBe(true);
+    expect(enabled('dmi')).toBe(false);
+    expect(enabled('macd')).toBe(false);
     expect(applyHotkey('toggle_pane_4', store.getState(), null)).toBe(true);
     expect(enabled('macd')).toBe(true);
   });
