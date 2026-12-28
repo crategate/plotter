@@ -77,6 +77,19 @@ export const DEFAULT_INDICATORS: readonly IndicatorConfig[] = [
   { id: 'rs-spy', kind: 'relative_strength', benchmark: 'SPY', color: '#4ade80', enabled: false },
 ];
 
+export type PaneIndicatorKind = 'rsi' | 'dmi' | 'macd';
+
+/**
+ * Fixed pane numbering. Pane 1 is always the candle pane (never toggled);
+ * panes 2-4 host these indicators in this exact order, regardless of the
+ * order indicators appear in the config list. Alt+<pane> toggles each.
+ */
+export const PANE_INDICATORS: readonly { pane: 2 | 3 | 4; kind: PaneIndicatorKind; id: string }[] = [
+  { pane: 2, kind: 'rsi', id: 'rsi-14' },
+  { pane: 3, kind: 'dmi', id: 'dmi-14' },
+  { pane: 4, kind: 'macd', id: 'macd-12-26-9' },
+];
+
 export function defaultBenchmarkFor(assetClass: AssetClass): string {
   return assetClass === 'crypto' ? 'BTCUSD' : 'SPY';
 }

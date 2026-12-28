@@ -203,6 +203,29 @@ describe('hotkey actions', () => {
     expect(store.getState().watchlistOpen).toBe(false);
   });
 
+  it('resolves and applies the numbered pane chords Alt+1 through Alt+4', () => {
+    const store = newStore();
+    const enabled = (kind: string): boolean =>
+      store.getState().indicators.find((indicator) => indicator.kind === kind)?.enabled ?? false;
+
+    for (const digit of ['1', '2', '3', '4']) {
+      expect(resolveHotkey(key(digit, { altKey: true, code: `Digit${digit}` }))).toBe(`toggle_pane_${digit}`);
+    }
+    // Pane 1 is the candle pane: consumed but a no-op.
+    expect(applyHotkey('toggle_pane_1', store.getState(), null)).toBe(true);
+
+    expect(enabled('rsi')).toBe(false);
+    expect(applyHotkey('toggle_pane_2', store.getState(), null)).toBe(true);
+    expect(enabled('rsi')).toBe(true);
+    expect(applyHotkey('toggle_pane_2', store.getState(), null)).toBe(true);
+    expect(enabled('rsi')).toBe(false);
+
+    expect(applyHotkey('toggle_pane_3', store.getState(), null)).toBe(true);
+    expect(enabled('dmi')).toBe(true);
+    expect(applyHotkey('toggle_pane_4', store.getState(), null)).toBe(true);
+    expect(enabled('macd')).toBe(true);
+  });
+
   it('cycles the theme, and any manual pick turns daily rotation off', () => {
     const store = newStore();
     const first = store.getState().themeId;

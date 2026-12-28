@@ -13,11 +13,10 @@ import {
   calculateDmi,
   calculateEma,
   calculateMacd,
-  calculateRelativeStrength,
   calculateRsi,
   calculateSma,
 } from '../../indicators';
-import type { IndicatorConfig } from '../../types/indicator';
+import { PANE_INDICATORS, type IndicatorConfig } from '../../types/indicator';
 import type { Candle } from '../../types/market';
 import { indicatorColorsFor, paletteFor, type ChartPalette } from '../../theme/palettes';
 
@@ -55,7 +54,6 @@ export class IndicatorManager {
   update(
     configs: readonly IndicatorConfig[],
     bars: readonly Candle[],
-    benchmarks: Readonly<Record<string, readonly Candle[]>>,
   ): void {
     this.clear();
     if (bars.length === 0) return;
@@ -78,6 +76,15 @@ export class IndicatorManager {
           this.line(0, 'BB lower', alignedData(bars, values.lower), colors.bbBand, 1);
           break;
         }
+      }
+    }
+
+    // Lower panes follow the fixed numbering in PANE_INDICATORS, so toggling
+    // one on or off never reshuffles the pane beneath another indicator.
+    for (const { kind } of PANE_INDICATORS) {
+      const config = configs.find((candidate) => candidate.kind === kind);
+      if (config === undefined || !config.enabled) continue;
+      switch (config.kind) {
         case 'rsi': {
           const pane = this.addPane();
           const series = this.line(pane, `RSI ${config.period}`, alignedData(bars, calculateRsi(bars, config.period)), colors.rsi);
@@ -108,14 +115,7 @@ export class IndicatorManager {
           this.line(pane, `ADX ${config.period}`, alignedData(bars, values.adx), colors.adx);
           break;
         }
-        case 'relative_strength': {
-          const benchmark = benchmarks[config.benchmark];
-          if (benchmark === undefined) continue;
-          const pane = this.addPane();
-          const values = calculateRelativeStrength(bars, benchmark);
-          this.line(pane, `RS / ${config.benchmark}`, alignedData(bars, values), colors.rs);
-          break;
-        }
+        // relative_strength is shelved from the UI and never rendered.
       }
     }
   }

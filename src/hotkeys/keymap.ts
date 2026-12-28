@@ -21,6 +21,10 @@ export type HotkeyAction =
   | 'duplicate_selected'
   | 'toggle_magnet'
   | 'toggle_watchlist'
+  | 'toggle_pane_1'
+  | 'toggle_pane_2'
+  | 'toggle_pane_3'
+  | 'toggle_pane_4'
   | 'theme_next'
   | 'tool_select'
   | 'tool_horizontal_line'
@@ -50,6 +54,11 @@ export const DEFAULT_KEYMAP: Keymap = {
   delete_selected: ['Delete', 'Backspace'],
   toggle_magnet: ['Alt+G', 'G'],
   toggle_watchlist: ['W'],
+  // Panes are numbered: 1 = candles (always shown), 2 = RSI, 3 = DMI/ADX, 4 = MACD.
+  toggle_pane_1: ['Alt+1'],
+  toggle_pane_2: ['Alt+2'],
+  toggle_pane_3: ['Alt+3'],
+  toggle_pane_4: ['Alt+4'],
   theme_next: ['Shift+T'],
   tool_select: ['V'],
   tool_horizontal_line: ['Alt+H'],
@@ -167,6 +176,7 @@ export type HotkeyStore = Pick<
   | 'setActiveTool'
   | 'toggleMagnet'
   | 'toggleWatchlist'
+  | 'togglePaneIndicator'
   | 'cycleTheme'
   | 'selectedDrawingId'
   | 'removeDrawing'
@@ -203,6 +213,18 @@ export function applyHotkey(action: HotkeyAction, store: HotkeyStore, cancel: ((
       return true;
     case 'toggle_watchlist':
       store.toggleWatchlist();
+      return true;
+    case 'toggle_pane_1':
+      // Pane 1 is the candle pane; it is always rendered, so the chord is consumed as a no-op.
+      return true;
+    case 'toggle_pane_2':
+      store.togglePaneIndicator('rsi');
+      return true;
+    case 'toggle_pane_3':
+      store.togglePaneIndicator('dmi');
+      return true;
+    case 'toggle_pane_4':
+      store.togglePaneIndicator('macd');
       return true;
     case 'theme_next':
       store.cycleTheme();

@@ -315,6 +315,19 @@ describe('workspace store hydration and watchlist', () => {
     expect(store.getState().indicators.some((indicator) => indicator.id === 'custom-rsi')).toBe(false);
   });
 
+  it('toggles numbered pane indicators by kind, re-creating the default when removed', () => {
+    const store = newStore();
+
+    store.getState().togglePaneIndicator('rsi');
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'rsi')).toMatchObject({ enabled: true });
+    store.getState().togglePaneIndicator('rsi');
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'rsi')).toMatchObject({ enabled: false });
+
+    store.getState().removeIndicator('macd-12-26-9');
+    store.getState().togglePaneIndicator('macd');
+    expect(store.getState().indicators.find((indicator) => indicator.kind === 'macd')).toMatchObject({ enabled: true, fastPeriod: 12 });
+  });
+
   it('uses the asset-class default RS benchmark without overwriting a custom benchmark', () => {
     const store = newStore();
     store.getState().toggleIndicator('rs-spy');

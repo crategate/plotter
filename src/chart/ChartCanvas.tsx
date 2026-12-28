@@ -77,7 +77,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       series.applyOptions(candleThemeOptions(next));
       primitive.setTheme(next);
       indicators.setTheme(next);
-      indicators.update(useWorkspaceStore.getState().indicators, bars, benchmarks);
+      indicators.update(useWorkspaceStore.getState().indicators, bars);
     };
 
     const chart: IChartApi = createChart(container, {
@@ -114,7 +114,7 @@ export function ChartCanvas({ controllerRef }: Props) {
         void datafeed.getBars(benchmark, timeframe).then((benchmarkBars) => {
           benchmarks[benchmark] = benchmarkBars;
           if (!disposed) {
-            indicators.update(useWorkspaceStore.getState().indicators, bars, benchmarks);
+            indicators.update(useWorkspaceStore.getState().indicators, bars);
             if (benchmarkIsCurrent(benchmark)) setError(null);
           }
         }).catch((reason: unknown) => {
@@ -123,7 +123,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       }
     };
     const syncIndicators = () => {
-      indicators.update(useWorkspaceStore.getState().indicators, bars, benchmarks);
+      indicators.update(useWorkspaceStore.getState().indicators, bars);
       if (benchmarkTimer !== null) clearTimeout(benchmarkTimer);
       benchmarkTimer = setTimeout(loadBenchmarks, 250);
     };

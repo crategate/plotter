@@ -99,7 +99,7 @@ export function IndicatorMenu() {
               <button type="button" onClick={() => addIndicator('ema')} className="rounded border border-[var(--pl-border)] px-1.5 py-0.5 text-[11px] text-[var(--pl-muted)] hover:text-[var(--pl-text)]">+ EMA</button>
             </span>
           </div>
-          {indicators.map((indicator) => (
+          {indicators.filter((indicator) => indicator.kind !== 'relative_strength').map((indicator) => (
             <div key={indicator.id} className="mb-1 rounded border border-[var(--pl-border)] p-2 last:mb-0">
               <div className="flex items-center gap-2">
                 <input

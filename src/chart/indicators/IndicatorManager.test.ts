@@ -39,18 +39,18 @@ describe('IndicatorManager', () => {
     const fake = chartFake();
     const manager = new IndicatorManager(fake.chart);
     const configs = DEFAULT_INDICATORS.map((indicator) => ({ ...indicator, enabled: true }));
-    manager.update(configs, bars, { SPY: bars });
+    manager.update(configs, bars);
 
-    expect(fake.added).toHaveLength(15);
-    expect(fake.panes).toHaveLength(5);
+    expect(fake.added).toHaveLength(14);
+    expect(fake.panes).toHaveLength(4);
     expect(fake.added.filter((series) => series.pane === 0)).toHaveLength(7);
     expect(fake.added[0]?.setData.mock.calls[0]?.[0][0]).toEqual({ time: bars[0].time });
 
-    manager.update(configs, bars, { SPY: bars });
-    expect(fake.removed).toHaveLength(15);
-    expect(fake.panes).toHaveLength(5);
+    manager.update(configs, bars);
+    expect(fake.removed).toHaveLength(14);
+    expect(fake.panes).toHaveLength(4);
     manager.dispose();
-    expect(fake.removed).toHaveLength(30);
+    expect(fake.removed).toHaveLength(28);
     expect(fake.panes).toHaveLength(1);
   });
 
@@ -58,8 +58,27 @@ describe('IndicatorManager', () => {
     const fake = chartFake();
     const manager = new IndicatorManager(fake.chart);
     const configs = DEFAULT_INDICATORS.map((indicator) => ({ ...indicator, enabled: indicator.kind === 'relative_strength' }));
-    manager.update(configs, bars, {});
+    manager.update(configs, bars);
     expect(fake.added).toHaveLength(0);
     expect(fake.panes).toHaveLength(1);
+  });
+
+  it('assigns fixed pane numbers (2 RSI, 3 DMI/ADX, 4 MACD) regardless of config order', () => {
+    const fake = chartFake();
+    const manager = new IndicatorManager(fake.chart);
+    // Reverse the defaults so DMI precedes RSI/MACD in the config list; the fixed
+    // numbering must still create panes in order. Chart panes are 0-based, so the
+    // numbered panes 2/3/4 are chart pane indexes 1/2/3.
+    const configs = [...DEFAULT_INDICATORS].reverse().map((indicator) => ({
+      ...indicator,
+      enabled: indicator.kind === 'macd' || indicator.kind === 'dmi' || indicator.kind === 'rsi',
+    }));
+    manager.update(configs, bars);
+
+    expect(fake.panes).toHaveLength(4);
+    expect(fake.added.filter((series) => series.pane === 1)).toHaveLength(1); // RSI
+    expect(fake.added.filter((series) => series.pane === 2)).toHaveLength(3); // DMI: +DI, -DI, ADX
+    expect(fake.added.filter((series) => series.pane === 3)).toHaveLength(3); // MACD: histogram, MACD, Signal
+    expect(fake.added.map((series) => series.pane)).toEqual([1, 2, 2, 2, 3, 3, 3]);
   });
 });

@@ -19,7 +19,7 @@ import {
   type TwoAnchorKind,
 } from '../types/drawing';
 import { DEFAULT_WATCHLIST, INSTRUMENTS } from '../data/instruments';
-import { DEFAULT_INDICATORS, defaultBenchmarkFor, type IndicatorConfig } from '../types/indicator';
+import { DEFAULT_INDICATORS, defaultBenchmarkFor, type IndicatorConfig, type PaneIndicatorKind } from '../types/indicator';
 import { isTimeframe, TIMEFRAME_SECONDS, type Timeframe } from '../types/market';
 import { DEFAULT_THEME_ID, nextThemeId, themeIdForDate } from '../theme/palettes';
 
@@ -112,6 +112,7 @@ export interface WorkspaceState {
   /** Duplicates the selected drawing onto the current symbol without changing the clipboard. */
   duplicateSelected(): string | null;
   toggleIndicator(id: string): void;
+  togglePaneIndicator(kind: PaneIndicatorKind): void;
   updateIndicator(indicator: IndicatorConfig): void;
   addIndicator(kind: 'sma' | 'ema'): void;
   removeIndicator(id: string): void;
@@ -385,6 +386,18 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
         }),
       });
     },
+
+    /** Toggles a fixed-numbered pane indicator (2=RSI, 3=DMI/ADX, 4=MACD), re-adding the default if removed. */
+    togglePaneIndicator: (kind) => set((state) => {
+      const existing = state.indicators.find((indicator) => indicator.kind === kind);
+      if (existing === undefined) {
+        const fallback = DEFAULT_INDICATORS.find((indicator) => indicator.kind === kind);
+        return fallback === undefined ? {} : { indicators: [...state.indicators, { ...fallback, enabled: true }] };
+      }
+      return {
+        indicators: state.indicators.map((indicator) => (indicator === existing ? { ...indicator, enabled: !indicator.enabled } : indicator)),
+      };
+    }),
 
     updateIndicator: (indicator) => set((state) => ({
       indicators: state.indicators.map((candidate) => candidate.id === indicator.id && candidate.kind === indicator.kind ? indicator : candidate),
