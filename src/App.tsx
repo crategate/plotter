@@ -10,6 +10,13 @@ import { SelectionBar } from './ui/SelectionBar';
 import { Toolbar } from './ui/Toolbar';
 import { Watchlist } from './ui/Watchlist';
 
+// Capture the boot URL once per page load. StrictMode re-runs effects after the
+// URL-sync effect has already replaced location.search with store defaults.
+const BOOT_QUERY = new URLSearchParams(window.location.search);
+const BOOT_CHART_STATE = chartStateFromQuery(BOOT_QUERY);
+const BOOT_SYMBOL = BOOT_CHART_STATE?.symbol ?? BOOT_QUERY.get('symbol');
+const BOOT_TIMEFRAME = BOOT_CHART_STATE?.timeframe;
+
 export default function App() {
   const controllerRef = useRef<ChartCommands | null>(null);
   useHotkeys(controllerRef);
@@ -37,17 +44,13 @@ export default function App() {
 
   // Local-first persistence. Swapping createWorkspaceRepository() for a hosted backend is the whole deploy step.
   useEffect(() => {
-    const query = new URLSearchParams(window.location.search);
-    const chartState = chartStateFromQuery(query);
-    const symbolParam = chartState?.symbol ?? query.get('symbol');
-    const timeframeParam = chartState?.timeframe;
     return bindWorkspacePersistence(useWorkspaceStore, createWorkspaceRepository(), 400, window, () => {
       // ?symbol=NVDA&tf=1m boots a tab straight onto that chart, so every
       // Firefox tab carries its own independent chart state.
-      if (symbolParam !== null && INSTRUMENTS.some((instrument) => instrument.symbol === symbolParam)) {
-        useWorkspaceStore.getState().setSymbol(symbolParam);
+      if (BOOT_SYMBOL !== null && INSTRUMENTS.some((instrument) => instrument.symbol === BOOT_SYMBOL)) {
+        useWorkspaceStore.getState().setSymbol(BOOT_SYMBOL);
       }
-      if (timeframeParam !== undefined) useWorkspaceStore.getState().setTimeframe(timeframeParam);
+      if (BOOT_TIMEFRAME !== undefined) useWorkspaceStore.getState().setTimeframe(BOOT_TIMEFRAME);
     });
   }, []);
 
