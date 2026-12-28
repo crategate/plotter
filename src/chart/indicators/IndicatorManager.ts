@@ -31,22 +31,6 @@ const BASE_OPTIONS = {
   crosshairMarkerVisible: false,
 } as const;
 
-/** Resting share of the chart height each lower pane gets. */
-const PANE_STRETCH = 0.65;
-/** Panes grow in and collapse out from/to this sliver, so they animate instead of popping. */
-const PANE_MIN_STRETCH = 0.01;
-const PANE_ANIMATION_MS = 200;
-const PANE_TICK_MS = 16;
-
-/** A stretch-factor tween on one pane. `done` runs at the target; exit tweens use it to remove the pane. */
-interface PaneTween {
-  pane: IPaneApi<Time>;
-  to: number;
-  startedAt: number;
-  timer: ReturnType<typeof setTimeout>;
-  done: (() => void) | null;
-}
-
 function alignedData(bars: readonly Candle[], values: readonly (number | null)[]): IndicatorLineData[] {
   return bars.map((bar, index) => {
     const value = values[index];
@@ -54,18 +38,47 @@ function alignedData(bars: readonly Candle[], values: readonly (number | null)[]
   });
 }
 
+/** Resting share of the chart height each lower pane gets. */
+const PANE_STRETCH = 0.65;
+/** Panes grow in and collapse out from/to this sliver, so they animate instead of popping. */
+const PANE_MIN_STRETCH = 0.01;
+const PANE_ANIMATION_MS = 200;
+/** Fallback frame step for environments without requestAnimationFrame (Node tests). */
+const PANE_TICK_MS = 16;
+
+/** A stretch-factor tween on one pane. `done` runs at the target; exit tweens use it to remove the pane. */
+interface PaneTween {
+  pane: IPaneApi<Time>;
+  to: number;
+  startedAt: number;
+  timer: number;
+  raf: boolean;
+  done: (() => void) | null;
+}
+
+/** One rendered indicator series and the pane element it lives on. */
+interface SeriesEntry {
+  series: IndicatorSeries;
+  pane: IPaneApi<Time>;
+}
+
 /**
- * Owns every indicator series and lower pane. Rebuilding on a settings or data
- * change keeps pane indexes correct; no pointer interaction reaches this class.
+ * Owns every indicator series and lower pane. Rebuilding series on a settings
+ * or data change keeps content correct; pane elements are reused across
+ * updates so toggles animate as a single motion (one pane's height changes,
+ * siblings follow in step) instead of tearing down and re-creating layout.
+ * No pointer interaction reaches this class.
  */
 export class IndicatorManager {
-  private series: IndicatorSeries[] = [];
+  private entries: SeriesEntry[] = [];
   private palette: ChartPalette = paletteFor(undefined);
-  /** Last rendered pane per lower-pane indicator, so transitions can animate in place. */
+  /** Rendered pane per lower-pane indicator, so updates reuse pane elements in place. */
   private paneByKind = new Map<PaneIndicatorKind, IPaneApi<Time>>();
   /** Panes currently animating out; their indicator can be switched back on mid-collapse. */
   private exiting = new Map<PaneIndicatorKind, IPaneApi<Time>>();
   private tweens: PaneTween[] = [];
+  /** The first update places panes at full size; only later toggles animate. */
+  private hasRendered = false;
 
   constructor(private readonly chart: IChartApi) {}
 
@@ -81,43 +94,57 @@ export class IndicatorManager {
     const enabledKinds = PANE_INDICATORS
       .filter(({ kind }) => configs.find((candidate) => candidate.kind === kind)?.enabled === true)
       .map(({ kind }) => kind);
+    const firstRender = !this.hasRendered;
 
-    // A pane mid-collapse whose indicator is switched back on is restored in place, not popped.
-    const restored = new Map<PaneIndicatorKind, IPaneApi<Time>>();
+    // Enabled indicators whose pane already exists keep that pane element —
+    // stable siblings must never be torn down and re-appended (visible jump).
+    const reuse = new Map<PaneIndicatorKind, IPaneApi<Time>>();
+    const restored = new Set<IPaneApi<Time>>();
     for (const kind of enabledKinds) {
-      const pane = this.exiting.get(kind);
-      if (pane !== undefined && this.chart.panes().includes(pane) && this.tweens.some((candidate) => candidate.pane === pane)) {
-        this.stopTween(pane);
-        restored.set(kind, pane);
+      const pane = this.paneByKind.get(kind) ?? this.exiting.get(kind);
+      if (pane === undefined || !this.chart.panes().includes(pane)) continue;
+      if (this.exiting.get(kind) === pane) {
+        this.stopTween(pane); // mid-collapse: grow it back from where it is
+        restored.add(pane);
       }
+      reuse.set(kind, pane);
     }
 
-    // Snap or finish every in-flight tween first, so pane indexes are stable for the rebuild.
+    // Snap or finish every in-flight tween first, so pane indexes are stable.
     this.settle();
-    this.clearSeries();
     const previous = [...this.paneByKind.entries()];
-    this.paneByKind.clear();
+    this.paneByKind = new Map(reuse);
 
-    // Panes whose indicator just turned off stay put and collapse; everything else is rebuilt.
-    const keep = new Set<IPaneApi<Time>>(restored.values());
+    // Panes whose indicator just turned off stay put and collapse; the shrink
+    // pulls the surviving panes up in step — the only motion on screen.
     const dying: { kind: PaneIndicatorKind; pane: IPaneApi<Time> }[] = [];
-    const candidates = new Map<IPaneApi<Time>, PaneIndicatorKind>();
-    for (const [kind, pane] of [...previous, ...this.exiting]) candidates.set(pane, kind);
-    for (const [pane, kind] of candidates) {
-      if (restored.has(kind) || enabledKinds.includes(kind) || keep.has(pane) || !this.chart.panes().includes(pane)) continue;
-      keep.add(pane);
+    const seen = new Set<IPaneApi<Time>>();
+    const keepPanes = new Set<IPaneApi<Time>>([this.mainPane(), ...reuse.values()]);
+    for (const [kind, pane] of [...previous, ...this.exiting]) {
+      if (reuse.has(kind) || seen.has(pane)) continue;
+      seen.add(pane);
+      if (!this.chart.panes().includes(pane)) continue;
       dying.push({ kind, pane });
+      keepPanes.add(pane);
     }
     this.exiting = new Map(dying.map((entry) => [entry.kind, entry.pane]));
-    this.removePanes(keep);
-    for (const { pane } of dying) {
-      this.tweenPane(pane, PANE_MIN_STRETCH, () => {
-        const index = this.chart.panes().indexOf(pane);
-        if (index > 0) this.chart.removePane(index);
-      });
+    // Series on collapsing panes ride the collapse down and go with the pane;
+    // everything else is recreated so content always matches the configs.
+    this.clearSeriesExcept(new Set(dying.map((entry) => entry.pane)));
+    for (const [kind, pane] of reuse) {
+      if (this.exiting.get(kind) === pane) this.clearSeriesFor(pane); // restored mid-collapse
+    }
+    this.removePanes(keepPanes);
+
+    if (bars.length === 0) {
+      this.clearSeriesExcept(new Set());
+      this.removePanes(new Set());
+      this.paneByKind.clear();
+      this.exiting.clear();
+      this.hasRendered = true;
+      return;
     }
 
-    if (bars.length === 0) return;
     const colors = indicatorColorsFor(this.palette);
     const maColor = (period: number): string => (period <= 21 ? colors.maFast : period <= 55 ? colors.maMid : colors.maSlow);
 
@@ -125,42 +152,61 @@ export class IndicatorManager {
       if (!config.enabled) continue;
       switch (config.kind) {
         case 'sma':
-          this.line(0, `SMA ${config.period}`, alignedData(bars, calculateSma(bars, config.period)), maColor(config.period));
+          this.line(this.mainPane(), 0, `SMA ${config.period}`, alignedData(bars, calculateSma(bars, config.period)), maColor(config.period));
           break;
         case 'ema':
-          this.line(0, `EMA ${config.period}`, alignedData(bars, calculateEma(bars, config.period)), colors.ema);
+          this.line(this.mainPane(), 0, `EMA ${config.period}`, alignedData(bars, calculateEma(bars, config.period)), colors.ema);
           break;
         case 'bollinger': {
           const values = calculateBollingerBands(bars, config.period, config.deviations);
-          this.line(0, `BB basis ${config.period}`, alignedData(bars, values.middle), colors.bbBasis);
-          this.line(0, 'BB upper', alignedData(bars, values.upper), colors.bbBand, 1);
-          this.line(0, 'BB lower', alignedData(bars, values.lower), colors.bbBand, 1);
+          this.line(this.mainPane(), 0, `BB basis ${config.period}`, alignedData(bars, values.middle), colors.bbBasis);
+          this.line(this.mainPane(), 0, 'BB upper', alignedData(bars, values.upper), colors.bbBand, 1);
+          this.line(this.mainPane(), 0, 'BB lower', alignedData(bars, values.lower), colors.bbBand, 1);
           break;
         }
       }
     }
 
-    // Lower panes follow the fixed numbering in PANE_INDICATORS, so toggling
-    // one on or off never reshuffles the pane beneath another indicator.
+    // Geometry pass: reuse panes in place, create missing ones as slivers, and
+    // move the new ones into the fixed PANE_INDICATORS order while they are
+    // still invisible slivers — moveTo of a grown pane would make siblings jump.
+    const added: IPaneApi<Time>[] = [];
     for (const { kind } of PANE_INDICATORS) {
       const config = configs.find((candidate) => candidate.kind === kind);
       if (config === undefined || !config.enabled) continue;
-      // A pane restored mid-animation keeps its slot; a fresh pane grows in from a sliver.
-      const reused = restored.get(kind);
-      const paneIndex = reused !== undefined && this.chart.panes().includes(reused)
-        ? this.chart.panes().indexOf(reused)
-        : this.addPane();
-      const pane = this.chart.panes()[paneIndex] as IPaneApi<Time>;
+      const reused = reuse.get(kind);
+      if (reused !== undefined) continue;
+      const pane = this.chart.addPane();
+      pane.setStretchFactor(firstRender ? PANE_STRETCH : PANE_MIN_STRETCH);
+      added.push(pane);
       this.paneByKind.set(kind, pane);
-      if (reused !== undefined) this.tweenPane(reused, PANE_STRETCH);
+    }
+    const desiredOrder = this.desiredPaneOrder();
+    for (const pane of added) {
+      const target = desiredOrder.indexOf(pane);
+      if (target > 0 && pane.paneIndex() !== target) pane.moveTo(target);
+    }
+    // Grow pass, after ordering: new panes rise from a sliver to full size, and
+    // restored panes continue from wherever their interrupted collapse left them.
+    if (!firstRender) {
+      for (const pane of added) this.tweenPane(pane, PANE_STRETCH);
+      for (const pane of restored) this.tweenPane(pane, PANE_STRETCH);
+    }
+
+    // Series pass: pane indexes are final, so series land on the right pane.
+    for (const { kind } of PANE_INDICATORS) {
+      const config = configs.find((candidate) => candidate.kind === kind);
+      if (config === undefined || !config.enabled) continue;
+      const paneIndex = this.paneByKind.get(kind)?.paneIndex() ?? 0;
       switch (config.kind) {
         case 'rsi': {
-          const series = this.line(paneIndex, `RSI ${config.period}`, alignedData(bars, calculateRsi(bars, config.period)), colors.rsi);
+          const series = this.line(this.paneByKind.get(kind) as IPaneApi<Time>, paneIndex, `RSI ${config.period}`, alignedData(bars, calculateRsi(bars, config.period)), colors.rsi);
           series.createPriceLine({ price: 30, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
           series.createPriceLine({ price: 70, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
           break;
         }
         case 'macd': {
+          const pane = this.paneByKind.get(kind) as IPaneApi<Time>;
           const values = calculateMacd(bars, config.fastPeriod, config.slowPeriod, config.signalPeriod);
           const histogram = this.chart.addSeries(HistogramSeries, { ...BASE_OPTIONS, title: 'MACD histogram' }, paneIndex);
           histogram.setData(bars.map((bar, index) => {
@@ -169,43 +215,62 @@ export class IndicatorManager {
               ? { time: bar.time }
               : { time: bar.time, value, color: value >= 0 ? colors.histUp : colors.histDown };
           }));
-          this.series.push(histogram);
-          this.line(paneIndex, 'MACD', alignedData(bars, values.macd), colors.macd);
-          this.line(paneIndex, 'Signal', alignedData(bars, values.signal), colors.signal);
+          this.entries.push({ series: histogram, pane });
+          this.line(pane, paneIndex, 'MACD', alignedData(bars, values.macd), colors.macd);
+          this.line(pane, paneIndex, 'Signal', alignedData(bars, values.signal), colors.signal);
           break;
         }
         case 'dmi': {
+          const pane = this.paneByKind.get(kind) as IPaneApi<Time>;
           const values = calculateDmi(bars, config.period);
-          this.line(paneIndex, '+DI', alignedData(bars, values.plusDi), colors.diPlus);
-          this.line(paneIndex, '-DI', alignedData(bars, values.minusDi), colors.diMinus);
-          this.line(paneIndex, `ADX ${config.period}`, alignedData(bars, values.adx), colors.adx);
+          this.line(pane, paneIndex, '+DI', alignedData(bars, values.plusDi), colors.diPlus);
+          this.line(pane, paneIndex, '-DI', alignedData(bars, values.minusDi), colors.diMinus);
+          this.line(pane, paneIndex, `ADX ${config.period}`, alignedData(bars, values.adx), colors.adx);
           break;
         }
         // relative_strength is shelved from the UI and never rendered.
       }
     }
+
+    // Collapse pass: dying panes shrink in place; removal happens at zero.
+    for (const { pane } of dying) {
+      this.tweenPane(pane, PANE_MIN_STRETCH, () => {
+        this.clearSeriesFor(pane);
+        const index = this.chart.panes().indexOf(pane);
+        if (index > 0) this.chart.removePane(index);
+      });
+    }
+
+    this.hasRendered = true;
   }
 
   dispose(): void {
     this.settle();
     this.paneByKind.clear();
     this.exiting.clear();
-    this.clearSeries();
+    this.clearSeriesExcept(new Set());
     this.removePanes(new Set());
   }
 
-  private addPane(): number {
-    const pane = this.chart.addPane();
-    pane.setStretchFactor(PANE_MIN_STRETCH);
-    this.tweenPane(pane, PANE_STRETCH);
-    return this.chart.panes().length - 1;
+  private mainPane(): IPaneApi<Time> {
+    return this.chart.panes()[0] as IPaneApi<Time>;
+  }
+
+  /** Pane 0 followed by every enabled indicator's pane in the fixed order. */
+  private desiredPaneOrder(): IPaneApi<Time>[] {
+    const order = [this.mainPane()];
+    for (const { kind } of PANE_INDICATORS) {
+      const pane = this.paneByKind.get(kind);
+      if (pane !== undefined) order.push(pane);
+    }
+    return order;
   }
 
   /** Eases a pane's stretch factor to `to` with an ease-out curve, then runs `done`. */
   private tweenPane(pane: IPaneApi<Time>, to: number, done: (() => void) | null = null): void {
     this.stopTween(pane);
     const from = pane.getStretchFactor();
-    if (from === to) {
+    if (from === to || this.reduceMotion()) {
       pane.setStretchFactor(to);
       done?.();
       return;
@@ -221,15 +286,21 @@ export class IndicatorManager {
         return;
       }
       const tween = this.tweens.find((candidate) => candidate.pane === pane);
-      if (tween !== undefined) tween.timer = setTimeout(step, PANE_TICK_MS);
+      if (tween !== undefined) {
+        tween.raf = typeof requestAnimationFrame === 'function';
+        tween.timer = tween.raf ? requestAnimationFrame(() => step()) : (setTimeout(step, PANE_TICK_MS) as unknown as number);
+      }
     };
-    this.tweens.push({ pane, to, startedAt, timer: setTimeout(step, PANE_TICK_MS), done });
+    const raf = typeof requestAnimationFrame === 'function';
+    this.tweens.push({ pane, to, startedAt, timer: raf ? requestAnimationFrame(() => step()) : (setTimeout(step, PANE_TICK_MS) as unknown as number), raf, done });
   }
 
   private stopTween(pane: IPaneApi<Time>): void {
     const index = this.tweens.findIndex((candidate) => candidate.pane === pane);
     if (index !== -1) {
-      clearTimeout(this.tweens[index]?.timer);
+      const tween = this.tweens[index] as PaneTween;
+      if (tween.raf) cancelAnimationFrame(tween.timer);
+      else clearTimeout(tween.timer);
       this.tweens.splice(index, 1);
     }
   }
@@ -239,28 +310,47 @@ export class IndicatorManager {
     const pending = [...this.tweens];
     this.tweens = [];
     for (const tween of pending) {
-      clearTimeout(tween.timer);
+      if (tween.raf) cancelAnimationFrame(tween.timer);
+      else clearTimeout(tween.timer);
       tween.pane.setStretchFactor(tween.to);
       tween.done?.();
     }
   }
 
+  private reduceMotion(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
   private line(
-    pane: number,
+    pane: IPaneApi<Time>,
+    paneIndex: number,
     title: string,
     data: IndicatorLineData[],
     color: string,
     lineWidth: LineWidth = 2,
   ): ISeriesApi<'Line'> {
-    const series = this.chart.addSeries(LineSeries, { ...BASE_OPTIONS, title, color, lineWidth }, pane);
+    const series = this.chart.addSeries(LineSeries, { ...BASE_OPTIONS, title, color, lineWidth }, paneIndex);
     series.setData(data);
-    this.series.push(series);
+    this.entries.push({ series, pane });
     return series;
   }
 
-  private clearSeries(): void {
-    for (const series of this.series) this.chart.removeSeries(series);
-    this.series = [];
+  private clearSeriesExcept(keep: ReadonlySet<IPaneApi<Time>>): void {
+    const survivors: SeriesEntry[] = [];
+    for (const entry of this.entries) {
+      if (keep.has(entry.pane)) survivors.push(entry);
+      else this.chart.removeSeries(entry.series);
+    }
+    this.entries = survivors;
+  }
+
+  private clearSeriesFor(pane: IPaneApi<Time>): void {
+    const survivors: SeriesEntry[] = [];
+    for (const entry of this.entries) {
+      if (entry.pane === pane) this.chart.removeSeries(entry.series);
+      else survivors.push(entry);
+    }
+    this.entries = survivors;
   }
 
   private removePanes(skip: ReadonlySet<IPaneApi<Time>>): void {

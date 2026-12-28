@@ -20,6 +20,14 @@ function chartFake() {
       const pane = {
         setStretchFactor: vi.fn((factor: number) => { stretch = factor; }),
         getStretchFactor: vi.fn(() => stretch),
+        paneIndex: vi.fn(() => panes.indexOf(pane)),
+        moveTo: vi.fn((target: number) => {
+          const current = panes.indexOf(pane);
+          if (current !== target) {
+            panes.splice(current, 1);
+            panes.splice(target, 0, pane);
+          }
+        }),
       };
       panes.push(pane);
       return pane;
@@ -90,6 +98,8 @@ describe('IndicatorManager', () => {
 describe('IndicatorManager pane animations', () => {
   const configsFor = (rsiEnabled: boolean) =>
     DEFAULT_INDICATORS.map((indicator) => ({ ...indicator, enabled: indicator.kind === 'rsi' && rsiEnabled }));
+  const configsAll = (enabled: Record<string, boolean>) =>
+    DEFAULT_INDICATORS.map((indicator) => ({ ...indicator, enabled: enabled[indicator.kind] ?? false }));
 
   it('grows a new pane in from a sliver to its resting stretch factor', () => {
     vi.useFakeTimers();
@@ -99,10 +109,18 @@ describe('IndicatorManager pane animations', () => {
 
       manager.update(configsFor(true), bars);
       const pane = fake.panes[1] as { getStretchFactor(): number };
-      expect(pane.getStretchFactor()).toBeLessThan(0.1);
+      // First render places panes at full size — nothing animates on page load.
+      expect(pane.getStretchFactor()).toBeCloseTo(0.65, 5);
+
+      // Fully collapsed, then re-enabled: the fresh pane grows from a sliver.
+      manager.update(configsFor(false), bars);
+      vi.advanceTimersByTime(300);
+      manager.update(configsFor(true), bars);
+      const regrown = fake.panes[1] as unknown as { getStretchFactor(): number };
+      expect(regrown.getStretchFactor()).toBeLessThan(0.1);
 
       vi.advanceTimersByTime(300);
-      expect(pane.getStretchFactor()).toBeCloseTo(0.65, 5);
+      expect(regrown.getStretchFactor()).toBeCloseTo(0.65, 5);
       expect(fake.panes).toHaveLength(2);
     } finally {
       vi.useRealTimers();
@@ -150,5 +168,44 @@ describe('IndicatorManager pane animations', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps a stable sibling pane in place while another pane collapses', () => {
+    vi.useFakeTimers();
+    try {
+      const fake = chartFake();
+      const manager = new IndicatorManager(fake.chart);
+      const bothOn = configsAll({ rsi: true, dmi: true });
+      const dmiOnly = configsAll({ rsi: false, dmi: true });
+
+      manager.update(bothOn, bars);
+      vi.advanceTimersByTime(300);
+      const dmiPane = fake.panes[2];
+
+      // RSI (pane 1) collapses; the DMI pane below must keep its element, not
+      // be torn down and re-appended below the dying pane.
+      manager.update(dmiOnly, bars);
+      expect(fake.panes).toHaveLength(3);
+      expect(fake.panes[2]).toBe(dmiPane);
+      vi.advanceTimersByTime(300);
+      expect(fake.panes).toHaveLength(2);
+      expect(fake.panes[1]).toBe(dmiPane); // pulled up by the collapse, same element
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('moves a newly added pane into the fixed order instead of appending it out of place', () => {
+    const fake = chartFake();
+    const manager = new IndicatorManager(fake.chart);
+
+    manager.update(configsAll({ dmi: true }), bars);
+    const dmiPane = fake.panes[1];
+
+    // RSI is pane 2 in the fixed numbering, so it belongs ABOVE DMI (pane 3).
+    manager.update(configsAll({ dmi: true, rsi: true }), bars);
+    expect(fake.panes).toHaveLength(3);
+    expect(fake.panes[1]).not.toBe(dmiPane); // the new RSI pane
+    expect(fake.panes[2]).toBe(dmiPane);
   });
 });
