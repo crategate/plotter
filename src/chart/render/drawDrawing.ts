@@ -159,14 +159,16 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
   const left = Math.max(0, Math.min(pa.x ?? 0, pb.x ?? 0));
   const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.5);
   if (frame.phase === 'geometry' && pa.x !== null && pb.x !== null) {
-    // Shaded bands between consecutive levels, the way TradingView fills a retracement.
-    const fill = fillOf(drawing, color, 0.08);
+    // Band fills default OFF — a translucent wash across the chart reads as fog.
+    // Picking a Fill color in the style editor enables them (8% until the slider says otherwise).
+    const fillColor = drawing.style?.fill ?? color;
+    const fillAlpha = drawing.style?.fillOpacity ?? (drawing.style?.fill !== undefined ? 0.08 : 0);
     for (let index = 0; index < drawing.levels.length - 1; index++) {
       const top = pa.y + drawing.levels[index]! * (pb.y - pa.y);
       const bottom = pa.y + drawing.levels[index + 1]! * (pb.y - pa.y);
-      if (Math.abs(bottom - top) < 1) continue;
-      frame.ctx.globalAlpha = fill.alpha;
-      frame.ctx.fillStyle = fill.color;
+      if (Math.abs(bottom - top) < 1 || fillAlpha <= 0) continue;
+      frame.ctx.globalAlpha = fillAlpha;
+      frame.ctx.fillStyle = fillColor;
       frame.ctx.fillRect(left, Math.min(top, bottom), frame.width - left, Math.abs(bottom - top));
       frame.ctx.globalAlpha = 1;
     }

@@ -33,6 +33,18 @@ export function chartThemeOptions(palette: ChartPalette) {
 }
 
 export function candleThemeOptions(palette: ChartPalette) {
+  if (palette.hollow === true) {
+    // Transparent bodies with colored borders and wicks — a genuinely different chart look.
+    return {
+      upColor: 'rgba(0,0,0,0)',
+      downColor: 'rgba(0,0,0,0)',
+      borderUpColor: palette.up,
+      borderDownColor: palette.down,
+      wickUpColor: palette.up,
+      wickDownColor: palette.down,
+      borderVisible: true,
+    };
+  }
   return { upColor: palette.up, downColor: palette.down, wickUpColor: palette.up, wickDownColor: palette.down, borderVisible: false };
 }
 

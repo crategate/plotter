@@ -46,7 +46,7 @@ const DEFAULT_FILL_OPACITY: Record<DrawingKind, number> = {
   horizontal_line: 0,
   vertical_line: 0,
   trendline: 0,
-  fib_retracement: 0.08,
+  fib_retracement: 0,
   fib_timezone: 0,
   measure: 0.18,
   harmonic_xabcd: 0.16,
