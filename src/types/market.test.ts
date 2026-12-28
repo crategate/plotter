@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chartTitle, isTimeframe, TIMEFRAME_LABELS, TIMEFRAME_SECONDS, type Timeframe } from './market';
+import { chartStateFromQuery, chartTitle, chartUrlQuery, isTimeframe, TIMEFRAME_LABELS, TIMEFRAME_SECONDS, type Timeframe } from './market';
 
 describe('chartTitle', () => {
   it('is the bare ticker, one space, and the compact chart label — nothing else', () => {
@@ -17,6 +17,27 @@ describe('chartTitle', () => {
       expect(label).toMatch(/^(?:[0-9]+[MH]|D)$/);
       expect(chartTitle('GME', timeframe)).toBe(`GME ${label}`);
     }
+  });
+});
+
+describe('per-tab chart state in the URL', () => {
+  it('round-trips symbol and timeframe', () => {
+    for (const timeframe of Object.keys(TIMEFRAME_SECONDS) as Timeframe[]) {
+      const query = new URLSearchParams(chartUrlQuery('BTCUSD', timeframe));
+      expect(chartStateFromQuery(query)).toEqual({ symbol: 'BTCUSD', timeframe });
+    }
+  });
+
+  it('encodes odd tickers safely and uppercases them back', () => {
+    const query = new URLSearchParams(chartUrlQuery('bp_usdc', '1h'));
+    expect(chartStateFromQuery(query)?.symbol).toBe('BP_USDC');
+  });
+
+  it('rejects missing, unknown, or malformed state so the tab boots onto the default chart', () => {
+    expect(chartStateFromQuery(new URLSearchParams())).toBeNull();
+    expect(chartStateFromQuery(new URLSearchParams('?symbol=GME&tf=2h'))).toBeNull();
+    expect(chartStateFromQuery(new URLSearchParams('?symbol=GME'))).toBeNull();
+    expect(chartStateFromQuery(new URLSearchParams('?tf=1h'))).toBeNull();
   });
 });
 

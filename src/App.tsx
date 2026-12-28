@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ChartCanvas } from './chart/ChartCanvas';
 import { INSTRUMENTS } from './data/instruments';
 import { type ChartCommands, useHotkeys } from './hotkeys/useHotkeys';
-import { chartTitle } from './types/market';
+import { chartStateFromQuery, chartTitle, chartUrlQuery } from './types/market';
 import { createWorkspaceRepository } from './storage';
 import { bindWorkspacePersistence } from './storage/persistWorkspace';
 import { useWorkspaceStore } from './store/workspaceStore';
@@ -37,14 +37,24 @@ export default function App() {
 
   // Local-first persistence. Swapping createWorkspaceRepository() for a hosted backend is the whole deploy step.
   useEffect(() => {
-    const symbolParam = new URLSearchParams(window.location.search).get('symbol');
+    const query = new URLSearchParams(window.location.search);
+    const chartState = chartStateFromQuery(query);
+    const symbolParam = chartState?.symbol ?? query.get('symbol');
+    const timeframeParam = chartState?.timeframe;
     return bindWorkspacePersistence(useWorkspaceStore, createWorkspaceRepository(), 400, window, () => {
-      // ?symbol=NVDA boots a window straight onto a chart, so the hotkey can open two symbols at once.
+      // ?symbol=NVDA&tf=1m boots a tab straight onto that chart, so every
+      // Firefox tab carries its own independent chart state.
       if (symbolParam !== null && INSTRUMENTS.some((instrument) => instrument.symbol === symbolParam)) {
         useWorkspaceStore.getState().setSymbol(symbolParam);
       }
+      if (timeframeParam !== undefined) useWorkspaceStore.getState().setTimeframe(timeframeParam);
     });
   }, []);
+
+  // Keep the URL pinned to the chart this tab shows, so tabs stay independent.
+  useEffect(() => {
+    window.history.replaceState(null, '', chartUrlQuery(symbol, timeframe));
+  }, [symbol, timeframe]);
 
   return (
     <div className="flex h-screen flex-col bg-[var(--pl-bg)] text-[var(--pl-text)]">

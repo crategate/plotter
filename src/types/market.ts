@@ -30,6 +30,25 @@ export function chartTitle(symbol: string, timeframe: Timeframe): string {
   return `${symbol} ${TIMEFRAME_LABELS[timeframe]}`;
 }
 
+/**
+ * Per-tab app state lives in the URL (?symbol=GME&tf=1m), so every Firefox
+ * tab holds an independent chart: flipping tabs flips symbol/timeframe, and
+ * a reload or session restore boots straight back onto the same chart.
+ */
+export function chartUrlQuery(symbol: string, timeframe: Timeframe): string {
+  return `?symbol=${encodeURIComponent(symbol)}&tf=${timeframe}`;
+}
+
+/** The chart state encoded in a URL's query, or null for a non-chart URL. */
+export function chartStateFromQuery(
+  query: Readonly<URLSearchParams>,
+): { symbol: string; timeframe: Timeframe } | null {
+  const symbol = query.get('symbol');
+  const timeframe = query.get('tf');
+  if (symbol === null || timeframe === null || !isTimeframe(timeframe)) return null;
+  return { symbol: symbol.toUpperCase(), timeframe };
+}
+
 export interface Candle {
   time: UTCTimestamp;
   open: number;
