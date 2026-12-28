@@ -5,7 +5,6 @@ import { type ChartCommands, useHotkeys } from './hotkeys/useHotkeys';
 import { createWorkspaceRepository } from './storage';
 import { bindWorkspacePersistence } from './storage/persistWorkspace';
 import { useWorkspaceStore } from './store/workspaceStore';
-import { applyThemeVars, paletteFor } from './theme/palettes';
 import { SelectionBar } from './ui/SelectionBar';
 import { Toolbar } from './ui/Toolbar';
 import { Watchlist } from './ui/Watchlist';
@@ -14,28 +13,17 @@ export default function App() {
   const controllerRef = useRef<ChartCommands | null>(null);
   useHotkeys(controllerRef);
 
-  // Theme vars live on <html>; this re-applies on every theme change and drives daily rotation.
+  // Daily rotation ticks over at 03:00 local time. The chart itself re-themes via ChartCanvas.
   useEffect(() => {
-    const apply = (themeId: string) => applyThemeVars(document.documentElement, paletteFor(themeId));
-    apply(useWorkspaceStore.getState().themeId);
-    const unsubscribe = useWorkspaceStore.subscribe((state, prev) => {
-      if (state.themeId !== prev.themeId) apply(state.themeId);
-    });
-    let lastDay = new Date().toDateString();
+    const bucketOf = (): string => new Date(Date.now() - 3 * 3_600_000).toDateString();
+    let lastBucket = bucketOf();
     const timer = setInterval(() => {
-      const today = new Date().toDateString();
+      const bucket = bucketOf();
       const state = useWorkspaceStore.getState();
-      if (state.themeRotation && today !== lastDay) {
-        lastDay = today;
-        state.advanceDailyTheme();
-      } else {
-        lastDay = today;
-      }
+      if (state.themeRotation && bucket !== lastBucket) state.advanceDailyTheme();
+      lastBucket = bucket;
     }, 60_000);
-    return () => {
-      unsubscribe();
-      clearInterval(timer);
-    };
+    return () => clearInterval(timer);
   }, []);
 
   // Local-first persistence. Swapping createWorkspaceRepository() for a hosted backend is the whole deploy step.
@@ -59,14 +47,6 @@ export default function App() {
         </main>
         <Watchlist />
       </div>
-      <footer className="border-t border-[var(--pl-border)] px-3 py-1 text-[11px] text-[var(--pl-muted)]">
-        Charts by{' '}
-        <a href="https://www.tradingview.com/" className="underline hover:text-[var(--pl-text)]">
-          TradingView
-        </a>{' '}
-        Lightweight Charts (Apache-2.0)
-        <span className="ml-2">Stocks: Alpaca IEX · Crypto: Backpack · Bonds: FRED</span>
-      </footer>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { CandlestickSeries, createChart, type Logical, type ISeriesApi } from 'lightweight-charts';
+import { CandlestickSeries, LineSeries, createChart, type Logical, type ISeriesApi } from 'lightweight-charts';
 import { useEffect, useMemo, useRef } from 'react';
 import {
   createAxisLineDrawing,
@@ -10,7 +10,7 @@ import type { Candle } from '../types/market';
 import { DrawingsPrimitive } from '../chart/primitives/DrawingsPrimitive';
 import { candleThemeOptions, chartThemeOptions } from '../chart/ChartCanvas';
 import { generateMockBars } from '../data/mockDatafeed';
-import { applyThemeVars, PALETTES, paletteFor, type ChartPalette } from '../theme/palettes';
+import { indicatorColorsFor, PALETTES, paletteFor, type ChartPalette } from '../theme/palettes';
 
 const GALLERY_SCOPE = { symbol: 'BTCUSD', workspaceId: 'gallery', ownerId: 'local' };
 
@@ -20,6 +20,15 @@ const WATCHLIST_ROWS = [
   { symbol: 'BTCUSD', price: '67,412', changePercent: 2.41 },
   { symbol: 'SPY', price: '581.10', changePercent: -0.32 },
 ];
+
+function simpleMovingAverage(bars: readonly Candle[], period: number): { time: Candle['time']; value: number }[] {
+  return bars.map((bar, index) => {
+    if (index < period - 1) return { time: bar.time, value: Number.NaN };
+    let sum = 0;
+    for (let cursor = index - period + 1; cursor <= index; cursor++) sum += bars[cursor]!.close;
+    return { time: bar.time, value: sum / period };
+  });
+}
 
 /** Static trendline + fib + horizontal line, so every card shows fills, strokes and labels. */
 function sampleDrawings(bars: Candle[]): Drawing[] {
@@ -41,9 +50,10 @@ function sampleDrawings(bars: Candle[]): Drawing[] {
   ];
 }
 
-function Legend({ last, previous }: { last: Candle; previous: Candle }) {
+function Legend({ last, previous, palette }: { last: Candle; previous: Candle; palette: ChartPalette }) {
   const rising = last.close >= previous.close;
-  const color = rising ? 'var(--pl-up)' : 'var(--pl-down)';
+  const color = rising ? palette.up : palette.down;
+  const colors = indicatorColorsFor(palette);
   const format = (value: number): string => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
   return (
     <div className="pointer-events-none absolute left-2 top-1.5 text-[11px] font-medium text-[var(--pl-text)]">
@@ -52,19 +62,19 @@ function Legend({ last, previous }: { last: Candle; previous: Candle }) {
         O <span className="tabular-nums">{format(last.open)}</span> H <span className="tabular-nums">{format(last.high)}</span> L{' '}
         <span className="tabular-nums">{format(last.low)}</span> C <span className="tabular-nums">{format(last.close)}</span>
       </span>
+      <span className="ml-2" style={{ color: colors.maFast }}>MA 20</span>
+      <span className="ml-1.5" style={{ color: colors.maMid }}>MA 50</span>
     </div>
   );
 }
 
 function ThemeCard({ palette, standalone }: { palette: ChartPalette; standalone: boolean }) {
-  const hostRef = useRef<HTMLDivElement>(null);
   const chartHostRef = useRef<HTMLDivElement>(null);
   const bars = useMemo(() => generateMockBars('BTCUSD', '1h', 140), []);
 
   useEffect(() => {
     const chartHost = chartHostRef.current;
     if (chartHost === null) return;
-    applyThemeVars(hostRef.current, palette);
 
     const chart = createChart(chartHost, {
       autoSize: true,
@@ -74,6 +84,26 @@ function ThemeCard({ palette, standalone }: { palette: ChartPalette; standalone:
       ...candleThemeOptions(palette),
       priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
     });
+    const colors = indicatorColorsFor(palette);
+    const maFast = chart.addSeries(LineSeries, {
+      color: colors.maFast,
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+      title: 'MA 20',
+    });
+    maFast.setData(simpleMovingAverage(bars, 20).filter((point) => Number.isFinite(point.value)));
+    const maMid = chart.addSeries(LineSeries, {
+      color: colors.maMid,
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+      title: 'MA 50',
+    });
+    maMid.setData(simpleMovingAverage(bars, 50).filter((point) => Number.isFinite(point.value)));
+
     const primitive = new DrawingsPrimitive();
     series.attachPrimitive(primitive);
     primitive.setTheme(palette);
@@ -89,7 +119,6 @@ function ThemeCard({ palette, standalone }: { palette: ChartPalette; standalone:
 
   return (
     <div
-      ref={hostRef}
       className={`flex flex-col overflow-hidden bg-[var(--pl-bg)] ${
         standalone ? 'h-screen w-screen' : 'h-[430px] rounded-lg border border-[var(--pl-border)]'
       }`}
@@ -129,7 +158,7 @@ function ThemeCard({ palette, standalone }: { palette: ChartPalette; standalone:
 
         <div className="relative min-w-0 flex-1">
           <div ref={chartHostRef} className="h-full w-full" />
-          <Legend last={bars.at(-1)!} previous={bars.at(-2)!} />
+          <Legend last={bars.at(-1)!} previous={bars.at(-2)!} palette={palette} />
         </div>
 
         <div className="w-36 shrink-0 border-l border-[var(--pl-border)] bg-[var(--pl-panel)] text-[10px]">
@@ -148,7 +177,10 @@ function ThemeCard({ palette, standalone }: { palette: ChartPalette; standalone:
               >
                 <span className={`font-medium ${active ? 'text-[var(--pl-accent)]' : 'text-[var(--pl-text)]'}`}>{row.symbol}</span>
                 <span className="tabular-nums text-[var(--pl-text)]">{row.price}</span>
-                <span className="w-10 text-right tabular-nums" style={{ color: rising ? 'var(--pl-up)' : 'var(--pl-down)' }}>
+                <span
+                  className="w-10 text-right tabular-nums"
+                  style={{ color: rising ? palette.up : palette.down }}
+                >
                   {rising ? '+' : ''}
                   {row.changePercent.toFixed(2)}%
                 </span>
@@ -169,7 +201,7 @@ function ThemeCard({ palette, standalone }: { palette: ChartPalette; standalone:
   );
 }
 
-/** One full mockup card per palette, each rendered live with the real chart stack. */
+/** One full mockup card per palette: fixed app chrome, themed chart content. */
 export function ThemeGallery() {
   const only = useMemo(() => new URLSearchParams(window.location.search).get('only'), []);
   if (only !== null) return <ThemeCard palette={paletteFor(only)} standalone />;
@@ -177,11 +209,11 @@ export function ThemeGallery() {
   return (
     <div className="min-h-screen bg-[var(--pl-bg)] text-[var(--pl-text)]">
       <header className="border-b border-[var(--pl-border)] bg-[var(--pl-panel)] px-5 py-4">
-        <h1 className="text-lg font-semibold tracking-tight">Theme gallery — {PALETTES.length} looks</h1>
+        <h1 className="text-lg font-semibold tracking-tight">Chart theme renderings — {PALETTES.length} looks</h1>
         <p className="mt-1 max-w-3xl text-xs text-[var(--pl-muted)]">
-          Each card is a live mockup of the charting view rendered with that palette: toolbar, drawing rail, candles,
-          fib fills, axis and watchlist. Tell me which ids you want kept. Switch in-app with Shift+T or the Theme menu;
-          append <code className="rounded bg-[var(--pl-accent-soft)] px-1">?only=&lt;id&gt;</code> to see one full-screen.
+          Each card shows how that palette themes the chart itself — background, grid, candles, moving averages,
+          fib fills and drawings — against the fixed app chrome. Tell me which ids you want kept. Append{' '}
+          <code className="rounded bg-[var(--pl-accent-soft)] px-1">?only=&lt;id&gt;</code> to see one full-screen.
         </p>
       </header>
       <main className="grid gap-4 p-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(540px, 1fr))' }}>

@@ -302,6 +302,15 @@ export function Watchlist() {
           ))
         )}
       </div>
+
+      {/* Apache-2.0 attribution: required somewhere in the UI, kept off the chart. */}
+      <div className="border-t border-[var(--pl-border)] px-3 py-1 text-[10px] text-[var(--pl-muted)]">
+        Charts by{' '}
+        <a href="https://www.tradingview.com/" className="underline hover:text-[var(--pl-text)]">
+          TradingView
+        </a>{' '}
+        Lightweight Charts
+      </div>
     </aside>
   );
 }

@@ -3,6 +3,7 @@ import {
   DEFAULT_DRAW_COLORS,
   DEFAULT_THEME_ID,
   drawingColorsFor,
+  indicatorColorsFor,
   nextThemeId,
   PALETTES,
   paletteFor,
@@ -38,10 +39,31 @@ describe('palettes', () => {
     expect(nextThemeId('unknown-id')).toBe(PALETTES[0]!.id);
   });
 
-  it('picks a deterministic theme per day that advances day by day', () => {
+  it('picks a deterministic theme per theme-day, rolling over at 03:00 local', () => {
     const day = new Date('2026-01-05T00:00:00');
     expect(themeIdForDate(day)).toBe(themeIdForDate(day));
     expect(themeIdForDate(day)).not.toBe(themeIdForDate(new Date(day.getTime() + 86_400_000)));
+
+    // 02:59 still belongs to the previous theme-day; 03:01 starts the next one.
+    const before = themeIdForDate(new Date('2026-01-05T02:59:00'));
+    expect(before).toBe(themeIdForDate(new Date('2026-01-04T23:00:00')));
+    expect(themeIdForDate(new Date('2026-01-05T03:01:00'))).not.toBe(before);
+  });
+
+  it('derives indicator colors from the palette and honors explicit overrides', () => {
+    const tv = paletteFor('tv-dark');
+    const colors = indicatorColorsFor(tv);
+    expect(colors.macd).toBe(tv.accent);
+    expect(colors.signal).toBe('#f59e0b');
+    expect(colors.histUp).toBe(`${tv.up}80`);
+    expect(colors.histDown).toBe(`${tv.down}80`);
+    expect(colors.diPlus).toBe(tv.up);
+    expect(colors.diMinus).toBe(tv.down);
+    expect(colors.guide).toBe(tv.grid);
+
+    const custom = indicatorColorsFor({ ...tv, warn: '#00ff00', indicators: { macd: '#123456' } });
+    expect(custom.macd).toBe('#123456');
+    expect(custom.signal).toBe('#00ff00');
   });
 
   it('derives drawing colors from a palette, with a readable selection amber on light themes', () => {

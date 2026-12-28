@@ -17,13 +17,13 @@ interface ToolItem {
 
 const TOOLS: readonly ToolItem[] = [
   { id: 'select', label: 'Select', action: 'tool_select' },
-  { id: 'horizontal_line', label: 'Horizontal Line', action: 'tool_horizontal_line' },
-  { id: 'vertical_line', label: 'Vertical Line', action: 'tool_vertical_line' },
-  { id: 'trendline', label: 'Trendline', action: 'tool_trendline' },
-  { id: 'fib_retracement', label: 'Fib Retracement', action: 'tool_fib_retracement' },
-  { id: 'fib_timezone', label: 'Fib Timezone', action: 'tool_fib_timezone' },
+  { id: 'horizontal_line', label: 'H-Line', action: 'tool_horizontal_line' },
+  { id: 'vertical_line', label: 'V-Line', action: 'tool_vertical_line' },
+  { id: 'trendline', label: 'Trend', action: 'tool_trendline' },
+  { id: 'fib_retracement', label: 'Fib', action: 'tool_fib_retracement' },
+  { id: 'fib_timezone', label: 'Fib TZ', action: 'tool_fib_timezone' },
   { id: 'measure', label: 'Measure', action: 'tool_measure' },
-  { id: 'harmonic_xabcd', label: 'Harmonic', action: 'tool_harmonic_xabcd' },
+  { id: 'harmonic_xabcd', label: 'Harm XABCD', action: 'tool_harmonic_xabcd' },
 ];
 
 const TIMEFRAMES = Object.keys(TIMEFRAME_SECONDS) as Timeframe[];
@@ -142,14 +142,14 @@ export function Toolbar() {
           disabled={tool.disabled !== undefined}
           title={tool.disabled ?? (tool.action !== undefined ? tooltipFor(tool.label, tool.action) : tool.label)}
           onClick={() => useWorkspaceStore.getState().setActiveTool(tool.id)}
-          className={`rounded border px-2 py-1 ${
+          className={`flex flex-col items-center rounded border px-1.5 py-0.5 leading-tight ${
             tool.id === activeTool
               ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
               : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
           } disabled:cursor-not-allowed disabled:opacity-40`}
         >
-          {tool.label}
-          {tool.action !== undefined && <kbd className="ml-1.5 text-[10px] text-[var(--pl-muted)]">{badgeFor(tool.action)}</kbd>}
+          <span>{tool.label}</span>
+          {tool.action !== undefined && <kbd className="text-[9px] text-[var(--pl-muted)]">{badgeFor(tool.action)}</kbd>}
         </button>
       ))}
 
@@ -157,14 +157,14 @@ export function Toolbar() {
         type="button"
         title={tooltipFor('Toggle magnet', 'toggle_magnet')}
         onClick={() => useWorkspaceStore.getState().toggleMagnet()}
-        className={`rounded border px-2 py-1 ${
+        className={`flex flex-col items-center rounded border px-1.5 py-0.5 leading-tight ${
           magnetMode === 'on'
             ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
             : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
         }`}
       >
-        Magnet
-        <kbd className="ml-1.5 text-[10px] text-[var(--pl-muted)]">{badgeFor('toggle_magnet')}</kbd>
+        <span>Magnet</span>
+        <kbd className="text-[9px] text-[var(--pl-muted)]">{badgeFor('toggle_magnet')}</kbd>
       </button>
 
       <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />
@@ -206,14 +206,14 @@ export function Toolbar() {
         type="button"
         title={tooltipFor('Watchlist', 'toggle_watchlist')}
         onClick={() => useWorkspaceStore.getState().toggleWatchlist()}
-        className={`rounded border px-2 py-1 ${
+        className={`flex flex-col items-center rounded border px-1.5 py-0.5 leading-tight ${
           watchlistOpen
             ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
             : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
         }`}
       >
-        Watchlist
-        <kbd className="ml-1.5 text-[10px] text-[var(--pl-muted)]">{badgeFor('toggle_watchlist')}</kbd>
+        <span>Watchlist</span>
+        <kbd className="text-[9px] text-[var(--pl-muted)]">{badgeFor('toggle_watchlist')}</kbd>
       </button>
     </header>
   );

@@ -47,10 +47,12 @@ Controller and primitive tests run in Node against the fakes in `src/test/chartF
 - Keep files small and cohesive, so an edit reads one to three files.
 
 ## Themes
-- `src/theme/palettes.ts` is the single source of truth. UI reads `--pl-*` CSS vars written by `applyThemeVars` (on `<html>` for the app, on each card in the gallery); the chart + drawing canvas read the palette object directly.
-- Theme state is durable in the workspace snapshot (`themeId`, `themeRotation`, schema v3). A manual pick turns rotation off; `advanceDailyTheme` is the midnight tick that keeps it on.
-- Per-drawing overrides (`Drawing.style`: line/fill/text/fillOpacity/lineWidth) beat the theme; absent keys follow it. `parseDrawingStyle` re-validates at the storage boundary.
-- Gallery: `http://localhost:5199/?gallery=1` renders one live mockup card per palette; `?only=<id>` shows one full-screen. Renderings also saved in `~/Pictures/plotter-themes/`.
+- `src/theme/palettes.ts` is the single source of truth. Palettes theme CHART CONTENT only — background, grid, axes, candles, indicator lines (`indicatorColorsFor`) and drawings. App chrome is fixed neutral (`CHROME` + `applyChromeVars`, applied once at boot in `main.tsx`).
+- Chart + drawings re-theme imperatively inside ChartCanvas's store subscription (chart.applyOptions + primitive.setTheme + indicators.setTheme/update). Never a React re-render.
+- Theme state is durable in the workspace snapshot (`themeId`, `themeRotation`, schema v3). A manual pick turns rotation off; `advanceDailyTheme` is the tick. The theme-day rolls over at 03:00 local (`themeIdForDate`).
+- Per-drawing overrides (`Drawing.style`: line/fill/text/fillOpacity/lineWidth) beat the theme; absent keys follow it. `parseDrawingStyle` re-validates at the storage boundary. Indicator `config.color` is schema-retained but palette colors win at render.
+- Gallery: `http://localhost:5199/?gallery=1` renders one live mockup per palette; `?only=<id>` shows one full-screen. Renderings saved in `~/Pictures/plotter-themes/`.
+- Attribution: chart `attributionLogo: false`; the required Apache-2.0 notice is the small link at the bottom of the Watchlist.
 
 ## Desktop Integration
 - Dev/preview server is pinned to port 5199 (`vite.config.ts`, strictPort) — the launcher deep-links it.

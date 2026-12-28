@@ -24,6 +24,10 @@ export interface ChartPalette {
   accent: string;
   /** Secondary accent: harmonic patterns, extra emphasis. Falls back to `accent`. */
   accent2?: string;
+  /** Warm amber/orange used for signal, ADX and the mid moving average. */
+  warn?: string;
+  /** Per-indicator color overrides; unset entries fall back to derived defaults. */
+  indicators?: Partial<IndicatorColors>;
   /** Bullish / bearish. Candles, wicks, measure, watchlist changes. */
   up: string;
   down: string;
@@ -398,6 +402,53 @@ export const PALETTES: readonly ChartPalette[] = [
 
 export const DEFAULT_THEME_ID = 'tv-dark';
 
+/**
+ * Indicator line colors. The defaults derive from the palette so every theme
+ * reads coherently; a palette can override any entry.
+ */
+export interface IndicatorColors {
+  maFast: string;
+  maMid: string;
+  maSlow: string;
+  ema: string;
+  bbBand: string;
+  bbBasis: string;
+  rsi: string;
+  macd: string;
+  signal: string;
+  histUp: string;
+  histDown: string;
+  diPlus: string;
+  diMinus: string;
+  adx: string;
+  rs: string;
+  /** RSI 30/70 guide lines. */
+  guide: string;
+}
+
+export function indicatorColorsFor(palette: ChartPalette): IndicatorColors {
+  const ind = palette.indicators ?? {};
+  const warn = palette.warn ?? '#f59e0b';
+  return {
+    maFast: ind.maFast ?? palette.accent,
+    maMid: ind.maMid ?? warn,
+    maSlow: ind.maSlow ?? palette.accent2 ?? palette.accent,
+    ema: ind.ema ?? palette.accent,
+    bbBand: ind.bbBand ?? palette.muted,
+    bbBasis: ind.bbBasis ?? palette.accent,
+    rsi: ind.rsi ?? palette.accent2 ?? palette.accent,
+    macd: ind.macd ?? palette.accent,
+    signal: ind.signal ?? warn,
+    histUp: `${palette.up}80`,
+    histDown: `${palette.down}80`,
+    diPlus: ind.diPlus ?? palette.up,
+    diMinus: ind.diMinus ?? palette.down,
+    adx: ind.adx ?? warn,
+    rs: ind.rs ?? palette.up,
+    guide: palette.grid,
+  };
+}
+
 /** Resolves a stored id, falling back to the default when a palette no longer exists. */
 export function paletteFor(themeId: string | undefined): ChartPalette {
   return PALETTES.find((palette) => palette.id === themeId) ?? PALETTES[0];
@@ -410,10 +461,14 @@ export function nextThemeId(themeId: string): string {
   return PALETTES[next]!.id;
 }
 
-/** The theme for a calendar day, cycling through every palette. Pure so tests can pin dates. */
+/** The theme for a theme-day, which rolls over at 03:00 local time, not midnight. Pure enough for tests via local dates. */
 export function themeIdForDate(date: Date): string {
-  const days = Math.floor(date.getTime() / 86_400_000);
-  return PALETTES[days % PALETTES.length]!.id;
+  // Shift the WALL CLOCK back 3 hours, then bucket by that civil calendar
+  // date. Timestamp-based flooring leaks through UTC offsets (e.g. PST puts
+  // 9pm into the next UTC day).
+  const shifted = new Date(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours() - 3);
+  const civilDay = Math.floor(Date.UTC(shifted.getFullYear(), shifted.getMonth(), shifted.getDate()) / 86_400_000);
+  return PALETTES[civilDay % PALETTES.length]!.id;
 }
 
 /** Canvas drawing colors derived from a palette. */
@@ -447,26 +502,39 @@ export function drawingColorsFor(palette: ChartPalette): DrawingColors {
 }
 
 /**
- * Writes the CSS custom properties the UI reads (`--pl-*`). Called on
- * `document.documentElement` for the app and on each gallery card wrapper so a
- * card can preview a theme different from the active one.
+ * The app chrome (toolbar, watchlist, menus) is fixed neutral dark on purpose:
+ * palettes theme the chart content — background, grid, candles, indicators and
+ * drawings — not the web UI.
  */
-export function applyThemeVars(target: HTMLElement | null, palette: ChartPalette): void {
+export const CHROME = {
+  bg: '#131722',
+  panel: '#1e222d',
+  panelHover: '#2a2e39',
+  border: '#2a2e39',
+  text: '#d1d4dc',
+  muted: '#787b86',
+  accent: '#2962ff',
+  up: '#26a69a',
+  down: '#ef5350',
+} as const;
+
+/** Writes the fixed chrome `--pl-*` variables once, at boot. */
+export function applyChromeVars(target: HTMLElement | null): void {
   if (target === null) return;
   const style = target.style;
-  style.setProperty('--pl-bg', palette.bg);
-  style.setProperty('--pl-panel', palette.panel);
-  style.setProperty('--pl-panel-hover', palette.panelHover);
-  style.setProperty('--pl-border', palette.border);
-  style.setProperty('--pl-text', palette.text);
-  style.setProperty('--pl-muted', palette.muted);
-  style.setProperty('--pl-accent', palette.accent);
-  style.setProperty('--pl-accent-soft', `color-mix(in srgb, ${palette.accent} 16%, transparent)`);
-  style.setProperty('--pl-accent-border', `color-mix(in srgb, ${palette.accent} 45%, transparent)`);
-  style.setProperty('--pl-up', palette.up);
-  style.setProperty('--pl-up-soft', `color-mix(in srgb, ${palette.up} 16%, transparent)`);
-  style.setProperty('--pl-down', palette.down);
-  style.setProperty('--pl-down-soft', `color-mix(in srgb, ${palette.down} 16%, transparent)`);
+  style.setProperty('--pl-bg', CHROME.bg);
+  style.setProperty('--pl-panel', CHROME.panel);
+  style.setProperty('--pl-panel-hover', CHROME.panelHover);
+  style.setProperty('--pl-border', CHROME.border);
+  style.setProperty('--pl-text', CHROME.text);
+  style.setProperty('--pl-muted', CHROME.muted);
+  style.setProperty('--pl-accent', CHROME.accent);
+  style.setProperty('--pl-accent-soft', `color-mix(in srgb, ${CHROME.accent} 16%, transparent)`);
+  style.setProperty('--pl-accent-border', `color-mix(in srgb, ${CHROME.accent} 45%, transparent)`);
+  style.setProperty('--pl-up', CHROME.up);
+  style.setProperty('--pl-up-soft', `color-mix(in srgb, ${CHROME.up} 16%, transparent)`);
+  style.setProperty('--pl-down', CHROME.down);
+  style.setProperty('--pl-down-soft', `color-mix(in srgb, ${CHROME.down} 16%, transparent)`);
 }
 
 /** Canvas drawing colors used before any theme has been applied (also the test default). */

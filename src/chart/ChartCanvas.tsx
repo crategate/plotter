@@ -16,7 +16,12 @@ interface Props {
 /** Maps a palette onto the chart library's options. Option names verified against the v5 typings. */
 export function chartThemeOptions(palette: ChartPalette) {
   return {
-    layout: { background: { type: ColorType.Solid, color: palette.bg }, textColor: palette.axisText },
+    layout: {
+      background: { type: ColorType.Solid, color: palette.bg },
+      textColor: palette.axisText,
+      // Attribution lives in the watchlist footer (Apache-2.0 requires it somewhere).
+      attributionLogo: false,
+    },
     grid: { vertLines: { color: palette.grid }, horzLines: { color: palette.grid } },
     rightPriceScale: { borderColor: palette.axisBorder },
     timeScale: { borderColor: palette.axisBorder },
@@ -51,6 +56,8 @@ export function ChartCanvas({ controllerRef }: Props) {
       chart.applyOptions(chartThemeOptions(next));
       series.applyOptions(candleThemeOptions(next));
       primitive.setTheme(next);
+      indicators.setTheme(next);
+      indicators.update(useWorkspaceStore.getState().indicators, bars, benchmarks);
     };
 
     const chart: IChartApi = createChart(container, {
