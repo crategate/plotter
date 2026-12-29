@@ -51,6 +51,7 @@
    * without linear() support; the @supports block below replaces every one with
    * linear() sampled from a damped spring ODE (x'' = -k(x-1) - c·x') or analytic
    * decel/accel curves. Bare `linear` keyword is never used here. */
+  --m-cam: cubic-bezier(0.2, 1.3, 0.4, 1); /* ζ=0.44, ωn=64 rad/s → ~21% rebound of tiny recoil offset */
   --m-pop: cubic-bezier(0.3, 1.4, 0.5, 1); /* ζ=0.68, ωn=30 rad/s → 5.4% peak, settles 345ms */
   --m-soft: cubic-bezier(0.25, 1.1, 0.4, 1); /* ζ=0.80, ωn=30 rad/s → 1.5% peak, settles 293ms */
   --m-calm: cubic-bezier(0.2, 0.7, 0.25, 1); /* ζ=0.95, ωn=30 rad/s → no overshoot, 264ms */
@@ -63,6 +64,7 @@
   --d-feather: 180ms;
   --d-inhale: 170ms;
   --d-press: 120ms;
+  --d-recoil: 190ms;
   --d-theme: 350ms;
 
   /* Back-compat aliases used by index.css hover micro-surfaces — all linear(). */
@@ -105,6 +107,8 @@
 
 @supports (animation-timing-function: linear(0, 1)) {
   :root {
+    /* prettier-ignore — ζ=0.44, ωn=64 rad/s: one cam kick, one small rebound, clean settle */
+    --m-cam: linear(0, 0.149, 0.469, 0.802, 1.053, 1.186, 1.213, 1.171, 1.1, 1.03, 0.981, 0.958, 0.955, 0.966, 0.982, 0.996, 1.005, 1.01, 1.009, 1.007, 1.003, 1, 1);
     /* prettier-ignore — generated damped-spring / analytic samples, keep one line */
     --m-pop: linear(0, 0.058, 0.192, 0.36, 0.529, 0.681, 0.807, 0.904, 0.973, 1.017, 1.042, 1.053, 1.054, 1.049, 1.04, 1.031, 1.022, 1.014, 1.008, 1.004, 1, 0.998, 0.997, 0.997, 0.997, 0.998, 0.998, 0.999, 1);
     /* prettier-ignore */
@@ -128,6 +132,7 @@
     --d-feather: 1ms;
     --d-inhale: 1ms;
     --d-press: 1ms;
+    --d-recoil: 1ms;
     --m-pop: var(--m-feather);
     --m-soft: var(--m-feather);
     --m-calm: var(--m-feather);
@@ -320,6 +325,304 @@
   .pl-enter-panel[data-open='true'],
   .pl-enter-pop[data-open='false'],
   .pl-enter-panel[data-open='false'] {
+    transform: none;
+  }
+}
+
+/*
+ * ============================================================================
+ * TACTILE 80s CONSOLE LAYER ("Tactile Console" — see DESIGN.md §1 & §8)
+ * Material physics, not cartoon skeuomorphism or iPad flat fills:
+ *   - Keycaps sink into sockets via translateY travel + collapsing contact drop
+ *     shadows (never scale-shrink like touch UI).
+ *   - Backlit legends illuminate on latch (text-shadow + lens wash, never blink).
+ *   - Interlocked cam banks (8-track / cassette transport) use .pl-key-bank +
+ *     data-interlock, with recoil waves run imperatively by src/ui/interlock.ts.
+ *   - Reactor faders use .pl-fader (Firefox ::-moz-* and WebKit pseudo-elements).
+ * ============================================================================
+ */
+/* Registered numeric custom properties make gradient lens illumination truly
+ * animatable (CSS cannot interpolate background-image strings by default; with
+ * @property the browser interpolates --_lens 0→1 and re-evaluates color-mix each
+ * frame — honors Invariant 8 "Nothing Snaps"). */
+@property --_lens {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+:root {
+  --accent-warn: var(--pl-warn, #f59e0b);
+
+  /* Anodized console plate gradient: subtle top-to-bottom machined sheen that
+   * follows --pl-panel / --pl-bg / --pl-accent on every theme. */
+  --console-grad: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--surface-1) 91%, var(--ink)) 0%,
+    var(--surface-1) 42%,
+    color-mix(in oklab, var(--surface-1) 86%, var(--surface-0)) 100%
+  );
+  --console-sheen: radial-gradient(
+    120% 90% at 50% 0%,
+    color-mix(in oklab, var(--accent) 7%, transparent) 0%,
+    transparent 65%
+  );
+
+  /* Raised moulded keycap face vs latched backlit lens face (oklab accent mix). */
+  --key-face: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--surface-2) 78%, var(--surface-1)) 0%,
+    var(--surface-1) 100%
+  );
+  --key-face-hover: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--surface-2) 92%, var(--accent)) 0%,
+    color-mix(in oklab, var(--surface-2) 70%, var(--surface-1)) 100%
+  );
+  --key-face-latched: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--accent) 26%, var(--surface-1)) 0%,
+    color-mix(in oklab, var(--accent) 14%, var(--surface-0)) 100%
+  );
+
+  /* Bevels and contact shadows: top specular highlight + bottom occlusion + hard
+   * contact drop. On press/latch the hard drop collapses from 2px to 0 while the
+   * cap translates down 2px — the eye reads genuine travel into a socket. */
+  --key-shadow-up:
+    inset 0 1px 0 color-mix(in oklab, var(--ink) 18%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--surface-0) 62%, transparent),
+    0 2px 0 color-mix(in srgb, var(--surface-0) 88%, black),
+    0 5px 9px -5px color-mix(in srgb, var(--surface-0) 85%, transparent);
+  --key-shadow-down:
+    inset 0 2px 3px color-mix(in srgb, var(--surface-0) 60%, transparent),
+    inset 0 -1px 0 color-mix(in oklab, var(--accent) 24%, transparent),
+    0 0 0 color-mix(in srgb, var(--surface-0) 88%, black);
+
+  --socket-bg: color-mix(in srgb, var(--surface-0) 78%, var(--surface-1));
+  --socket-shadow:
+    inset 0 2px 4px color-mix(in srgb, var(--surface-0) 80%, black),
+    inset 0 0 0 1px color-mix(in srgb, var(--surface-0) 70%, transparent),
+    0 1px 0 color-mix(in oklab, var(--ink) 10%, transparent);
+}
+
+/* Console housing strip (toolbar, timeframe strip, instrument clusters). */
+.pl-console {
+  background-color: var(--surface-1);
+  background-image: var(--console-sheen), var(--console-grad);
+}
+
+/* Physical pushbutton keycap. Add data-on="true" for a latched/lit state, leave
+ * undefined/false for raised. Use inside .pl-key-bank for interlocked groups or
+ * standalone for illuminated toggle switches (Log, Magnet, Watchlist). */
+.pl-key {
+  --_lens: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: var(--control-h);
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, var(--surface-0));
+  border-radius: var(--r-tight);
+  background-color: var(--surface-1);
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--accent) calc(var(--_lens) * 24%), color-mix(in oklab, var(--surface-2) 78%, var(--surface-1))) 0%,
+    color-mix(in oklab, var(--accent) calc(var(--_lens) * 13%), var(--surface-1)) 100%
+  );
+  color: var(--ink);
+  box-shadow: var(--key-shadow-up);
+  transform: translateY(0);
+  text-shadow: 0 0 0 transparent;
+  transition:
+    transform var(--d-press) var(--m-cam),
+    box-shadow var(--d-press) var(--m-cam),
+    --_lens var(--d-feather) var(--m-feather),
+    border-color var(--d-feather) var(--m-feather),
+    color var(--d-feather) var(--m-feather),
+    text-shadow var(--d-feather) var(--m-feather);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pl-key:hover:not(:disabled):not([data-on='true']) {
+    background-image: var(--key-face-hover);
+    border-color: color-mix(in oklab, var(--accent) 38%, var(--line));
+    transform: translateY(-0.5px);
+    box-shadow:
+      inset 0 1px 0 color-mix(in oklab, var(--ink) 22%, transparent),
+      inset 0 -1px 0 color-mix(in srgb, var(--surface-0) 62%, transparent),
+      0 2.5px 0 color-mix(in srgb, var(--surface-0) 88%, black),
+      0 6px 11px -5px color-mix(in srgb, var(--surface-0) 85%, transparent);
+  }
+}
+/* Momentary push AND latched ON both sink 2px into the socket. */
+.pl-key:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: var(--key-shadow-down);
+  transition-duration: 60ms, 60ms, 120ms, 120ms, 120ms, 120ms;
+}
+.pl-key[data-on='true'] {
+  --_lens: 1;
+  transform: translateY(2px);
+  border-color: color-mix(in oklab, var(--accent) 58%, var(--line));
+  color: color-mix(in oklab, var(--accent) 88%, var(--ink));
+  box-shadow:
+    inset 0 2px 4px color-mix(in srgb, var(--surface-0) 55%, transparent),
+    inset 0 0 10px color-mix(in oklab, var(--accent) 16%, transparent),
+    0 0 0 color-mix(in srgb, var(--surface-0) 88%, black);
+  text-shadow: 0 0 9px color-mix(in oklab, var(--accent) 62%, transparent);
+}
+.pl-key:disabled {
+  cursor: not-allowed;
+}
+.pl-key kbd {
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0;
+  color: color-mix(in oklab, var(--ink-muted) 85%, transparent);
+}
+.pl-key[data-on='true'] kbd {
+  color: color-mix(in oklab, var(--accent) 78%, var(--ink-muted));
+}
+.pl-key:focus-visible {
+  outline: none;
+  box-shadow: var(--key-shadow-up), var(--focus-ring);
+}
+
+/* Interlocked cam-bank housing: one shared recessed machined socket for piano
+ * keys on a common cam bar (8-track / cassette transport). Pair with
+ * data-interlock and triggerInterlock / useInterlockBank from src/ui/interlock.ts. */
+.pl-key-bank {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-soft);
+  background: var(--socket-bg);
+  box-shadow: var(--socket-shadow);
+}
+.pl-key-bank .pl-key {
+  min-height: 26px;
+}
+
+/* GE ET-16 / Eldema style jeweled indicator lamp — steady glow ONLY, never a
+ * blinking/strobing annunciator (DESIGN.md eye-comfort rule [M4]). */
+.pl-lamp {
+  --_lens: 0;
+  --lamp-color: var(--accent);
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 30%,
+    color-mix(in oklab, var(--lamp-color) calc(28% + var(--_lens) * 45%), var(--surface-2)),
+    color-mix(in oklab, var(--lamp-color) calc(var(--_lens) * 85%), color-mix(in srgb, var(--surface-0) 88%, var(--lamp-color))) 64%,
+    color-mix(in srgb, var(--surface-0) 88%, var(--lamp-color))
+  );
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--surface-0) 80%, black),
+    0 0 calc(var(--_lens) * 8px) color-mix(in oklab, var(--lamp-color) calc(var(--_lens) * 62%), transparent),
+    0 0 0 1px color-mix(in oklab, var(--ink) 12%, transparent);
+  transition: --_lens var(--d-feather) var(--m-feather), box-shadow var(--d-feather) var(--m-feather);
+}
+.pl-lamp[data-on='true'] {
+  --_lens: 1;
+}
+.pl-lamp[data-tone='warn'] {
+  --lamp-color: var(--accent-warn);
+}
+
+/* Reactor / console linear fader for <input type="range">: recessed channel,
+ * engraved tick ruler, knurled metal thumb cap with accent witness line.
+ * Styles BOTH ::-moz-* (Plotter's Firefox) and ::-webkit-* pseudo-elements. */
+.pl-fader {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+.pl-fader::-moz-range-track {
+  height: 6px;
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 5px, color-mix(in oklab, var(--ink) 14%, transparent) 5px 6px),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-0) 92%, black), color-mix(in srgb, var(--surface-0) 70%, var(--surface-1)));
+  box-shadow:
+    inset 0 1px 2px color-mix(in srgb, var(--surface-0) 90%, black),
+    0 1px 0 color-mix(in oklab, var(--ink) 12%, transparent);
+}
+.pl-fader::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 5px, color-mix(in oklab, var(--ink) 14%, transparent) 5px 6px),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-0) 92%, black), color-mix(in srgb, var(--surface-0) 70%, var(--surface-1)));
+  box-shadow:
+    inset 0 1px 2px color-mix(in srgb, var(--surface-0) 90%, black),
+    0 1px 0 color-mix(in oklab, var(--ink) 12%, transparent);
+}
+.pl-fader::-moz-range-thumb {
+  width: 10px;
+  height: 16px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--surface-0) 90%, black);
+  background-image:
+    linear-gradient(90deg, transparent 4px, var(--accent) 4px 5px, transparent 5px),
+    repeating-linear-gradient(90deg, color-mix(in oklab, var(--ink) 24%, transparent) 0 1px, transparent 1px 2px),
+    linear-gradient(180deg, var(--surface-2), var(--surface-1));
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklab, var(--ink) 24%, transparent),
+    0 2px 3px color-mix(in srgb, var(--surface-0) 80%, black);
+}
+.pl-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--surface-0) 90%, black);
+  background-image:
+    linear-gradient(90deg, transparent 4px, var(--accent) 4px 5px, transparent 5px),
+    repeating-linear-gradient(90deg, color-mix(in oklab, var(--ink) 24%, transparent) 0 1px, transparent 1px 2px),
+    linear-gradient(180deg, var(--surface-2), var(--surface-1));
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklab, var(--ink) 24%, transparent),
+    0 2px 3px color-mix(in srgb, var(--surface-0) 80%, black);
+}
+.pl-fader:focus-visible {
+  outline: none;
+}
+.pl-fader:focus-visible::-moz-range-thumb {
+  box-shadow: var(--focus-ring);
+}
+.pl-fader:focus-visible::-webkit-slider-thumb {
+  box-shadow: var(--focus-ring);
+}
+
+/* Z31 300ZX digital-cluster segmented bar meter (drive via style={{ '--meter-pct': '72%' }}). */
+.pl-meter {
+  --meter-pct: 50%;
+  --meter-color: var(--accent);
+  display: block;
+  height: 8px;
+  border-radius: 1px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--line);
+  background-image:
+    repeating-linear-gradient(90deg, transparent 0 4px, var(--surface-0) 4px 5px),
+    linear-gradient(90deg, var(--meter-color) 0 var(--meter-pct), color-mix(in srgb, var(--surface-0) 90%, var(--line)) var(--meter-pct) 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-key,
+  .pl-key:hover:not(:disabled):not([data-on='true']),
+  .pl-key:active:not(:disabled),
+  .pl-key[data-on='true'] {
     transform: none;
   }
 }

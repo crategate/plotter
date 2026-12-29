@@ -20,11 +20,16 @@ import { MOTION } from './motion';
 /** Resting tint alpha on the focused pane's right scale — clearly reads as "this pane is focused". */
 const TINT_ALPHA = 0.09;
 
-/** Bottom-to-top resting wash: a quiet accent-tinted floor easing up into clean base by 72%. */
+/**
+ * Bottom-to-top resting wash: a theme-accent phosphor floor rising behind the
+ * grid and candles (grid/candles draw on canvas ABOVE this layer), easing into
+ * clean base by 78%. Deliberately bottom-up — never top-down milky haze (Nord and
+ * Everforest taught us top-lit haze reads as fog over candles).
+ */
 export function paneSurfaceGradient(palette: ChartPalette): string {
-  const floor = mix(palette.bg, palette.accent, palette.kind === 'dark' ? 0.86 : 0.9);
+  const floor = mix(palette.bg, palette.accent, palette.kind === 'dark' ? 0.8 : 0.9);
   const crown = mix(palette.bg, palette.panel, 0.65);
-  return `linear-gradient(0deg, ${floor} 0%, ${palette.bg} 72%, ${crown} 100%)`;
+  return `linear-gradient(0deg, ${floor} 0%, ${palette.bg} 78%, ${crown} 100%)`;
 }
 
 function mix(a: string, b: string, ratio: number): string {

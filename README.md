@@ -2,7 +2,7 @@
 
 Hotkey-first financial charting and drawing app built on TradingView `lightweight-charts` v5, React 19, TypeScript, Zustand 5, and Tailwind v4. Built for a specific trading group's workflow (harmonics, fibs, fast hotkeys, multi-monitor Sway layout) rather than TradingView parity.
 
-Agent rules and non-negotiable invariants live in [`AGENTS.md`](AGENTS.md). This file is the repo content map and system overview. Deeper design rules live in [`.agents/`](.agents/).
+Agent rules and non-negotiable invariants live in [`AGENTS.md`](AGENTS.md). The binding UI design language and agentic design contract is [`DESIGN.md`](DESIGN.md) (tokens in `src/styles/tokens.css`). This file is the repo content map and system overview. Deeper design rules live in [`.agents/`](.agents/).
 
 ## Commands and runtime
 
@@ -148,8 +148,10 @@ No DOM, canvas, or library imports in either folder. Safe to test in Node and re
 
 | File | What it owns |
 | :--- | :--- |
-| `src/theme/palettes.ts` | `PALETTES` (17 chart palettes), `paletteFor`, `nextThemeId`, `themeIdForDate` (03:00 rollover), `mixPalettes` for theme tweens, `drawingColorsFor`, `harmonicPopColor`, `indicatorColorsFor`, fixed `CHROME` palette + `applyChromeVars`, `DEFAULT_DRAW_COLORS` |
-| `src/index.css` | Tailwind v4 import, base `html/body` styles using `--pl-*` chrome vars, and hover micro-interactions (`.pl-toolbar`, `.pl-tf-btn`, `.pl-wl-*`, `.pl-pop`) with `prefers-reduced-motion` overrides |
+| `src/theme/palettes.ts` | `PALETTES` (17 chart palettes), `paletteFor`, `nextThemeId`, `themeIdForDate` (03:00 rollover), `mixPalettes` for theme tweens, `drawingColorsFor`, `harmonicPopColor`, `indicatorColorsFor`, `applyChromeVars(target, palette)` writing theme-driven `--pl-*` chrome vars + `color-scheme`, `DEFAULT_DRAW_COLORS` |
+| `src/styles/tokens.css` | Design contract token foundation (primitive → semantic → component): fluid `clamp()` type/macro-space, fixed geometry, signature radii/elevation shadows, `linear()` spring tokens with `@supports` fallbacks, semantic Tailwind `@theme` (default color/radius/shadow/ease namespaces reset to `initial`), `.pl-btn`, `.pl-widget` (`@container`), `.pl-enter-pop`/`.pl-enter-panel` (`@starting-style` + `allow-discrete`). Governed by root `DESIGN.md` |
+| `src/theme/designContract.test.ts` | Vitest guard scanning non-test `.tsx` for banned Tailwind default color/radius/shadow/ease/`transition-all` classes and checking `tokens.css` primitives |
+| `src/index.css` | Tailwind v4 import + `./styles/tokens.css`, base `html/body` styles using `--pl-*` chrome vars, and hover micro-interactions (`.pl-toolbar`, `.pl-tf-btn`, `.pl-wl-*`, `.pl-pop`) with `prefers-reduced-motion` overrides |
 
 ### UI chrome (`src/ui/`)
 
@@ -167,7 +169,9 @@ React components here are thin. They read store slices and dispatch store action
 | `src/ui/ThemeMenu.tsx` | Palette picker, next-palette button, daily rotation toggle |
 | `src/ui/ThemeGallery.tsx` | `?gallery=1` live mockups per palette |
 | `src/ui/SymbolLogo.tsx` + `src/ui/symbolLogo.ts` | Toolbar symbol logo and tab favicon (`useSymbolFavicon`), logo URL candidates, monogram fallback |
-| `src/ui/usePopEntrance.ts` | `useLayoutEffect` pre-paint WAAPI entrance on popovers (`--m-*` curves) |
+| `src/ui/usePopEntrance.ts` | `useLayoutEffect` pre-paint WAAPI entrance on popovers — `--m-soft` spring on transform paired with monotonic `--m-feather` on opacity |
+| `src/ui/flip.ts` | `playFlip` / `flipDelta` FLIP helper (First rect → real Last read → Invert keyframe 0 → Play via WAAPI in `useLayoutEffect`, no residual `fill`) |
+| `src/ui/interlock.ts` | Tactile 80s cam-bar linkage: `recoilPlan` distance-decay math, `recoilBank` WAAPI recoil on sibling `.pl-key` (WeakMap cancel-replace, transform-only, reduced-motion guard), `useInterlockBank` hook on latch changes |
 
 ### Dev server plugins and test helpers
 
@@ -189,7 +193,7 @@ React components here are thin. They read store slices and dispatch store action
 
 ### Boot and persistence
 
-1. `src/main.tsx` applies fixed chrome vars (`applyChromeVars`) and motion vars (`applyMotionVars`) to `<html>`, then mounts `<App />`.
+1. `src/main.tsx` applies initial theme-driven chrome vars (`applyChromeVars` from the store's palette) to `<html>`, then mounts `<App />`. Thereafter ChartCanvas's 350ms theme tween calls `applyChromeVars(document.documentElement, next)` every frame so DOM chrome and canvas tween on one clock.
 2. `App.tsx` calls `bindWorkspacePersistence(useWorkspaceStore, createWorkspaceRepository(), ...)`.
 3. `DevWorkspaceRepository.load` fetches `/api/workspaces/default`. `parseSnapshot` validates and migrates v1/v2/v3 JSON to current schema. If the file store is empty, the repo imports any prior `localStorage` snapshot once.
 4. `hydrateWorkspace` populates store state without recording undo history or scheduling a save. Only after load settles does `App.tsx` apply URL `?symbol=` and `?tf=` overrides and start 400ms debounced saving.
@@ -266,6 +270,7 @@ Run `pnpm test` for all Node tests. Run `pnpm typecheck` for both TypeScript pro
 | Topic | File |
 | :--- | :--- |
 | Agent invariants (always read first) | `AGENTS.md` |
+| Design language, token & Tailwind bans, fluid type, motion/FLIP recipes | `DESIGN.md` |
 | Architecture boundaries and data flow rules | `.agents/architecture.md` |
 | `lightweight-charts` 5.3 primitive rules and gotchas | `.agents/chart-engine.md` |
 | Store shape and persistence schema rules | `.agents/state-and-storage.md` |

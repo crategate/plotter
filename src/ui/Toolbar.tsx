@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useInterlockBank } from './interlock';
 import { datafeed } from '../data';
 import { ASSET_CLASS_NAMES } from '../data/instruments';
 import { hotkeyLabels, labelChord, type HotkeyAction } from '../hotkeys/keymap';
@@ -76,6 +77,8 @@ export function Toolbar() {
   const drawingCount = useWorkspaceStore((state) => state.drawings.length);
   const persistenceStatus = useWorkspaceStore((state) => state.persistenceStatus);
   const [symbols, setSymbols] = useState<SymbolInfo[]>([]);
+  const toolsBankRef = useRef<HTMLDivElement>(null);
+  useInterlockBank(toolsBankRef, activeTool);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,14 +101,14 @@ export function Toolbar() {
   );
 
   return (
-    <header className="pl-toolbar flex flex-wrap items-center gap-2 border-b border-[var(--pl-border)] bg-[var(--pl-panel)] px-3 py-2 text-sm">
-      <span className="mr-2 font-semibold tracking-tight text-[var(--pl-text)]">Plotter</span>
+    <header className="pl-toolbar pl-console flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-title">
+      <span className="mr-2 font-semibold tracking-tight text-ink">Plotter</span>
 
       <select
         aria-label="Symbol"
         value={symbol}
         onChange={(event) => useWorkspaceStore.getState().setSymbol(event.target.value)}
-        className="rounded border border-[var(--pl-border)] bg-[var(--pl-bg)] px-2 py-1 text-[var(--pl-text)]"
+        className="rounded-tight border border-line bg-canvas px-2 py-1 text-ink"
       >
         {!symbols.some((candidate) => candidate.symbol === symbol) && <option value={symbol}>{symbol}</option>}
         {groupedSymbols.map((group) => (
@@ -128,61 +131,57 @@ export function Toolbar() {
       <button
         type="button"
         aria-pressed={logScale}
+        data-on={logScale}
         title="Toggle logarithmic price scale (main chart only — RSI, ADX and MACD stay linear)"
         onClick={() => useWorkspaceStore.getState().toggleLogScale()}
-        className={`rounded border px-2 py-1 leading-tight ${
-          logScale
-            ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
-            : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
-        }`}
+        className="pl-key px-2 py-1 leading-tight"
       >
+        <span className="pl-lamp mr-1" data-on={logScale} aria-hidden="true" />
         {logScale ? 'Log' : 'Linear'}
       </button>
 
       <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />
 
-      {TOOLS.map((tool) => (
-        <button
-          key={tool.id}
-          type="button"
-          disabled={tool.disabled !== undefined}
-          title={tool.disabled ?? (tool.action !== undefined ? tooltipFor(tool.label, tool.action) : tool.label)}
-          onClick={() => useWorkspaceStore.getState().setActiveTool(tool.id)}
-          className={`flex flex-col items-center rounded border px-1.5 py-0.5 leading-tight ${
-            tool.id === activeTool
-              ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
-              : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
-          } disabled:cursor-not-allowed disabled:opacity-40`}
-        >
-          <span>{tool.label}</span>
-          {tool.action !== undefined && <kbd className="text-[9px] text-[var(--pl-muted)]">{badgeFor(tool.action)}</kbd>}
-        </button>
-      ))}
+      <div ref={toolsBankRef} data-interlock className="pl-key-bank" role="group" aria-label="Drawing tools">
+        {TOOLS.map((tool) => (
+          <button
+            key={tool.id}
+            type="button"
+            disabled={tool.disabled !== undefined}
+            title={tool.disabled ?? (tool.action !== undefined ? tooltipFor(tool.label, tool.action) : tool.label)}
+            data-on={tool.id === activeTool}
+            aria-pressed={tool.id === activeTool}
+            onClick={() => useWorkspaceStore.getState().setActiveTool(tool.id)}
+            className="pl-key flex flex-col px-1.5 py-0.5 leading-tight disabled:opacity-40"
+          >
+            <span>{tool.label}</span>
+            {tool.action !== undefined && <kbd>{badgeFor(tool.action)}</kbd>}
+          </button>
+        ))}
+      </div>
 
       <button
         type="button"
         title={tooltipFor('Toggle magnet', 'toggle_magnet')}
+        aria-pressed={magnetMode === 'on'}
+        data-on={magnetMode === 'on'}
         onClick={() => useWorkspaceStore.getState().toggleMagnet()}
-        className={`flex flex-col items-center rounded border px-1.5 py-0.5 leading-tight ${
-          magnetMode === 'on'
-            ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
-            : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
-        }`}
+        className="pl-key flex flex-col px-1.5 py-0.5 leading-tight"
       >
         <span>Magnet</span>
-        <kbd className="text-[9px] text-[var(--pl-muted)]">{badgeFor('toggle_magnet')}</kbd>
+        <kbd>{badgeFor('toggle_magnet')}</kbd>
       </button>
 
       <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />
 
-      <div className="flex overflow-hidden rounded border border-[var(--pl-border)]">
+      <div className="pl-key-bank" role="group" aria-label="Edit history">
         <button
           type="button"
           disabled={!canUndo}
           title={tooltipFor('Undo', 'undo')}
           aria-label="Undo"
           onClick={() => useWorkspaceStore.getState().undo()}
-          className="px-2 py-1 text-[var(--pl-muted)] hover:text-[var(--pl-text)] disabled:cursor-not-allowed disabled:opacity-35"
+          className="pl-key px-2 py-1 disabled:opacity-35"
         >
           Undo
         </button>
@@ -192,7 +191,7 @@ export function Toolbar() {
           title={tooltipFor('Redo', 'redo')}
           aria-label="Redo"
           onClick={() => useWorkspaceStore.getState().redo()}
-          className="border-l border-[var(--pl-border)] px-2 py-1 text-[var(--pl-muted)] hover:text-[var(--pl-text)] disabled:cursor-not-allowed disabled:opacity-35"
+          className="pl-key px-2 py-1 disabled:opacity-35"
         >
           Redo
         </button>
@@ -200,12 +199,12 @@ export function Toolbar() {
 
       <SymbolLogo symbol={symbol} className="h-8 w-8" />
 
-      <span className="ml-auto hidden text-xs text-[var(--pl-muted)] xl:inline">
+      <span className="ml-auto hidden text-body text-dim xl:inline">
         <Hint />
       </span>
 
       <span
-        className={`ml-auto text-xs xl:ml-2 ${persistenceStatus === 'error' ? 'font-medium text-[var(--pl-down)]' : 'text-[var(--pl-muted)]'}`}
+        className={`ml-auto text-body xl:ml-2 ${persistenceStatus === 'error' ? 'font-medium text-bear' : 'text-dim'}`}
       >
         {persistenceStatus === 'error' ? 'Save failed' : `${drawingCount} saved`}
       </span>
@@ -213,15 +212,13 @@ export function Toolbar() {
       <button
         type="button"
         title={tooltipFor('Watchlist', 'toggle_watchlist')}
+        aria-pressed={watchlistOpen}
+        data-on={watchlistOpen}
         onClick={() => useWorkspaceStore.getState().toggleWatchlist()}
-        className={`flex flex-col items-center rounded border px-1.5 py-0.5 leading-tight ${
-          watchlistOpen
-            ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
-            : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
-        }`}
+        className="pl-key flex flex-col px-1.5 py-0.5 leading-tight"
       >
         <span>Watchlist</span>
-        <kbd className="text-[9px] text-[var(--pl-muted)]">{badgeFor('toggle_watchlist')}</kbd>
+        <kbd>{badgeFor('toggle_watchlist')}</kbd>
       </button>
     </header>
   );

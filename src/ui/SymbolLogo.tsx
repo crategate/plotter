@@ -38,7 +38,7 @@ export function SymbolLogo({ symbol, className = '' }: { symbol: string; classNa
       src={src}
       alt={`${symbol} logo`}
       title={`${symbol} logo`}
-      className={`shrink-0 rounded-lg object-contain ${className}`}
+      className={`shrink-0 rounded-soft object-contain ${className}`}
     />
   );
 }

@@ -1,4 +1,5 @@
-import type { CSSProperties } from 'react';
+import { useRef, type CSSProperties } from 'react';
+import { useInterlockBank } from './interlock';
 import { INSTRUMENTS } from '../data/instruments';
 import { paletteFor } from '../theme/palettes';
 import { useWorkspaceStore } from '../store/workspaceStore';
@@ -15,11 +16,17 @@ export function TimeframeBar() {
   const themeId = useWorkspaceStore((state) => state.themeId);
   const palette = paletteFor(themeId);
   const isBond = INSTRUMENTS.find((instrument) => instrument.symbol === symbol)?.assetClass === 'bond';
+  const tfBankRef = useRef<HTMLDivElement>(null);
+  useInterlockBank(tfBankRef, timeframe);
 
   return (
-    <div className="flex items-center gap-2 border-b border-[var(--pl-border)] bg-[var(--pl-panel)] px-3 py-1 text-sm">
+    <div className="pl-console flex items-center gap-2 border-b border-line px-3 py-1 text-title">
       <div
-        className="flex overflow-hidden rounded border"
+        ref={tfBankRef}
+        data-interlock
+        role="group"
+        aria-label="Timeframe"
+        className="pl-key-bank"
         style={{
           '--tf-accent': palette.accent,
           '--tf-accent-soft': `color-mix(in srgb, ${palette.accent} 24%, transparent)`,
@@ -40,7 +47,7 @@ export function TimeframeBar() {
                 ? 'FRED Treasury yields are published daily'
                 : `${candidate} chart (press ${slot + 1})`}
               onClick={() => useWorkspaceStore.getState().setTimeframe(candidate)}
-              className={`pl-tf-btn px-2 py-0.5 disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'bg-[var(--tf-accent-soft)] font-semibold text-[var(--tf-accent)]' : 'text-[var(--tf-muted)] hover:text-[var(--tf-accent)]'}`}
+              className={`pl-key px-2 py-0.5 disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'font-semibold' : ''}`}
             >
               {candidate}
             </button>

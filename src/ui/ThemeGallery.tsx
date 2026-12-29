@@ -56,7 +56,7 @@ function Legend({ last, previous, palette }: { last: Candle; previous: Candle; p
   const colors = indicatorColorsFor(palette);
   const format = (value: number): string => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
   return (
-    <div className="pointer-events-none absolute left-2 top-1.5 text-[11px] font-medium text-[var(--pl-text)]">
+    <div className="pointer-events-none absolute left-2 top-1.5 text-caption font-medium text-ink">
       BTCUSD · 1h ·{' '}
       <span style={{ color }}>
         O <span className="tabular-nums">{format(last.open)}</span> H <span className="tabular-nums">{format(last.high)}</span> L{' '}
@@ -119,36 +119,36 @@ function ThemeCard({ palette, standalone }: { palette: ChartPalette; standalone:
 
   return (
     <div
-      className={`flex flex-col overflow-hidden bg-[var(--pl-bg)] ${
-        standalone ? 'h-screen w-screen' : 'h-[430px] rounded-lg border border-[var(--pl-border)]'
+      className={`flex flex-col overflow-hidden bg-canvas ${
+        standalone ? 'h-screen w-screen' : 'h-[430px] rounded-soft border border-line'
       }`}
     >
-      <div className="flex items-center gap-2 border-b border-[var(--pl-border)] bg-[var(--pl-panel)] px-2.5 py-1.5 text-[11px]">
-        <span className="font-semibold tracking-tight text-[var(--pl-text)]">Plotter</span>
-        <span className="rounded border border-[var(--pl-border)] bg-[var(--pl-bg)] px-1.5 py-0.5 font-medium text-[var(--pl-text)]">BTCUSD</span>
-        <div className="flex overflow-hidden rounded border border-[var(--pl-border)]">
+      <div className="flex items-center gap-2 border-b border-line bg-panel px-2.5 py-1.5 text-caption">
+        <span className="font-semibold tracking-tight text-ink">Plotter</span>
+        <span className="rounded-tight border border-line bg-canvas px-1.5 py-0.5 font-medium text-ink">BTCUSD</span>
+        <div className="flex overflow-hidden rounded-tight border border-line">
           {['15m', '1h', '4h', '1D'].map((timeframe) => (
             <span
               key={timeframe}
               className={`px-1.5 py-0.5 ${
-                timeframe === '1h' ? 'bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]' : 'text-[var(--pl-muted)]'
+                timeframe === '1h' ? 'bg-accent-soft text-accent' : 'text-dim'
               }`}
             >
               {timeframe}
             </span>
           ))}
         </div>
-        <span className="rounded border border-[var(--pl-border)] px-1.5 py-0.5 text-[var(--pl-muted)]">Indicators</span>
-        <span className="ml-auto text-[var(--pl-muted)]">12 saved</span>
+        <span className="rounded-tight border border-line px-1.5 py-0.5 text-dim">Indicators</span>
+        <span className="ml-auto text-dim">12 saved</span>
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <div className="flex w-9 shrink-0 flex-col items-center gap-1 border-r border-[var(--pl-border)] bg-[var(--pl-panel)] py-2 text-[10px] font-medium">
+        <div className="flex w-9 shrink-0 flex-col items-center gap-1 border-r border-line bg-panel py-2 text-micro font-medium">
           {['V', 'H', 'T', 'F', 'M', 'X'].map((glyph, index) => (
             <span
               key={glyph}
-              className={`grid h-6 w-6 place-items-center rounded ${
-                index === 2 ? 'bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]' : 'text-[var(--pl-muted)]'
+              className={`grid h-6 w-6 place-items-center rounded-tight ${
+                index === 2 ? 'bg-accent-soft text-accent' : 'text-dim'
               }`}
             >
               {glyph}
@@ -161,8 +161,8 @@ function ThemeCard({ palette, standalone }: { palette: ChartPalette; standalone:
           <Legend last={bars.at(-1)!} previous={bars.at(-2)!} palette={palette} />
         </div>
 
-        <div className="w-36 shrink-0 border-l border-[var(--pl-border)] bg-[var(--pl-panel)] text-[10px]">
-          <div className="border-b border-[var(--pl-border)] px-2 py-1.5 font-semibold uppercase tracking-wider text-[var(--pl-muted)]">
+        <div className="w-36 shrink-0 border-l border-line bg-panel text-micro">
+          <div className="border-b border-line px-2 py-1.5 font-semibold uppercase tracking-wider text-dim">
             Watchlist
           </div>
           {WATCHLIST_ROWS.map((row) => {
@@ -172,11 +172,11 @@ function ThemeCard({ palette, standalone }: { palette: ChartPalette; standalone:
               <div
                 key={row.symbol}
                 className={`flex items-center justify-between gap-1 px-2 py-1.5 ${
-                  active ? 'bg-[var(--pl-accent-soft)]' : ''
+                  active ? 'bg-accent-soft' : ''
                 }`}
               >
-                <span className={`font-medium ${active ? 'text-[var(--pl-accent)]' : 'text-[var(--pl-text)]'}`}>{row.symbol}</span>
-                <span className="tabular-nums text-[var(--pl-text)]">{row.price}</span>
+                <span className={`font-medium ${active ? 'text-accent' : 'text-ink'}`}>{row.symbol}</span>
+                <span className="tabular-nums text-ink">{row.price}</span>
                 <span
                   className="w-10 text-right tabular-nums"
                   style={{ color: rising ? palette.up : palette.down }}
@@ -191,10 +191,10 @@ function ThemeCard({ palette, standalone }: { palette: ChartPalette; standalone:
       </div>
 
       {!standalone && (
-        <div className="flex items-baseline gap-2 border-t border-[var(--pl-border)] bg-[var(--pl-panel)] px-2.5 py-1.5 text-[11px]">
-          <span className="font-medium text-[var(--pl-text)]">{palette.name}</span>
-          <span className="truncate text-[var(--pl-muted)]">{palette.note}</span>
-          <span className="ml-auto font-mono text-[10px] text-[var(--pl-muted)]">{palette.id}</span>
+        <div className="flex items-baseline gap-2 border-t border-line bg-panel px-2.5 py-1.5 text-caption">
+          <span className="font-medium text-ink">{palette.name}</span>
+          <span className="truncate text-dim">{palette.note}</span>
+          <span className="ml-auto font-mono text-micro text-dim">{palette.id}</span>
         </div>
       )}
     </div>
@@ -207,13 +207,13 @@ export function ThemeGallery() {
   if (only !== null) return <ThemeCard palette={paletteFor(only)} standalone />;
 
   return (
-    <div className="min-h-screen bg-[var(--pl-bg)] text-[var(--pl-text)]">
-      <header className="border-b border-[var(--pl-border)] bg-[var(--pl-panel)] px-5 py-4">
+    <div className="min-h-screen bg-canvas text-ink">
+      <header className="border-b border-line bg-panel px-5 py-4">
         <h1 className="text-lg font-semibold tracking-tight">Chart theme renderings — {PALETTES.length} looks</h1>
-        <p className="mt-1 max-w-3xl text-xs text-[var(--pl-muted)]">
+        <p className="mt-1 max-w-3xl text-body text-dim">
           Each card shows how that palette themes the chart itself — background, grid, candles, moving averages,
           fib fills and drawings — against the fixed app chrome. Tell me which ids you want kept. Append{' '}
-          <code className="rounded bg-[var(--pl-accent-soft)] px-1">?only=&lt;id&gt;</code> to see one full-screen.
+          <code className="rounded-tight bg-accent-soft px-1">?only=&lt;id&gt;</code> to see one full-screen.
         </p>
       </header>
       <main className="grid gap-4 p-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(540px, 1fr))' }}>

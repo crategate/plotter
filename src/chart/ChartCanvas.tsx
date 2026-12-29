@@ -216,16 +216,24 @@ export function ChartCanvas({ controllerRef }: Props) {
     };
     syncIndicatorsRef.current = syncIndicators;
 
-    // Keyboard pane focus (Ctrl+J/K) mirrors onto the pane's price-scale tint;
-    // a move also fires the wave/pulse feedback.
-    let lastFocusedPane: number | null = null;
+    // Keyboard pane focus (Ctrl+J/K) mirrors onto the pane's price-scale tint.
+    // The wave only plays on a real pane ENTRY (mouse) or a keyboard focus move —
+    // never when hover merely clears (mouse leaving the chart or crossing a
+    // separator), which would otherwise pulse the keyboard-focused pane.
+    let prevHoveredPane: number | null = null;
+    let prevFocusedPane = useWorkspaceStore.getState().focusedPaneIndex;
+    let prevEffectivePane: number | null = null;
     const syncPaneFocus = () => {
       const state = useWorkspaceStore.getState();
       const effective = state.hoveredPaneIndex ?? state.focusedPaneIndex;
       surfaces.sync();
-      if (effective !== lastFocusedPane && lastFocusedPane !== null) surfaces.focusPulse(effective);
+      const mouseEnteredPane = state.hoveredPaneIndex !== null && state.hoveredPaneIndex !== prevHoveredPane;
+      const keyboardMoved = state.focusedPaneIndex !== prevFocusedPane;
+      if (prevEffectivePane !== null && (mouseEnteredPane || keyboardMoved)) surfaces.focusPulse(effective);
       surfaces.setActive(effective);
-      lastFocusedPane = effective;
+      prevHoveredPane = state.hoveredPaneIndex;
+      prevFocusedPane = state.focusedPaneIndex;
+      prevEffectivePane = effective;
     };
     syncPaneFocus();
 
@@ -463,9 +471,9 @@ export function ChartCanvas({ controllerRef }: Props) {
   return (
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" style={{ touchAction: 'none' }} />
-      {loading && <div className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-[var(--pl-muted)]">Loading {symbol} {timeframe}…</div>}
+      {loading && <div className="pointer-events-none absolute inset-0 grid place-items-center text-title text-dim">Loading {symbol} {timeframe}…</div>}
       {error !== null && (
-        <div role="alert" className="absolute left-3 right-3 top-3 rounded border border-[var(--pl-down)] bg-[var(--pl-bg)]/95 px-3 py-2 text-xs text-[var(--pl-down)]">
+        <div role="alert" className="absolute left-3 right-3 top-3 rounded-tight border border-bear bg-canvas/95 px-3 py-2 text-body text-bear">
           {error}
         </div>
       )}

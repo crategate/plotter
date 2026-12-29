@@ -6,7 +6,7 @@ import { PALETTES, paletteFor, type ChartPalette } from '../theme/palettes';
 
 function Swatches({ palette }: { palette: ChartPalette }) {
   return (
-    <span className="flex shrink-0 overflow-hidden rounded border border-[var(--pl-border)]">
+    <span className="flex shrink-0 overflow-hidden rounded-tight border border-line">
       <span className="h-4 w-6" style={{ background: palette.bg }} title="background" />
       <span className="h-4 w-3" style={{ background: palette.up }} title="up" />
       <span className="h-4 w-3" style={{ background: palette.down }} title="down" />
@@ -41,15 +41,15 @@ export function ThemeMenu() {
         aria-expanded={open}
         title={`Theme (${hotkeyLabels('theme_next')[0] ?? ''} cycles)`}
         onClick={() => setOpen((value) => !value)}
-        className={`flex items-center gap-1.5 rounded border px-2 py-1 ${
-          open ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]' : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
+        className={`flex items-center gap-1.5 rounded-tight border px-2 py-1 ${
+          open ? 'border-accent-line bg-accent-soft text-accent' : 'border-line text-dim hover:text-ink'
         }`}
       >
-        <span className="inline-block h-3 w-3 rounded-sm" style={{ background: active.accent }} />
+        <span className="inline-block h-3 w-3 rounded-tight" style={{ background: active.accent }} />
         {active.name}
       </button>
       {open && (
-        <div ref={panelRef} className="pl-pop absolute left-0 top-full z-50 mt-2 w-[360px] overflow-y-auto rounded-lg border border-[var(--pl-border)] bg-[var(--pl-panel)] p-2 shadow-2xl">
+        <div ref={panelRef} className="pl-pop absolute left-0 top-full z-50 mt-2 w-[360px] overflow-y-auto rounded-soft border border-line bg-panel p-2 shadow-pop">
           {PALETTES.map((palette) => (
             <button
               key={palette.id}
@@ -59,24 +59,24 @@ export function ThemeMenu() {
                 useWorkspaceStore.getState().setTheme(palette.id);
                 setOpen(false);
               }}
-              className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs ${
+              className={`flex w-full items-center gap-2 rounded-tight px-2 py-1.5 text-left text-body ${
                 palette.id === active.id
-                  ? 'bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
-                  : 'text-[var(--pl-text)] hover:bg-[var(--pl-panel-hover)]'
+                  ? 'bg-accent-soft text-accent'
+                  : 'text-ink hover:bg-raised'
               }`}
             >
               <Swatches palette={palette} />
               <span className="font-medium">{palette.name}</span>
-              {palette.id === active.id && <span className="ml-auto text-[10px] text-[var(--pl-muted)]">active</span>}
+              {palette.id === active.id && <span className="ml-auto text-micro text-dim">active</span>}
             </button>
           ))}
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--pl-border)] px-1 pt-2">
-            <label className="flex items-center gap-1.5 text-[11px] text-[var(--pl-muted)]">
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-line px-1 pt-2">
+            <label className="flex items-center gap-1.5 text-caption text-dim">
               <input
                 type="checkbox"
                 checked={themeRotation}
                 onChange={() => useWorkspaceStore.getState().toggleThemeRotation()}
-                className="accent-[var(--pl-accent)]"
+                className="accent-accent"
               />
               New theme daily
             </label>
@@ -84,7 +84,7 @@ export function ThemeMenu() {
               href="/?gallery=1"
               target="_blank"
               rel="noreferrer"
-              className="rounded px-1.5 py-0.5 text-[11px] text-[var(--pl-accent)] hover:bg-[var(--pl-accent-soft)]"
+              className="rounded-tight px-1.5 py-0.5 text-caption text-accent hover:bg-accent-soft"
             >
               Open gallery ↗
             </a>

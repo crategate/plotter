@@ -727,6 +727,9 @@ export function applyChromeVars(target: HTMLElement | null, palette: ChartPalett
   style.setProperty('--pl-up-soft', `color-mix(in oklab, ${palette.up} 16%, transparent)`);
   style.setProperty('--pl-down', palette.down);
   style.setProperty('--pl-down-soft', `color-mix(in oklab, ${palette.down} 16%, transparent)`);
+  const warn = palette.warn ?? (palette.kind === 'dark' ? '#f59e0b' : '#b45309');
+  style.setProperty('--pl-warn', warn);
+  style.setProperty('--pl-warn-soft', `color-mix(in oklab, ${warn} 18%, transparent)`);
 }
 
 /** Canvas drawing colors used before any theme has been applied (also the test default). */

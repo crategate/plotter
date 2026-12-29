@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyChromeVars,
   DEFAULT_DRAW_COLORS,
   DEFAULT_THEME_ID,
   drawingColorsFor,
@@ -104,6 +105,23 @@ describe('palettes', () => {
 
   it('keeps the pre-theme canvas defaults as the test fallback', () => {
     expect(DEFAULT_DRAW_COLORS.line).toBe('#38bdf8');
+  });
+
+  it('applyChromeVars themes DOM chrome from the active palette, including light mode color-scheme', () => {
+    const light = paletteFor('solarized-light');
+    const written: Record<string, string> = {};
+    const target = {
+      style: {
+        setProperty: (name: string, value: string) => {
+          written[name] = value;
+        },
+      },
+    } as unknown as HTMLElement;
+    applyChromeVars(target, light);
+    expect(written['--pl-bg']).toBe(light.bg);
+    expect(written['--pl-panel']).toBe(light.panel);
+    expect(written['--pl-accent']).toBe(light.accent);
+    expect(written['color-scheme']).toBe('light');
   });
 
   it('tweens between two palettes: endpoints exact, midpoint between', () => {

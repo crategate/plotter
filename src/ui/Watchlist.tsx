@@ -197,12 +197,12 @@ export function Watchlist() {
         >
             <aside
                 aria-label="Watchlist"
-                className="pl-watchlist absolute inset-y-0 right-0 flex w-64 flex-col border-l border-[var(--pl-border)] bg-[var(--pl-panel)] text-xs"
+                className="pl-watchlist absolute inset-y-0 right-0 flex w-64 flex-col border-l border-line bg-panel text-body"
             >
-            <div className="flex items-center justify-between border-b border-[var(--pl-border)] px-3 py-2">
+            <div className="flex items-center justify-between border-b border-line px-3 py-2">
                 <div className="flex items-center gap-1.5">
-                    <span className="font-semibold tracking-tight text-[var(--pl-text)]">Watchlist</span>
-                    <span className="rounded bg-[var(--pl-bg)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--pl-muted)]">
+                    <span className="font-semibold tracking-tight text-ink">Watchlist</span>
+                    <span className="rounded-tight bg-canvas px-1.5 py-0.5 text-micro tabular-nums text-dim">
                         {visibleWatchlist.length}
                     </span>
                 </div>
@@ -211,13 +211,13 @@ export function Watchlist() {
                     title={`Hide watchlist (${toggleHint})`}
                     aria-label="Hide watchlist"
                     onClick={() => useWorkspaceStore.getState().toggleWatchlist()}
-                    className="rounded px-1.5 py-0.5 text-[var(--pl-muted)] hover:bg-[var(--pl-panel-hover)] hover:text-[var(--pl-text)]"
+                    className="rounded-tight px-1.5 py-0.5 text-dim hover:bg-raised hover:text-ink"
                 >
                     ×
                 </button>
             </div>
 
-            <div role="tablist" aria-label="Watchlist mode" className="grid grid-cols-3 gap-1 border-b border-[var(--pl-border)] p-1.5">
+            <div role="tablist" aria-label="Watchlist mode" className="grid grid-cols-3 gap-1 border-b border-line p-1.5">
                 {WATCHLIST_MODES.map((mode) => {
                     const active = mode === watchlistMode;
                     return (
@@ -227,9 +227,9 @@ export function Watchlist() {
                             role="tab"
                             aria-selected={active}
                             onClick={() => useWorkspaceStore.getState().setWatchlistMode(mode)}
-                            className={`pl-wl-tab rounded px-1 py-1 text-[11px] font-medium ${active
-                                    ? 'bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
-                                    : 'text-[var(--pl-muted)] hover:bg-[var(--pl-panel-hover)] hover:text-[var(--pl-text)]'
+                            className={`pl-wl-tab rounded-tight px-1 py-1 text-caption font-medium ${active
+                                    ? 'bg-accent-soft text-accent'
+                                    : 'text-dim hover:bg-raised hover:text-ink'
                                 }`}
                         >
                             {WATCHLIST_MODE_LABELS[mode]}
@@ -238,7 +238,7 @@ export function Watchlist() {
                 })}
             </div>
 
-            <div className="relative border-b border-[var(--pl-border)] p-2">
+            <div className="relative border-b border-line p-2">
                 <input
                     ref={searchInputRef}
                     type="text"
@@ -249,17 +249,17 @@ export function Watchlist() {
                     onKeyDown={onSearchKeyDown}
                     placeholder="+ Add symbol (PLTR, COIN, DOT...)"
                     aria-label="Add symbol to watchlist"
-                    className="pl-wl-input w-full rounded border border-[var(--pl-border)] bg-[var(--pl-bg)] px-2 py-1 text-xs text-[var(--pl-text)] placeholder:text-[var(--pl-muted)] focus:outline-none"
+                    className="pl-wl-input w-full rounded-tight border border-line bg-canvas px-2 py-1 text-body text-ink placeholder:text-dim focus:outline-none"
                 />
 
                 {searchFocused && (
                     <div
                         role="listbox"
                         aria-label="Matching symbols"
-                        className="absolute inset-x-2 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded border border-[var(--pl-border)] bg-[var(--pl-panel)] shadow-lg"
+                        className="absolute inset-x-2 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-tight border border-line bg-panel shadow-elev"
                     >
                         {searchResults.length === 0 ? (
-                            <div className="px-2.5 py-2 text-[var(--pl-muted)]">No matching symbols</div>
+                            <div className="px-2.5 py-2 text-dim">No matching symbols</div>
                         ) : (
                             searchResults.map((item, index) => {
                                 const listed = watchlist.includes(item.symbol);
@@ -276,14 +276,14 @@ export function Watchlist() {
                                             selectSearchResult(item.symbol);
                                         }}
                                         onMouseEnter={() => setHighlighted(index)}
-                                        className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left ${active ? 'bg-[var(--pl-panel-hover)] text-[var(--pl-text)]' : 'text-[var(--pl-text)] hover:bg-[var(--pl-panel-hover)]'
+                                        className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left ${active ? 'bg-raised text-ink' : 'text-ink hover:bg-raised'
                                             }`}
                                     >
                                         <span className="min-w-0">
-                                            <span className="font-medium text-[var(--pl-text)]">{item.symbol}</span>
-                                            <span className="ml-1.5 truncate text-[11px] text-[var(--pl-muted)]">{item.name}</span>
+                                            <span className="font-medium text-ink">{item.symbol}</span>
+                                            <span className="ml-1.5 truncate text-caption text-dim">{item.name}</span>
                                         </span>
-                                        <span className="shrink-0 text-[10px] text-[var(--pl-muted)]">
+                                        <span className="shrink-0 text-micro text-dim">
                                             {listed ? 'Open' : '+ Add'}
                                         </span>
                                     </button>
@@ -294,7 +294,7 @@ export function Watchlist() {
                 )}
             </div>
 
-            <div className="grid grid-cols-[1fr_auto_auto] gap-2 border-b border-[var(--pl-border)] px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-[var(--pl-muted)]">
+            <div className="grid grid-cols-[1fr_auto_auto] gap-2 border-b border-line px-3 py-1 text-micro font-medium uppercase tracking-wider text-dim">
                 <span>Symbol</span>
                 <span className="text-right">Last</span>
                 <span className="w-14 text-right">Chg%</span>
@@ -302,13 +302,13 @@ export function Watchlist() {
 
             <div className="min-h-0 flex-1 overflow-y-auto">
                 {visibleWatchlist.length === 0 ? (
-                    <div className="px-3 py-6 text-center text-[var(--pl-muted)]">
+                    <div className="px-3 py-6 text-center text-dim">
                         {watchlist.length === 0 ? 'Search above to add stocks or crypto.' : `No ${WATCHLIST_MODE_LABELS[watchlistMode].toLowerCase()} symbols on the watchlist yet.`}
                     </div>
                 ) : (
                     sections.map((section) => (
                         <div key={section.key}>
-                            <div className="sticky top-0 bg-[var(--pl-panel)] px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--pl-muted)]">
+                            <div className="sticky top-0 bg-panel px-3 py-1 text-micro font-semibold uppercase tracking-wider text-dim">
                                 {section.label}
                             </div>
                             {section.symbols.map((listed) => {
@@ -333,33 +333,33 @@ export function Watchlist() {
                                         }}
                                         title={info !== undefined ? `${info.symbol} — ${info.name}` : listed}
                                         className={`pl-wl-row group grid cursor-pointer grid-cols-[1fr_auto_auto] items-center gap-2 border-l-2 px-2.5 py-1.5 ${selected
-                                                ? 'border-[var(--pl-accent)] bg-[var(--pl-accent-soft)] text-[var(--pl-text)]'
-                                                : 'border-transparent text-[var(--pl-text)] hover:bg-[var(--pl-panel-hover)]'
+                                                ? 'border-accent bg-accent-soft text-ink'
+                                                : 'border-transparent text-ink hover:bg-raised'
                                             }`}
                                     >
                                         <div className="flex min-w-0 items-center gap-1.5">
-                                            <span className="pl-wl-name truncate font-medium text-[var(--pl-text)]">{listed}</span>
+                                            <span className="pl-wl-name truncate font-medium text-ink">{listed}</span>
                                             {count > 0 && (
                                                 <span
                                                     title={`${count} drawing${count === 1 ? '' : 's'}`}
-                                                    className="shrink-0 rounded bg-[var(--pl-accent-soft)] px-1 text-[10px] tabular-nums text-[var(--pl-accent)]"
+                                                    className="shrink-0 rounded-tight bg-accent-soft px-1 text-micro tabular-nums text-accent"
                                                 >
                                                     {count}
                                                 </span>
                                             )}
                                         </div>
 
-                                        <span className="text-right tabular-nums text-[var(--pl-text)]">
+                                        <span className="text-right tabular-nums text-ink">
                                             {quote !== undefined ? formatQuotePrice(quote.price) : '—'}
                                         </span>
 
                                         <div className="flex w-14 items-center justify-end gap-1">
                                             <span
                                                 className={`tabular-nums ${quote === undefined
-                                                        ? 'text-[var(--pl-muted)]'
+                                                        ? 'text-dim'
                                                         : rising
-                                                            ? 'text-[var(--pl-up)]'
-                                                            : 'text-[var(--pl-down)]'
+                                                            ? 'text-bull'
+                                                            : 'text-bear'
                                                     }`}
                                             >
                                                 {quote !== undefined ? formatChange(quote.changePercent) : '—'}
@@ -372,7 +372,7 @@ export function Watchlist() {
                                                     event.stopPropagation();
                                                     useWorkspaceStore.getState().removeFromWatchlist(listed);
                                                 }}
-                                                className="hidden rounded px-1 text-[var(--pl-muted)] hover:bg-[var(--pl-panel-hover)] hover:text-[var(--pl-text)] group-hover:inline focus:inline"
+                                                className="hidden rounded-tight px-1 text-dim hover:bg-raised hover:text-ink group-hover:inline focus:inline"
                                             >
                                                 ×
                                             </button>

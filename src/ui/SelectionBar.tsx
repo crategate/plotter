@@ -67,11 +67,11 @@ function SwatchButton({ label, title, color, active, onOpen }: SwatchButtonProps
       type="button"
       title={title}
       onClick={onOpen}
-      className={`flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] ${
-        active ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]' : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
+      className={`flex items-center gap-1 rounded-tight border px-1.5 py-0.5 text-caption ${
+        active ? 'border-accent-line bg-accent-soft text-accent' : 'border-line text-dim hover:text-ink'
       }`}
     >
-      <span className="inline-block h-3 w-3 rounded-sm border border-[var(--pl-border)]" style={{ background: color }} />
+      <span className="inline-block h-3 w-3 rounded-tight border border-line" style={{ background: color }} />
       {label}
     </button>
   );
@@ -86,7 +86,7 @@ interface StylePanelProps {
 
 function StylePanel({ channel, value, onPick }: StylePanelProps) {
   return (
-    <div className="absolute left-1/2 top-full z-30 mt-1 -translate-x-1/2 rounded-md border border-[var(--pl-border)] bg-[var(--pl-panel)] p-2 shadow-xl">
+    <div className="absolute left-1/2 top-full z-30 mt-1 -translate-x-1/2 rounded-soft border border-line bg-panel p-2 shadow-elev">
       <div className="grid grid-cols-6 gap-1">
         {SWATCHES.map((swatch) => (
           <button
@@ -94,16 +94,16 @@ function StylePanel({ channel, value, onPick }: StylePanelProps) {
             type="button"
             title={swatch === null ? 'Follow theme' : swatch}
             onClick={() => onPick(swatch)}
-            className={`h-6 w-6 rounded border ${
-              swatch === value ? 'border-[var(--pl-accent)] ring-1 ring-[var(--pl-accent)]' : 'border-[var(--pl-border)]'
+            className={`h-6 w-6 rounded-tight border ${
+              swatch === value ? 'border-accent ring-1 ring-accent' : 'border-line'
             }`}
             style={swatch === null ? undefined : { background: swatch }}
           >
-            {swatch === null && <span className="text-[10px] text-[var(--pl-muted)]">A</span>}
+            {swatch === null && <span className="text-micro text-dim">A</span>}
           </button>
         ))}
       </div>
-      <div className="mt-1 text-center text-[10px] text-[var(--pl-muted)]">{channel} color — A follows the theme</div>
+      <div className="mt-1 text-center text-micro text-dim">{channel} color — A follows the theme</div>
     </div>
   );
 }
@@ -177,12 +177,12 @@ export function SelectionBar() {
         ref={rootRef}
         role="toolbar"
         aria-label="Selected drawing"
-        className="pl-pop pointer-events-auto relative flex items-center gap-1.5 rounded-md border border-[var(--pl-border)] bg-[var(--pl-panel)]/95 px-2.5 py-1 text-xs text-[var(--pl-text)] shadow-lg backdrop-blur"
+        className="pl-pop pointer-events-auto relative flex items-center gap-1.5 rounded-soft border border-line bg-panel/95 px-2.5 py-1 text-body text-ink shadow-elev backdrop-blur"
       >
-        <span className="font-medium text-[var(--pl-text)]">{KIND_LABELS[drawing.kind]}</span>
+        <span className="font-medium text-ink">{KIND_LABELS[drawing.kind]}</span>
 
         {drawing.kind === 'harmonic_xabcd' && harmonicMatches.length > 0 && (
-          <span className="rounded bg-[var(--pl-up-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--pl-up)]">
+          <span className="rounded-tight bg-[var(--pl-up-soft)] px-1.5 py-0.5 text-caption font-medium text-bull">
             {harmonicMatches.join(' / ')}
           </span>
         )}
@@ -193,10 +193,10 @@ export function SelectionBar() {
             <button
               type="button"
               onClick={() => store.updateTrendline(drawing.id, { extendLeft: !drawing.extendLeft })}
-              className={`rounded border px-1.5 py-0.5 ${
+              className={`rounded-tight border px-1.5 py-0.5 ${
                 drawing.extendLeft
-                  ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
-                  : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
+                  ? 'border-accent-line bg-accent-soft text-accent'
+                  : 'border-line text-dim hover:text-ink'
               }`}
             >
               Extend L
@@ -204,10 +204,10 @@ export function SelectionBar() {
             <button
               type="button"
               onClick={() => store.updateTrendline(drawing.id, { extendRight: !drawing.extendRight })}
-              className={`rounded border px-1.5 py-0.5 ${
+              className={`rounded-tight border px-1.5 py-0.5 ${
                 drawing.extendRight
-                  ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
-                  : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
+                  ? 'border-accent-line bg-accent-soft text-accent'
+                  : 'border-line text-dim hover:text-ink'
               }`}
             >
               Extend R
@@ -226,7 +226,7 @@ export function SelectionBar() {
         )}
 
         {fillKind && (
-          <label className="flex items-center gap-1 text-[10px] text-[var(--pl-muted)]" title="Fill opacity">
+          <label className="flex items-center gap-1 text-micro text-dim" title="Fill opacity">
             <input
               type="range"
               min={0}
@@ -237,13 +237,13 @@ export function SelectionBar() {
               onChange={(event) => setLiveOpacity(Number(event.target.value))}
               onPointerUp={commitOpacity}
               onKeyUp={commitOpacity}
-              className="w-16 accent-[var(--pl-accent)]"
+              className="pl-fader w-16"
             />
             {liveOpacity ?? fillOpacity}%
           </label>
         )}
 
-        <label className="flex items-center gap-1 text-[10px] text-[var(--pl-muted)]" title="Line width">
+        <label className="flex items-center gap-1 text-micro text-dim" title="Line width">
           W
           <input
             type="range"
@@ -253,7 +253,7 @@ export function SelectionBar() {
             value={style?.lineWidth ?? 1}
             aria-label="Line width"
             onChange={(event) => apply({ lineWidth: Number(event.target.value) })}
-            className="w-12 accent-[var(--pl-accent)]"
+            className="pl-fader w-12"
           />
         </label>
 
@@ -262,7 +262,7 @@ export function SelectionBar() {
             type="button"
             title="Reset to theme colors"
             onClick={() => apply(null)}
-            className="rounded px-1.5 py-0.5 text-[11px] text-[var(--pl-muted)] hover:text-[var(--pl-text)]"
+            className="rounded-tight px-1.5 py-0.5 text-caption text-dim hover:text-ink"
           >
             Reset
           </button>
@@ -274,7 +274,7 @@ export function SelectionBar() {
           type="button"
           title={`Copy (${labelChord('Mod+C')})`}
           onClick={() => store.copySelected()}
-          className="rounded px-1.5 py-0.5 text-[var(--pl-muted)] hover:bg-[var(--pl-panel-hover)] hover:text-[var(--pl-text)]"
+          className="rounded-tight px-1.5 py-0.5 text-dim hover:bg-raised hover:text-ink"
         >
           Copy
         </button>
@@ -282,7 +282,7 @@ export function SelectionBar() {
           type="button"
           title="Duplicate (Shift+D)"
           onClick={() => store.duplicateSelected()}
-          className="rounded px-1.5 py-0.5 text-[var(--pl-muted)] hover:bg-[var(--pl-panel-hover)] hover:text-[var(--pl-text)]"
+          className="rounded-tight px-1.5 py-0.5 text-dim hover:bg-raised hover:text-ink"
         >
           Duplicate
         </button>
@@ -290,7 +290,7 @@ export function SelectionBar() {
           type="button"
           title="Delete (Delete / Backspace)"
           onClick={() => store.removeDrawing(drawing.id)}
-          className="rounded px-1.5 py-0.5 text-[var(--pl-down)] hover:bg-[var(--pl-down-soft)]"
+          className="rounded-tight px-1.5 py-0.5 text-bear hover:bg-[var(--pl-down-soft)]"
         >
           Delete
         </button>

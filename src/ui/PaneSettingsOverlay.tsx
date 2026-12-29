@@ -57,28 +57,28 @@ export function PaneSettingsOverlay() {
       ref={rootRef}
       role="dialog"
       aria-label={`${paneLabel(paneIndex, indicators)} settings`}
-      className="pl-pop absolute right-3 top-3 z-40 w-[300px] rounded-lg border border-[var(--pl-accent-border)] bg-[var(--pl-panel)] p-2 text-sm shadow-2xl"
+      className="pl-pop absolute right-3 top-3 z-40 w-[300px] rounded-soft border border-accent-line bg-panel p-2 text-title shadow-pop"
     >
       <div className="mb-1 flex items-center px-1">
-        <span className="text-xs font-medium text-[var(--pl-text)]">{paneLabel(paneIndex, indicators)}</span>
-        <span className="ml-auto text-[10px] text-[var(--pl-muted)]">Ctrl+, close · Ctrl+J/K focus</span>
+        <span className="text-body font-medium text-ink">{paneLabel(paneIndex, indicators)}</span>
+        <span className="ml-auto text-micro text-dim">Ctrl+, close · Ctrl+J/K focus</span>
       </div>
       {paneIndicators.map((indicator) => (
-        <div key={indicator.id} className="mb-1 rounded border border-[var(--pl-border)] p-2 last:mb-0">
+        <div key={indicator.id} className="mb-1 rounded-tight border border-line p-2 last:mb-0">
           <div className="flex items-center gap-2">
             <input
               aria-label={`Enable ${INDICATOR_LABELS[indicator.kind]}`}
               type="checkbox"
               checked={indicator.enabled}
               onChange={() => useWorkspaceStore.getState().toggleIndicator(indicator.id)}
-              className="accent-[var(--pl-accent)]"
+              className="accent-accent"
             />
-            <span className="text-xs text-[var(--pl-text)]">{INDICATOR_LABELS[indicator.kind]}</span>
+            <span className="text-body text-ink">{INDICATOR_LABELS[indicator.kind]}</span>
             <button
               type="button"
               aria-label={`Remove ${INDICATOR_LABELS[indicator.kind]}`}
               onClick={() => useWorkspaceStore.getState().removeIndicator(indicator.id)}
-              className="ml-auto text-[var(--pl-muted)] hover:text-[var(--pl-down)]"
+              className="ml-auto text-dim hover:text-bear"
             >
               ×
             </button>
@@ -90,8 +90,8 @@ export function PaneSettingsOverlay() {
       ))}
       {paneIndex <= 0 && (
         <div className="mt-1 flex gap-1 px-1">
-          <button type="button" onClick={() => useWorkspaceStore.getState().addIndicator('sma')} className="rounded border border-[var(--pl-border)] px-1.5 py-0.5 text-[11px] text-[var(--pl-muted)] hover:text-[var(--pl-text)]">+ SMA</button>
-          <button type="button" onClick={() => useWorkspaceStore.getState().addIndicator('ema')} className="rounded border border-[var(--pl-border)] px-1.5 py-0.5 text-[11px] text-[var(--pl-muted)] hover:text-[var(--pl-text)]">+ EMA</button>
+          <button type="button" onClick={() => useWorkspaceStore.getState().addIndicator('sma')} className="rounded-tight border border-line px-1.5 py-0.5 text-caption text-dim hover:text-ink">+ SMA</button>
+          <button type="button" onClick={() => useWorkspaceStore.getState().addIndicator('ema')} className="rounded-tight border border-line px-1.5 py-0.5 text-caption text-dim hover:text-ink">+ EMA</button>
         </div>
       )}
     </div>

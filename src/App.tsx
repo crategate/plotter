@@ -66,7 +66,7 @@ export default function App() {
   }, [symbol, timeframe]);
 
   return (
-    <div className="flex h-screen flex-col bg-[var(--pl-bg)] text-[var(--pl-text)]">
+    <div className="flex h-screen flex-col bg-canvas text-ink">
       <Toolbar />
       <TimeframeBleed />
       <div className="flex min-h-0 flex-1">

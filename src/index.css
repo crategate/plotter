@@ -16,9 +16,10 @@ body,
 }
 
 /*
- * Chrome --pl-* custom properties come from applyChromeVars() (fixed neutral
- * CHROME palette, set once at boot in main.tsx). Palettes theme canvas content;
- * only specific elements like the timeframe bleed set their own --tf-accent.
+ * Chrome --pl-* custom properties come from applyChromeVars(target, palette) —
+ * seeded at boot in main.tsx and tweened with the canvas by ChartCanvas. Palettes
+ * theme BOTH DOM chrome and canvas; only specific elements like the timeframe
+ * bleed override their own --tf-accent.
  */
 body {
   background: var(--pl-bg, #131722);
@@ -36,19 +37,19 @@ body {
  * ============================================================================
  */
 
-/* ---------- 1. Toolbar chrome: border bloom, hairline rim, halo, tracking ---- */
-.pl-toolbar button {
+/* ---------- 1. Toolbar chrome: border bloom, hairline rim, halo, tracking ----
+ * .pl-key buttons own their tactile socket/lens transitions in tokens.css. */
+.pl-toolbar button:not(.pl-key) {
   transition-property: color, background-color, border-color, box-shadow, text-shadow, letter-spacing, transform;
   transition-duration: 200ms, 200ms, 220ms, 260ms, 260ms, 240ms, 220ms;
   transition-timing-function: var(--m-poise, ease-in-out), var(--m-poise, ease-in-out), var(--m-poise, ease-in-out),
     var(--m-poise, ease-in-out), var(--m-poise, ease-in-out), var(--m-poise, ease-in-out), var(--m-poise, ease-in-out);
-  will-change: transform;
 }
 .pl-toolbar button kbd {
   letter-spacing: 0;
 }
 @media (hover: hover) and (pointer: fine) {
-  .pl-toolbar button:not(:disabled):not(.pl-pop button):hover {
+  .pl-toolbar button:not(:disabled):not(.pl-key):not(.pl-pop button):hover {
     transform: translateY(-1px);
     letter-spacing: 0.018em;
     border-color: color-mix(in srgb, var(--pl-accent) 48%, var(--pl-border));
@@ -61,13 +62,13 @@ body {
     transition-timing-function: var(--m-snap, ease-out), var(--m-snap-soft, ease-out), var(--m-snap, ease-out),
       var(--m-snap, ease-out), var(--m-snap, ease-out), var(--m-snap-soft, ease-out), var(--m-snap, ease-out);
   }
-  .pl-toolbar button:not(:disabled):not(.pl-pop button):active {
+  .pl-toolbar button:not(:disabled):not(.pl-key):not(.pl-pop button):active {
     transform: translateY(0) scale(0.97);
     transition-duration: 80ms;
     transition-timing-function: var(--m-snap, ease-out);
   }
 }
-.pl-toolbar button:focus-visible {
+.pl-toolbar button:not(.pl-key):focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--pl-accent) 45%, transparent), 0 0 18px -4px color-mix(in srgb, var(--pl-accent) 40%, transparent);
 }
