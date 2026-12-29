@@ -150,10 +150,10 @@ export function ChartCanvas({ controllerRef }: Props) {
     const indicators = new IndicatorManager(chart);
     indicatorsRef.current = indicators;
     // Pane hover feeds the mode-based UX: the pane under the mouse is the one
-    // Ctrl+, settings target. Hit-test by Y on pointerover instead of pane-element
-    // enter/leave: separators sit between pane rows and reported as the main pane,
-    // firing its wave every time the mouse crossed one. A dead zone around pane
-    // boundaries keeps hover unchanged while crossing a separator.
+    // Ctrl+, settings target. Pane elements are reused across updates while
+    // their index can shift, so handlers are re-bound with fresh indexes each pass.
+    // Separator crossings fire a pane's enter too; the Y dead zone makes them a
+    // no-op instead of a false hover on the top pane.
     const SEPARATOR_DEAD_ZONE_PX = 3;
     const paneIndexAtY = (clientY: number): number => {
       const containerTop = container.getBoundingClientRect().top;
@@ -173,16 +173,26 @@ export function ChartCanvas({ controllerRef }: Props) {
       }
       return bestDist <= SEPARATOR_DEAD_ZONE_PX ? -1 : best;
     };
+    const hoverHandlers = new WeakMap<HTMLElement, { enter: (event: PointerEvent) => void; leave: () => void }>();
     const bindPaneHover = () => {
       surfaces.sync();
+      for (const [index, pane] of chart.panes().entries()) {
+        const element = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
+        if (element === null) continue;
+        const existing = hoverHandlers.get(element);
+        if (existing !== undefined) {
+          element.removeEventListener('pointerenter', existing.enter);
+          element.removeEventListener('pointerleave', existing.leave);
+        }
+        const enter = (event: PointerEvent): void => {
+          if (paneIndexAtY(event.clientY) >= 0) useWorkspaceStore.getState().setHoveredPane(index);
+        };
+        const leave = (): void => useWorkspaceStore.getState().setHoveredPane(null);
+        element.addEventListener('pointerenter', enter);
+        element.addEventListener('pointerleave', leave);
+        hoverHandlers.set(element, { enter, leave });
+      }
     };
-    const onPaneHover = (event: PointerEvent): void => {
-      const index = paneIndexAtY(event.clientY);
-      if (index >= 0) useWorkspaceStore.getState().setHoveredPane(index);
-    };
-    const clearHover = (): void => useWorkspaceStore.getState().setHoveredPane(null);
-    container.addEventListener('pointerover', onPaneHover);
-    container.addEventListener('pointerleave', clearHover);
     series.attachPrimitive(primitive);
     const verticalZoom = new VerticalZoomController(container, chart);
     verticalZoom.attach();
@@ -242,8 +252,6 @@ export function ChartCanvas({ controllerRef }: Props) {
       useWorkspaceStore.getState().setHoveredPane(null);
       if (themeRaf !== null) cancelAnimationFrame(themeRaf);
       unsubscribe();
-      container.removeEventListener('pointerover', onPaneHover);
-      container.removeEventListener('pointerleave', clearHover);
       interactionElement.removeEventListener('plotter:placement-pulse', onPlacementPulse);
       controller.dispose();
       verticalZoom.dispose();

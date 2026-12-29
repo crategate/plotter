@@ -17,8 +17,8 @@ import { MOTION } from './motion';
  *    breath can never bleed into a sibling pane or the price axis.
  */
 
-/** Resting tint alpha on the focused pane's right scale — barely-there by design. */
-const TINT_ALPHA = 0.028;
+/** Resting tint alpha on the focused pane's right scale — clearly reads as "this pane is focused". */
+const TINT_ALPHA = 0.09;
 
 /** Bottom-to-top resting wash: a quiet accent-tinted floor easing up into clean base by 72%. */
 export function paneSurfaceGradient(palette: ChartPalette): string {
