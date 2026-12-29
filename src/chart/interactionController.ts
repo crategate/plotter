@@ -428,6 +428,8 @@ export class ChartInteractionController {
       this.unlockChart();
       const store = this.store.getState();
       const id = store.addHarmonicDrawing(finished);
+      // Lock-in celebration: the whole shape pops once before settling into the committed drawing.
+      this.primitive.celebrateDrawing(id);
       // TradingView workflow: return to select and select the new drawing so it can be adjusted right away.
       store.setActiveTool('select');
       store.selectDrawing(id);

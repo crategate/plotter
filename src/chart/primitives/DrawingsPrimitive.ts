@@ -30,7 +30,7 @@ import type { Viewport } from '../render/hitTest';
 import { hitTestDrawing, type HitResult } from '../render/hitTest';
 import { createProjector, scaleProjector, type Projector, type SeriesMeta } from '../render/projector';
 import { computeLegRatios } from '../../drawings/harmonics';
-import { HARMONIC_POINTS } from '../../types/drawing';
+import { HARMONIC_POINTS, type HarmonicPoint } from '../../types/drawing';
 
 /** Canvas target type, derived from the renderer signature so fancy-canvas types never need to be a direct dependency. */
 export type RenderTarget = Parameters<IPrimitivePaneRenderer['draw']>[0];
@@ -39,9 +39,11 @@ const PENDING_ID = '__pending__';
 const PENDING_SCOPE = { symbol: '', workspaceId: '', ownerId: '' };
 
 /** Animation durations in ms, mirrored in drawDrawing. */
-const PREVIEW_SLIDE_MS = 130;
-const RATIO_PULSE_MS = 450;
-const LOCK_FLOURISH_MS = 320;
+const PREVIEW_SLIDE_MS = 220;
+const RATIO_SWELL_MS = 500;
+const LOCK_FLOURISH_MS = 600;
+const CELEBRATE_MS = 750;
+const HIGHLIGHT_MS = 160;
 
 /** The candle the harmonic cursor is on: drawn enlarged and recolored over the real bar. */
 export interface CandleHighlight {
@@ -75,6 +77,11 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   };
   /** Signature of the last pending harmonic, so setPending can detect what changed. */
   private lastPendingSig: { placedCount: number; previewLogical: number | null; ratios: string } | null = null;
+  /** The committed drawing playing its lock-in celebration, and when it started. */
+  private celebrateId: string | null = null;
+  private celebrateT0 = Number.NEGATIVE_INFINITY;
+  /** When the highlighted candle changed, so its grow-in animates. */
+  private highlightT0 = Number.NEGATIVE_INFINITY;
   private rafId: number | null = null;
   private meta: SeriesMeta = { barSeconds: 0, lastTime: null, count: 0 };
   private viewport: Viewport = { width: 0, height: 0 };
@@ -144,6 +151,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
 
   setDrawings(drawings: readonly Drawing[]): void {
     this.drawings = drawings;
+    if (this.celebrateId !== null && !drawings.some((drawing) => drawing.id === this.celebrateId)) {
+      this.celebrateId = null;
+    }
     this.invalidate();
   }
 
@@ -174,6 +184,16 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     const same = this.highlight !== null && highlight !== null && this.highlight.index === highlight.index;
     if (same || (this.highlight === null && highlight === null)) return;
     this.highlight = highlight;
+    this.highlightT0 = typeof performance === 'undefined' ? 0 : performance.now();
+    this.drive();
+    this.invalidate();
+  }
+
+  /** Plays the lock-in celebration on a freshly committed drawing: vertices pop outward, legs thicken, then everything settles. */
+  celebrateDrawing(id: string): void {
+    this.celebrateId = id;
+    this.celebrateT0 = typeof performance === 'undefined' ? 0 : performance.now();
+    this.drive();
     this.invalidate();
   }
 
@@ -190,8 +210,19 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     const previewLogical = previewAnchor !== undefined ? this.logicalOf(previewAnchor.time) : null;
 
     if (placedCount > (this.lastPendingSig?.placedCount ?? 0)) {
+      // The freshly locked ratio labels are the diagonals through the new point whose other endpoint is also placed.
+      const lockedPoint = HARMONIC_POINTS[placedCount - 1];
+      const diagonals: [string, string][] = [
+        ['X', 'B'],
+        ['A', 'C'],
+        ['B', 'D'],
+        ['X', 'D'],
+      ];
+      const keys = diagonals
+        .filter(([from, to]) => (from === lockedPoint || to === lockedPoint) && anchors[from as HarmonicPoint] !== undefined && anchors[to as HarmonicPoint] !== undefined)
+        .map(([from, to]) => `${from}${to}`);
       this.anim.lockT0 = now;
-      this.anim.lockKey = HARMONIC_POINTS[placedCount - 1] ?? '';
+      this.anim.lockKey = keys.join('|');
     }
     if (previewLogical !== null && previewLogical !== this.lastPendingSig?.previewLogical) {
       this.anim.previewFromLogical = this.lastPendingSig?.previewLogical ?? previewLogical;
@@ -216,7 +247,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
 
   /** Keeps requestUpdate firing once per frame until every animation has settled. */
   private drive(): void {
-    if (this.rafId !== null || typeof requestAnimationFrame !== 'function') return;
+    if (this.rafId !== null || typeof requestAnimationFrame !== 'function' || !this.motionOK()) return;
     const tick = (): void => {
       this.rafId = null;
       if (!this.animActive()) return;
@@ -226,13 +257,21 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  /** Honors prefers-reduced-motion: when it is set, every animation renders in its settled state. */
+  private motionOK(): boolean {
+    return typeof matchMedia === 'undefined' || !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
   private animActive(): boolean {
+    if (!this.motionOK()) return false;
     const now = typeof performance === 'undefined' ? 0 : performance.now();
     const previewAge = now - this.anim.previewT0;
     return (
       (this.anim.previewToLogical !== null && previewAge < PREVIEW_SLIDE_MS) ||
-      now - this.anim.ratioPulseT0 < RATIO_PULSE_MS ||
-      now - this.anim.lockT0 < LOCK_FLOURISH_MS
+      now - this.anim.ratioPulseT0 < RATIO_SWELL_MS ||
+      now - this.anim.lockT0 < LOCK_FLOURISH_MS ||
+      now - this.celebrateT0 < CELEBRATE_MS ||
+      now - this.highlightT0 < HIGHLIGHT_MS
     );
   }
 
@@ -245,6 +284,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       ratioPulseT0: this.anim.ratioPulseT0,
       lockT0: this.anim.lockT0,
       lockKey: this.anim.lockKey,
+      celebrateT0: this.celebrateId !== null ? this.celebrateT0 : undefined,
     };
   }
 
@@ -326,7 +366,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
 
   /**
    * The selected candle drawn enlarged and recolored over the real bar: same
-   * OHLC (so the same height), thicker wick and body, in the theme's PRZ color.
+   * OHLC (so the same height), wick and body growing to full thickness in the
+   * theme's harmonic pop color.
    */
   private drawHighlight(frame: Frame): void {
     const highlight = this.highlight;
@@ -339,12 +380,20 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     const yOpen = yOf(highlight.bar.open);
     const yClose = yOf(highlight.bar.close);
     if (yHigh === null || yLow === null || yOpen === null || yClose === null) return;
-    const bodyWidth = Math.max(frame.project.barWidth() * 1.5, 5 * frame.scale);
+    // Grow-in: thickness and opacity ease from the plain candle to the full highlight.
+    const t =
+      this.motionOK() && this.highlightT0 !== Number.NEGATIVE_INFINITY
+        ? Math.min(1, Math.max(0, ((typeof performance === 'undefined' ? 0 : performance.now()) - this.highlightT0) / HIGHLIGHT_MS))
+        : 1;
+    const eased = 1 - (1 - t) ** 3;
+    const alpha = 0.95 * eased;
+    const bodyWidth = Math.max(frame.project.barWidth() * (1 + 0.5 * eased), 5 * frame.scale);
+    const wickWidth = 1 + 1.5 * eased;
     frame.ctx.save();
-    frame.ctx.globalAlpha = 0.95;
-    frame.ctx.fillStyle = this.colors.prz;
-    frame.ctx.strokeStyle = this.colors.prz;
-    frame.ctx.lineWidth = 2.5 * frame.scale;
+    frame.ctx.globalAlpha = alpha;
+    frame.ctx.fillStyle = this.colors.harmonic;
+    frame.ctx.strokeStyle = this.colors.harmonic;
+    frame.ctx.lineWidth = wickWidth * frame.scale;
     frame.ctx.beginPath();
     frame.ctx.moveTo(x, yHigh);
     frame.ctx.lineTo(x, yLow);
@@ -363,7 +412,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       frame.selected = drawing.id === this.selectedId || isPending;
       frame.hovered = drawing.id === this.hoveredId;
       frame.preview = isPending;
-      frame.anim = isPending && isHarmonic(drawing) && this.animActive() ? this.harmonicAnim() : undefined;
+      const wantsAnim = (isPending && isHarmonic(drawing)) || drawing.id === this.celebrateId;
+      frame.anim = wantsAnim && isHarmonic(drawing) && this.animActive() ? this.harmonicAnim() : undefined;
       drawDrawing(drawing, frame);
       frame.ctx.restore();
     }

@@ -605,13 +605,77 @@ export interface DrawingColors {
   handleFill: string;
 }
 
+function hexToHsl(hex: string): { h: number; s: number; l: number } {
+  const match = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.exec(hex);
+  if (match === null) return { h: 0, s: 0.7, l: 0.6 };
+  const digits = match[1]!;
+  const full = digits.length === 3 ? digits.split('').map((c) => c + c).join('') : digits;
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h: number;
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+  else if (max === g) h = ((b - r) / d + 2) * 60;
+  else h = ((r - g) / d + 4) * 60;
+  return { h, s, l };
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = l - c / 2;
+  const segment = Math.floor(hue / 60);
+  const rgb: [number, number, number] =
+    segment === 0 ? [c, x, 0] : segment === 1 ? [x, c, 0] : segment === 2 ? [0, c, x] : segment === 3 ? [0, x, c] : segment === 4 ? [x, 0, c] : [c, 0, x];
+  const channel = (value: number): string =>
+    Math.round((value + m) * 255)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${channel(rgb[0])}${channel(rgb[1])}${channel(rgb[2])}`;
+}
+
+/**
+ * A dedicated pop color for harmonics: derived from the palette's accent but
+ * rotated to the hue furthest from the accent and both candle colors, with
+ * chroma pushed up. Harmonics are the trader's mark — they must stand out from
+ * the candles while still being born from the theme.
+ */
+export function harmonicPopColor(palette: ChartPalette): string {
+  const base = hexToHsl(palette.accent2 ?? palette.accent);
+  const avoid = [palette.accent, palette.up, palette.down].map((color) => hexToHsl(color).h);
+  let bestHue = base.h;
+  let bestScore = -1;
+  for (let step = 0; step < 360; step += 5) {
+    const hue = (base.h + step) % 360;
+    const score = Math.min(...avoid.map((other) => {
+      const delta = Math.abs(hue - other);
+      return Math.min(delta, 360 - delta);
+    }));
+    if (score > bestScore) {
+      bestScore = score;
+      bestHue = hue;
+    }
+  }
+  const saturation = Math.min(1, Math.max(base.s, 0.7));
+  const lightness = palette.kind === 'light' ? 0.42 : 0.62;
+  return hslToHex(bestHue, saturation, lightness);
+}
+
 export function drawingColorsFor(palette: ChartPalette): DrawingColors {
+  const harmonic = harmonicPopColor(palette);
   return {
     line: palette.accent,
     // Amber reads on every dark bg; a deeper amber is needed on light backgrounds.
     selected: palette.kind === 'light' ? '#b45309' : '#fbbf24',
-    harmonic: palette.accent2 ?? palette.accent,
-    harmonicFill: palette.accent2 ?? palette.accent,
+    harmonic,
+    harmonicFill: harmonic,
     prz: palette.up,
     label: palette.text,
     labelBackground: palette.bg,
@@ -661,8 +725,8 @@ export function applyChromeVars(target: HTMLElement | null): void {
 export const DEFAULT_DRAW_COLORS: DrawingColors = {
   line: '#38bdf8',
   selected: '#fbbf24',
-  harmonic: '#a78bfa',
-  harmonicFill: '#8b5cf6',
+  harmonic: '#22d3ee',
+  harmonicFill: '#22d3ee',
   prz: '#22c55e',
   label: '#e4e4e7',
   labelBackground: '#18181b',

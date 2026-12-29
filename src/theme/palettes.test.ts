@@ -76,8 +76,30 @@ describe('palettes', () => {
     expect(dark.selected).toBe('#fbbf24');
     const light = drawingColorsFor(paletteFor('tv-light'));
     expect(light.selected).toBe('#b45309');
-    expect(drawingColorsFor(paletteFor('dracula')).harmonic).toBe(paletteFor('dracula').accent2);
-    expect(drawingColorsFor(paletteFor('dracula')).labelBackground).toBe(paletteFor('dracula').bg);
+    // Harmonics get a derived pop color: furthest hue from the accent and both candle colors, chroma pushed up.
+    const dracula = paletteFor('dracula');
+    const pop = drawingColorsFor(dracula).harmonic;
+    const hueOf = (hex: string): number => {
+      const r = parseInt(hex.slice(1, 3), 16) / 255;
+      const g = parseInt(hex.slice(3, 5), 16) / 255;
+      const b = parseInt(hex.slice(5, 7), 16) / 255;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      if (max === min) return 0;
+      const d = max - min;
+      if (max === r) return (((g - b) / d + (g < b ? 6 : 0)) * 60) % 360;
+      if (max === g) return ((b - r) / d + 2) * 60;
+      return ((r - g) / d + 4) * 60;
+    };
+    const distance = (a: number, b: number): number => {
+      const delta = Math.abs(a - b);
+      return Math.min(delta, 360 - delta);
+    };
+    for (const other of [dracula.accent, dracula.up, dracula.down]) {
+      expect(distance(hueOf(pop), hueOf(other))).toBeGreaterThan(30);
+    }
+    expect(drawingColorsFor(dracula).harmonic).toBe(pop);
+    expect(drawingColorsFor(dracula).labelBackground).toBe(dracula.bg);
   });
 
   it('keeps the pre-theme canvas defaults as the test fallback', () => {

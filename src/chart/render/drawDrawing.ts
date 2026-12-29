@@ -19,12 +19,19 @@ import type { Projector } from './projector';
 
 const HANDLE_RADIUS = 5;
 const LABEL_FONT = 'ui-sans-serif, system-ui, sans-serif';
-/** Durations for the harmonic placement animations, in ms. */
-const PREVIEW_SLIDE_MS = 130;
-const RATIO_PULSE_MS = 450;
-const LOCK_FLOURISH_MS = 320;
+/** Durations for the harmonic placement animations, in ms. Mirrored in DrawingsPrimitive. */
+const PREVIEW_SLIDE_MS = 220;
+const RATIO_SWELL_MS = 500;
+const LOCK_FLOURISH_MS = 600;
+const CELEBRATE_MS = 750;
 
 const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
+/** Overshoots slightly past 1 then settles, for the lock-in boop. */
+const easeOutBack = (t: number): number => {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2;
+};
 
 const HARMONIC_LEGS: readonly [HarmonicPoint, HarmonicPoint][] = [
   ['X', 'A'],
@@ -72,7 +79,10 @@ export interface HarmonicAnim {
   ratioPulseT0?: number;
   /** The freshly locked label flourishes (big, letter-spaced, PRZ color) then settles into its locked style. */
   lockT0?: number;
+  /** Diagonal keys ('XB', 'AC', 'BD', 'XD') that just locked, pipe-separated. */
   lockKey?: string;
+  /** The whole-shape lock-in celebration: vertices pop outward, legs thicken, then settle. */
+  celebrateT0?: number;
 }
 
 export function formatPrice(price: number): string {
@@ -363,6 +373,28 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
     if (x !== null) pts[placingPoint] = { x, y: pts[placingPoint]!.y };
   }
 
+  // Lock-in celebration: every vertex pops outward from the shape's centroid and the legs swell, then all settle back.
+  let legBoost = 1;
+  if (anim?.celebrateT0 !== undefined) {
+    const t = (anim.now - anim.celebrateT0) / CELEBRATE_MS;
+    if (t >= 0 && t <= 1) {
+      const defined = Object.values(pts);
+      const centroid = {
+        x: defined.reduce((sum, pt) => sum + pt.x, 0) / defined.length,
+        y: defined.reduce((sum, pt) => sum + pt.y, 0) / defined.length,
+      };
+      const push = Math.sin(Math.PI * t) * 12 * frame.scale;
+      for (const [name, pt] of Object.entries(pts) as [HarmonicPoint, Point][]) {
+        const dx = pt.x - centroid.x;
+        const dy = pt.y - centroid.y;
+        const length = Math.hypot(dx, dy);
+        if (length < 0.01) continue;
+        pts[name] = { x: pt.x + (dx / length) * push, y: pt.y + (dy / length) * push };
+      }
+      legBoost = 1 + 1.4 * Math.sin(Math.PI * t);
+    }
+  }
+
   if (frame.phase === 'geometry') {
     // Shaded XAB and BCD triangles (TradingView XABCD signature fill).
     for (const [p1, p2, p3] of HARMONIC_TRIANGLES) {
@@ -398,7 +430,7 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
     frame.ctx.globalAlpha = 1;
 
     // Solid outer legs (XA, AB, BC, CD).
-    stroke(frame, strokeColor, frame.selected ? Math.max(legWidth, 2) : legWidth);
+    stroke(frame, strokeColor, (frame.selected ? Math.max(legWidth, 2) : legWidth) * legBoost);
     for (const [fromKey, toKey] of HARMONIC_LEGS) {
       const a = pts[fromKey];
       const b = pts[toKey];
@@ -409,7 +441,7 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
       frame.ctx.stroke();
     }
 
-    if (frame.selected || frame.hovered === true) drawHandles(projectedList, frame, strokeColor, legWidth);
+    if (frame.selected || frame.hovered === true) drawHandles(projectedList, frame, strokeColor, legWidth * legBoost);
     return;
   }
 
@@ -428,20 +460,20 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
     if (a === undefined || b === undefined || value === null) continue;
     const key = `${fromKey}${toKey}`;
     const isLive = placingPoint !== null && (fromKey === placingPoint || toKey === placingPoint);
-    const elapsed = anim?.now !== undefined && anim.lockT0 !== undefined ? anim.now - anim.lockT0 : Number.POSITIVE_INFINITY;
-    const locking = anim !== undefined && anim.lockKey === key && elapsed < LOCK_FLOURISH_MS;
-    // The freshly locked label starts big, letter-spaced and in the PRZ color, then eases into its locked style.
-    const t = locking ? easeOutCubic(elapsed / LOCK_FLOURISH_MS) : 1;
-    const pulse =
-      isLive && anim?.ratioPulseT0 !== undefined
-        ? Math.max(0, 1 - (anim.now - anim.ratioPulseT0) / RATIO_PULSE_MS)
-        : 0;
-    const pulseAlpha = pulse > 0 ? 1 - 0.45 * Math.abs(Math.sin(pulse * Math.PI * 3)) * pulse : 1;
-    drawLabel(frame, value.toFixed(3), (a.x + b.x) / 2, (a.y + b.y) / 2, 'center', locking && t < 0.5 ? frame.colors.prz : isLive ? frame.colors.prz : textColor, {
-      fontSize: locking ? 24 - 11 * t : isLive ? 19 : 13,
-      alpha: pulseAlpha,
-      letterSpacing: locking ? 4 * (1 - t) : undefined,
-      background: locking && t < 0.5 ? frame.colors.prz : undefined,
+    const now = anim?.now ?? Number.POSITIVE_INFINITY;
+    // Lock-in boop: the label springs out big, letter-spaced, in the PRZ color on a PRZ chip,
+    // then eases back with a slight overshoot into its small locked style.
+    const lockAge = anim?.lockT0 !== undefined ? now - anim.lockT0 : Number.POSITIVE_INFINITY;
+    const locking = anim?.lockKey?.split('|').includes(key) === true && lockAge < LOCK_FLOURISH_MS;
+    const lockT = locking ? Math.min(1, Math.max(0, lockAge / LOCK_FLOURISH_MS)) : 1;
+    const settled = easeOutBack(lockT);
+    // Live value change: one smooth size swell, no flashing.
+    const swellAge = anim?.ratioPulseT0 !== undefined ? now - anim.ratioPulseT0 : Number.POSITIVE_INFINITY;
+    const swellT = isLive && swellAge < RATIO_SWELL_MS ? swellAge / RATIO_SWELL_MS : 0;
+    drawLabel(frame, value.toFixed(3), (a.x + b.x) / 2, (a.y + b.y) / 2, 'center', locking && lockT < 0.45 ? frame.colors.prz : isLive ? frame.colors.prz : textColor, {
+      fontSize: locking ? Math.max(8, 26 - 13 * settled) : (isLive ? 19 : 13) + 3 * Math.sin(Math.PI * swellT),
+      letterSpacing: locking ? 5 * (1 - lockT) : undefined,
+      background: locking && lockT < 0.45 ? frame.colors.prz : undefined,
     });
   }
 
