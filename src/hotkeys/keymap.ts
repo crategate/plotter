@@ -35,6 +35,8 @@ export type HotkeyAction =
   | 'theme_next'
   | 'pane_focus_next'
   | 'pane_focus_prev'
+  | 'toggle_moving_averages'
+  | 'toggle_bollinger'
   | 'tool_select'
   | 'tool_horizontal_line'
   | 'tool_vertical_line'
@@ -88,6 +90,8 @@ export const DEFAULT_KEYMAP: Keymap = {
   // Pane focus stepping for the mode-based UX (settings target the focused pane).
   pane_focus_next: ['Ctrl+J'],
   pane_focus_prev: ['Ctrl+K'],
+  toggle_moving_averages: ['Ctrl+M'],
+  toggle_bollinger: ['Ctrl+B'],
   tool_select: ['V'],
   tool_horizontal_line: ['Alt+H'],
   tool_vertical_line: ['Alt+V'],
@@ -213,6 +217,8 @@ export type HotkeyStore = Pick<
   | 'toggleMagnet'
   | 'toggleWatchlist'
   | 'togglePaneIndicator'
+  | 'toggleMovingAverages'
+  | 'toggleBollinger'
   | 'setTimeframe'
   | 'cycleTheme'
   | 'cyclePaneFocus'
@@ -298,6 +304,12 @@ export function applyHotkey(
       return true;
     case 'pane_focus_prev':
       store.cyclePaneFocus(-1);
+      return true;
+    case 'toggle_moving_averages':
+      store.toggleMovingAverages();
+      return true;
+    case 'toggle_bollinger':
+      store.toggleBollinger();
       return true;
     case 'delete_selected':
       if (store.selectedDrawingId === null) return false;

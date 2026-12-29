@@ -69,6 +69,7 @@ export function Toolbar() {
   const symbol = useWorkspaceStore((state) => state.symbol);
   const activeTool = useWorkspaceStore((state) => state.activeTool);
   const magnetMode = useWorkspaceStore((state) => state.magnetMode);
+  const logScale = useWorkspaceStore((state) => state.logScale);
   const watchlistOpen = useWorkspaceStore((state) => state.watchlistOpen);
   const canUndo = useWorkspaceStore((state) => state.past.length > 0);
   const canRedo = useWorkspaceStore((state) => state.future.length > 0);
@@ -123,6 +124,20 @@ export function Toolbar() {
       <IndicatorMenu />
 
       <ThemeMenu />
+
+      <button
+        type="button"
+        aria-pressed={logScale}
+        title="Toggle logarithmic price scale (main chart only — RSI, ADX and MACD stay linear)"
+        onClick={() => useWorkspaceStore.getState().toggleLogScale()}
+        className={`rounded border px-2 py-1 leading-tight ${
+          logScale
+            ? 'border-[var(--pl-accent-border)] bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
+            : 'border-[var(--pl-border)] text-[var(--pl-muted)] hover:text-[var(--pl-text)]'
+        }`}
+      >
+        {logScale ? 'Log' : 'Linear'}
+      </button>
 
       <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />
 

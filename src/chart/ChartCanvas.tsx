@@ -1,4 +1,4 @@
-import { CandlestickSeries, ColorType, createChart, type IChartApi, type IPriceScaleApi, type ISeriesApi } from 'lightweight-charts';
+import { CandlestickSeries, ColorType, createChart, PriceScaleMode, type IChartApi, type IPriceScaleApi, type ISeriesApi } from 'lightweight-charts';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { datafeed } from '../data';
 import { useWorkspaceStore } from '../store/workspaceStore';
@@ -133,8 +133,18 @@ export function ChartCanvas({ controllerRef }: Props) {
     const chart: IChartApi = createChart(container, {
       autoSize: true,
       ...chartThemeOptions(palette),
+      // Main chart defaults to logarithmic; lower metric panes are forced Normal below.
+      rightPriceScale: { ...chartThemeOptions(palette).rightPriceScale, mode: PriceScaleMode.Logarithmic },
       timeScale: { ...chartThemeOptions(palette).timeScale, timeVisible: true, secondsVisible: false, rightOffset: 4 },
     });
+    const applyScaleModes = () => {
+      const logScale = useWorkspaceStore.getState().logScale;
+      chart.priceScale('right', 0).applyOptions({ mode: logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal });
+      for (let index = 1; index < chart.panes().length; index++) {
+        chart.priceScale('right', index).applyOptions({ mode: PriceScaleMode.Normal });
+      }
+    };
+    applyScaleModes();
     const focusFx = new PaneFocusFx(chart, container);
     chartDisposedRef.current = false;
     const series: ISeriesApi<'Candlestick'> = chart.addSeries(CandlestickSeries, candleThemeOptions(palette));
@@ -144,7 +154,6 @@ export function ChartCanvas({ controllerRef }: Props) {
     const primitive = new DrawingsPrimitive();
     const indicators = new IndicatorManager(chart);
     indicatorsRef.current = indicators;
-    indicators.attachLegend(container);
     // Pane hover feeds the mode-based UX: the pane under the mouse is the one
     // bare-Ctrl settings target. Pane elements are reused across updates while
     // their index can shift, so handlers are re-bound with fresh indexes each pass.
@@ -210,19 +219,19 @@ export function ChartCanvas({ controllerRef }: Props) {
     };
     const syncIndicators = () => {
       indicators.update(useWorkspaceStore.getState().indicators, barsRef.current);
+      applyScaleModes();
       bindPaneHover();
       if (benchmarkTimerRef.current !== null) clearTimeout(benchmarkTimerRef.current);
       benchmarkTimerRef.current = setTimeout(loadBenchmarks, 250);
     };
     syncIndicatorsRef.current = syncIndicators;
 
-    // Keyboard pane focus (Ctrl+J/K) mirrors onto the legend's accent border and
-    // the pane's price-scale tint; a move also fires the wave/pulse feedback.
+    // Keyboard pane focus (Ctrl+J/K) mirrors onto the pane's price-scale tint;
+    // a move also fires the wave/pulse feedback.
     let lastFocusedPane: number | null = null;
     const syncPaneFocus = () => {
       const state = useWorkspaceStore.getState();
       const effective = state.hoveredPaneIndex ?? state.focusedPaneIndex;
-      indicators.setFocusedPane(effective);
       focusFx.sync();
       if (effective !== lastFocusedPane && lastFocusedPane !== null) focusFx.pulse(effective);
       focusFx.setActive(effective);
@@ -242,6 +251,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       if (state.indicators !== prev.indicators) syncIndicators();
       if (state.focusedPaneIndex !== prev.focusedPaneIndex || state.hoveredPaneIndex !== prev.hoveredPaneIndex) syncPaneFocus();
       if (state.themeId !== prev.themeId) animateTheme(paletteFor(state.themeId));
+      if (state.logScale !== prev.logScale) applyScaleModes();
       if (state.activeTool !== prev.activeTool) {
         if (state.activeTool === 'select') controller.cancel();
         controller.syncCursor();
@@ -385,7 +395,6 @@ export function ChartCanvas({ controllerRef }: Props) {
         }
         inPlans = result;
         flushDraw();
-        indicatorsRef.current?.refreshLegend();
       };
 
       let raf = 0;
@@ -412,10 +421,7 @@ export function ChartCanvas({ controllerRef }: Props) {
         timeScale.setVisibleLogicalRange(targetLogical as never);
         for (const g of inPlans ?? []) g.scale.setVisibleRange(g.plan.target);
         cleanup();
-        if (!chartDisposedRef.current) {
-          flushDraw();
-          indicatorsRef.current?.refreshLegend();
-        }
+        if (!chartDisposedRef.current) flushDraw();
         restoreCanvasOpacity();
       };
       // A user gesture mid-swap jumps straight to the new candles, expanded.
@@ -455,7 +461,6 @@ export function ChartCanvas({ controllerRef }: Props) {
           const alpha = swapCanvasOpacity(state).toFixed(3);
           for (const canvas of seriesCanvases) canvas.style.opacity = alpha;
         }
-        indicatorsRef.current?.refreshLegend();
         if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(step);
         else timer = setTimeout(step, TICK_MS);
       };

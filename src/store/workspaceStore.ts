@@ -91,6 +91,8 @@ export interface WorkspaceState {
   hoveredPaneIndex: number | null;
   /** Whether the focused pane's settings panel is open (bare Ctrl toggles it). */
   paneSettingsOpen: boolean;
+  /** Main price-scale mode: logarithmic by default (session only; metric panes always stay linear). */
+  logScale: boolean;
 
   setSymbol(symbol: string): void;
   setTimeframe(timeframe: Timeframe): void;
@@ -146,6 +148,9 @@ export interface WorkspaceState {
   cyclePaneFocus(direction: 1 | -1): void;
   setHoveredPane(index: number | null): void;
   setPaneSettingsOpen(open: boolean): void;
+  toggleLogScale(): void;
+  toggleMovingAverages(): void;
+  toggleBollinger(): void;
 }
 
 const sameAnchors = (a: AnchorPair, b: AnchorPair): boolean =>
@@ -216,6 +221,7 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     focusedPaneIndex: 0,
     hoveredPaneIndex: null,
     paneSettingsOpen: false,
+    logScale: true,
 
     setSymbol: (symbol) => set((state) => {
       const previousClass = INSTRUMENTS.find((instrument) => instrument.symbol === state.symbol)?.assetClass;
@@ -511,6 +517,23 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     setHoveredPane: (hoveredPaneIndex) => set({ hoveredPaneIndex }),
 
     setPaneSettingsOpen: (paneSettingsOpen) => set({ paneSettingsOpen }),
+
+    toggleLogScale: () => set((state) => ({ logScale: !state.logScale })),
+
+    toggleMovingAverages: () => set((state) => {
+      const isMa = (kind: IndicatorConfig['kind']): boolean => kind === 'sma' || kind === 'ema';
+      const target = !state.indicators.some((indicator) => isMa(indicator.kind) && indicator.enabled);
+      return {
+        indicators: state.indicators.map((indicator) => (isMa(indicator.kind) ? { ...indicator, enabled: target } : indicator)),
+      };
+    }),
+
+    toggleBollinger: () => set((state) => {
+      const target = !state.indicators.some((indicator) => indicator.kind === 'bollinger' && indicator.enabled);
+      return {
+        indicators: state.indicators.map((indicator) => (indicator.kind === 'bollinger' ? { ...indicator, enabled: target } : indicator)),
+      };
+    }),
   };
 };
 

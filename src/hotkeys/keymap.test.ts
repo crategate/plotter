@@ -248,6 +248,44 @@ describe('hotkey actions', () => {
     expect(enabled('macd')).toBe(true);
   });
 
+  it('toggles moving averages with Ctrl+M and bollinger bands with Ctrl+B in any tool mode', () => {
+    const store = newStore();
+    const enabled = (kind: string): boolean[] =>
+      store.getState().indicators.filter((indicator) => indicator.kind === kind).map((indicator) => indicator.enabled);
+
+    expect(resolveHotkey(press('Ctrl+M'), DEFAULT_KEYMAP, WINDOWS)).toBe('toggle_moving_averages');
+    expect(resolveHotkey(press('Ctrl+B'), DEFAULT_KEYMAP, WINDOWS)).toBe('toggle_bollinger');
+    // Bare M/B keep their own meanings; only Ctrl chords trigger the overlay toggles.
+    expect(resolveHotkey(key('m'))).toBe('tool_harmonic_m');
+    expect(resolveHotkey(key('b'))).toBeNull();
+
+    // MAs start partially on (SMAs on, EMA off); first chord turns all MAs off.
+    expect(applyHotkey('toggle_moving_averages', store.getState(), null)).toBe(true);
+    expect(enabled('sma')).toEqual([false, false, false]);
+    expect(enabled('ema')).toEqual([false]);
+    // Lower metric panes and BB are untouched.
+    expect(enabled('rsi')).toEqual([true]);
+    expect(enabled('bollinger')).toEqual([false]);
+
+    // Works while a drawing tool is armed too.
+    store.getState().setActiveTool('trendline');
+    expect(applyHotkey('toggle_moving_averages', store.getState(), null)).toBe(true);
+    expect(enabled('sma')).toEqual([true, true, true]);
+    expect(enabled('ema')).toEqual([true]);
+
+    expect(applyHotkey('toggle_bollinger', store.getState(), null)).toBe(true);
+    expect(enabled('bollinger')).toEqual([true]);
+    expect(applyHotkey('toggle_bollinger', store.getState(), null)).toBe(true);
+    expect(enabled('bollinger')).toEqual([false]);
+  });
+
+  it('keeps logarithmic scale on by default with a session toggle', () => {
+    const store = newStore();
+    expect(store.getState().logScale).toBe(true);
+    store.getState().toggleLogScale();
+    expect(store.getState().logScale).toBe(false);
+  });
+
   it('maps bare number keys 1-6 to the toolbar timeframe slots in order', () => {
     const store = newStore();
     const expected = ['1m', '5m', '15m', '1h', '4h', '1D'];

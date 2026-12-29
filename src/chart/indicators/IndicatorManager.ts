@@ -6,6 +6,7 @@ import {
   type ISeriesApi,
   type LineData,
   type LineWidth,
+  PriceScaleMode,
   type Time,
   type UTCTimestamp,
   type WhitespaceData,
@@ -20,7 +21,6 @@ import {
 } from '../../indicators';
 import { PANE_INDICATORS, type IndicatorConfig, type PaneIndicatorKind } from '../../types/indicator';
 import type { Candle } from '../../types/market';
-import { IndicatorLegend, type LegendLine } from '../IndicatorLegend';
 import { indicatorColorsFor, paletteFor, type ChartPalette } from '../../theme/palettes';
 
 type IndicatorSeries = ISeriesApi<'Line'> | ISeriesApi<'Histogram'>;
@@ -80,42 +80,11 @@ export class IndicatorManager {
   private tweens: PaneTween[] = [];
   /** The first update places panes at full size; only later toggles animate. */
   private hasRendered = false;
-  /** Left-edge on-line value badges; inert until a container is attached. */
-  private readonly legend = new IndicatorLegend();
-  private legendUnsubscribe: (() => void) | null = null;
-  private focusedPane: number | null = null;
-
   constructor(private readonly chart: IChartApi) {}
-
-  /** Binds the left-edge legend to the chart container (no-op without a DOM). */
-  attachLegend(container: HTMLElement): void {
-    this.legend.attach(container);
-    const timeScale = typeof this.chart.timeScale === 'function' ? this.chart.timeScale() : null;
-    if (timeScale !== null && typeof timeScale.subscribeVisibleLogicalRangeChange === 'function') {
-      const onRange = () => this.refreshLegend();
-      timeScale.subscribeVisibleLogicalRangeChange(onRange);
-      this.legendUnsubscribe = () => timeScale.unsubscribeVisibleLogicalRangeChange(onRange);
-    }
-  }
-
-  /** Re-reads edge values and repositions west labels on their lines (called per frame during swaps). */
-  refreshLegend(): void {
-    const timeScale = typeof this.chart.timeScale === 'function' ? this.chart.timeScale() : null;
-    const range = timeScale !== null && typeof timeScale.getVisibleLogicalRange === 'function' ? timeScale.getVisibleLogicalRange() : null;
-    this.legend.updatePositions(range !== null ? Number(range.from) : undefined);
-  }
-
-  /** Moves the focus border on the legend to `paneIndex` (null clears). */
-  setFocusedPane(paneIndex: number | null): void {
-    if (this.focusedPane === paneIndex) return;
-    this.focusedPane = paneIndex;
-    this.legend.highlight(paneIndex, this.palette.accent);
-  }
 
   /** Retints every indicator line for `palette` on the next update(). */
   setTheme(palette: ChartPalette): void {
     this.palette = palette;
-    this.legend.highlight(this.focusedPane, palette.accent);
   }
 
   update(
@@ -172,7 +141,6 @@ export class IndicatorManager {
       this.removePanes(new Set());
       this.paneByKind.clear();
       this.exiting.clear();
-      this.legend.set([], 0);
       this.hasRendered = true;
       return;
     }
@@ -180,45 +148,20 @@ export class IndicatorManager {
     const colors = indicatorColorsFor(this.palette);
     const maColor = (period: number): string => (period <= 21 ? colors.maFast : period <= 55 ? colors.maMid : colors.maSlow);
 
-    // Left-edge west labels: one badge per series, placed on its line at the left edge.
-    const legendPanes = new Map<number, { pane: IPaneApi<Time>; lines: LegendLine[] }>();
-    const leftLogical = (() => {
-      const timeScale = typeof this.chart.timeScale === 'function' ? this.chart.timeScale() : null;
-      const range = timeScale !== null && typeof timeScale.getVisibleLogicalRange === 'function' ? timeScale.getVisibleLogicalRange() : null;
-      return range !== null ? Number(range.from) : bars.length - 1;
-    })();
-    const legendLine = (pane: IPaneApi<Time>, series: LegendLine['series'], values: readonly (number | null)[], color: string): void => {
-      if (values.length === 0) return;
-      const paneIndex = pane.paneIndex();
-      const entry = legendPanes.get(paneIndex) ?? { pane, lines: [] };
-      entry.lines.push({ series, values, color });
-      legendPanes.set(paneIndex, entry);
-    };
-
-
     for (const config of configs) {
       if (!config.enabled) continue;
       switch (config.kind) {
-        case 'sma': {
-          const values = calculateSma(bars, config.period);
-          const series = this.line(this.mainPane(), 0, alignedData(bars, values), maColor(config.period));
-          legendLine(this.mainPane(), series, values, maColor(config.period));
+        case 'sma':
+          this.line(this.mainPane(), 0, alignedData(bars, calculateSma(bars, config.period)), maColor(config.period));
           break;
-        }
-        case 'ema': {
-          const values = calculateEma(bars, config.period);
-          const series = this.line(this.mainPane(), 0, alignedData(bars, values), colors.ema);
-          legendLine(this.mainPane(), series, values, colors.ema);
+        case 'ema':
+          this.line(this.mainPane(), 0, alignedData(bars, calculateEma(bars, config.period)), colors.ema);
           break;
-        }
         case 'bollinger': {
           const values = calculateBollingerBands(bars, config.period, config.deviations);
-          const basisSeries = this.line(this.mainPane(), 0, alignedData(bars, values.middle), colors.bbBasis);
-          const upperSeries = this.line(this.mainPane(), 0, alignedData(bars, values.upper), colors.bbBand, 1);
-          const lowerSeries = this.line(this.mainPane(), 0, alignedData(bars, values.lower), colors.bbBand, 1);
-          legendLine(this.mainPane(), upperSeries, values.upper, colors.bbBand);
-          legendLine(this.mainPane(), basisSeries, values.middle, colors.bbBasis);
-          legendLine(this.mainPane(), lowerSeries, values.lower, colors.bbBand);
+          this.line(this.mainPane(), 0, alignedData(bars, values.middle), colors.bbBasis);
+          this.line(this.mainPane(), 0, alignedData(bars, values.upper), colors.bbBand, 1);
+          this.line(this.mainPane(), 0, alignedData(bars, values.lower), colors.bbBand, 1);
           break;
         }
       }
@@ -265,11 +208,15 @@ export class IndicatorManager {
       const pane = this.paneByKind.get(kind);
       if (pane === undefined || pane.paneIndex() < 0) continue; // never reference a pruned pane
       const paneIndex = pane.paneIndex();
+      // Metric panes (RSI, MACD, DMI/ADX) are always linear, never logarithmic.
+      if (typeof this.chart.priceScale === 'function') {
+        const scale = this.chart.priceScale('right', paneIndex);
+        if (scale !== undefined && typeof scale.applyOptions === 'function') scale.applyOptions({ mode: PriceScaleMode.Normal });
+      }
       switch (config.kind) {
         case 'rsi': {
           const values = calculateRsi(bars, config.period);
           const series = this.line(pane, paneIndex, alignedData(bars, values), colors.rsi);
-          legendLine(pane, series, values, colors.rsi);
           series.createPriceLine({ price: 30, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
           series.createPriceLine({ price: 70, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
           break;
@@ -284,21 +231,15 @@ export class IndicatorManager {
               : { time: bar.time, value, color: value >= 0 ? colors.histUp : colors.histDown };
           }));
           this.entries.push({ series: histogram, pane });
-          const macdSeries = this.line(pane, paneIndex, alignedData(bars, values.macd), colors.macd);
-          const signalSeries = this.line(pane, paneIndex, alignedData(bars, values.signal), colors.signal);
-          legendLine(pane, histogram, values.histogram, colors.macd);
-          legendLine(pane, macdSeries, values.macd, colors.macd);
-          legendLine(pane, signalSeries, values.signal, colors.signal);
+          this.line(pane, paneIndex, alignedData(bars, values.macd), colors.macd);
+          this.line(pane, paneIndex, alignedData(bars, values.signal), colors.signal);
           break;
         }
         case 'dmi': {
           const values = calculateDmi(bars, config.period);
-          const plusSeries = this.line(pane, paneIndex, alignedData(bars, values.plusDi), colors.diPlus);
-          const minusSeries = this.line(pane, paneIndex, alignedData(bars, values.minusDi), colors.diMinus);
-          const adxSeries = this.line(pane, paneIndex, alignedData(bars, values.adx), colors.adx);
-          legendLine(pane, adxSeries, values.adx, colors.adx);
-          legendLine(pane, plusSeries, values.plusDi, colors.diPlus);
-          legendLine(pane, minusSeries, values.minusDi, colors.diMinus);
+          this.line(pane, paneIndex, alignedData(bars, values.plusDi), colors.diPlus);
+          this.line(pane, paneIndex, alignedData(bars, values.minusDi), colors.diMinus);
+          this.line(pane, paneIndex, alignedData(bars, values.adx), colors.adx);
           break;
         }
         // relative_strength is shelved from the UI and never rendered.
@@ -314,31 +255,15 @@ export class IndicatorManager {
       });
     }
 
-    // Legend: last values per pane, positioned by each pane's live element.
-    this.legend.set(
-      [...legendPanes.values()]
-        .map((group) => {
-          const paneIndex = group.pane.paneIndex();
-          const element = typeof group.pane.getHTMLElement === 'function' ? group.pane.getHTMLElement() : null;
-          return { paneIndex, lines: group.lines, element };
-        })
-        .sort((a, b) => a.paneIndex - b.paneIndex),
-      leftLogical,
-    );
-    this.legend.highlight(this.focusedPane, this.palette.accent);
-
     this.hasRendered = true;
   }
 
   dispose(): void {
     this.settle();
-    this.legendUnsubscribe?.();
-    this.legendUnsubscribe = null;
     this.paneByKind.clear();
     this.exiting.clear();
     this.clearSeriesExcept(new Set());
     this.removePanes(new Set());
-    this.legend.dispose();
   }
 
   private mainPane(): IPaneApi<Time> {
@@ -418,7 +343,7 @@ export class IndicatorManager {
     color: string,
     lineWidth: LineWidth = 1,
   ): ISeriesApi<'Line'> {
-    // No series title: values live on the left-edge legend instead.
+    // Clean lines only: no series title, no last-value price tags.
     const series = this.chart.addSeries(LineSeries, { ...BASE_OPTIONS, color, lineWidth }, paneIndex);
     series.setData(data);
     this.entries.push({ series, pane });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { IChartApi, UTCTimestamp } from 'lightweight-charts';
+import { PriceScaleMode, type IChartApi, type UTCTimestamp } from 'lightweight-charts';
 import { IndicatorManager } from './IndicatorManager';
 import { DEFAULT_INDICATORS } from '../../types/indicator';
 import type { Candle } from '../../types/market';
@@ -25,7 +25,11 @@ function chartFake() {
     return pane;
   };
   panes.push(makePane()); // main pane
+  const priceScaleModes: { paneIndex: number; mode: number | undefined }[] = [];
   const chart = {
+    priceScale: vi.fn((_id: string, paneIndex = 0) => ({
+      applyOptions: vi.fn((options: { mode?: number }) => priceScaleModes.push({ paneIndex, mode: options.mode })),
+    })),
     addSeries: vi.fn((_definition: unknown, _options: unknown, pane = 0) => {
       const series = { setData: vi.fn(), createPriceLine: vi.fn() };
       added.push({ pane, ...series });
@@ -40,7 +44,7 @@ function chartFake() {
     panes: vi.fn(() => panes),
     removePane: vi.fn((index: number) => { panes.splice(index, 1); }),
   };
-  return { chart: chart as unknown as IChartApi, added, removed, panes };
+  return { chart: chart as unknown as IChartApi, added, removed, panes, priceScaleModes };
 }
 
 const bars: Candle[] = Array.from({ length: 300 }, (_, index) => ({
@@ -97,6 +101,10 @@ describe('IndicatorManager', () => {
     expect(fake.added.filter((series) => series.pane === 2)).toHaveLength(3); // DMI: +DI, -DI, ADX
     expect(fake.added.filter((series) => series.pane === 3)).toHaveLength(3); // MACD: histogram, MACD, Signal
     expect(fake.added.map((series) => series.pane)).toEqual([1, 2, 2, 2, 3, 3, 3]);
+
+    // Lower metric panes are pinned to Normal (linear) — never logarithmic, never pane 0.
+    expect(fake.priceScaleModes.length).toBeGreaterThan(0);
+    expect(fake.priceScaleModes.every((entry) => entry.paneIndex >= 1 && entry.mode === PriceScaleMode.Normal)).toBe(true);
   });
 });
 
