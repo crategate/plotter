@@ -1,0 +1,267 @@
+import type { IChartApi } from 'lightweight-charts';
+import { paletteFor, type ChartPalette } from '../theme/palettes';
+import { MOTION } from './motion';
+
+/**
+ * Every pane is its OWN surface — never one shared canvas backdrop.
+ *
+ * `IPaneApi.getHTMLElement()` returns the `<tr>` table row; mounting children
+ * into a `<tr>` corrupts table layout. Instead we mount inside that row's pane
+ * body wrapper (`position: relative; overflow: hidden` — the parent of the
+ * pane's own `<canvas>` elements, never an axis cell):
+ *  - `surface` (zIndex 0, BELOW the canvases at zIndex 1/2): the pane's own
+ *    vertical gradient that fades UP from that pane's bottom edge. Colors come
+ *    from tweened palette hexes so theme changes glide without snapping.
+ *  - `clip` (zIndex 5, `overflow: hidden`, pointer-events: none): strictly clips
+ *    every focus and placement animation to THIS pane's rectangle, so a wave or
+ *    breath can never bleed into a sibling pane or the price axis.
+ */
+
+/** Resting tint alpha on the focused pane's right scale — barely-there by design. */
+const TINT_ALPHA = 0.028;
+
+/** Bottom-to-top resting wash: a quiet accent-tinted floor easing up into clean base by 72%. */
+export function paneSurfaceGradient(palette: ChartPalette): string {
+  const floor = mix(palette.bg, palette.accent, palette.kind === 'dark' ? 0.86 : 0.9);
+  const crown = mix(palette.bg, palette.panel, 0.65);
+  return `linear-gradient(0deg, ${floor} 0%, ${palette.bg} 72%, ${crown} 100%)`;
+}
+
+function mix(a: string, b: string, ratio: number): string {
+  const hex = (s: string): number => Number.parseInt(s.replace('#', ''), 16);
+  const pa = hex(a);
+  const pb = hex(b);
+  const ch = (shift: number) => {
+    const ca = (pa >> shift) & 255;
+    const cb = (pb >> shift) & 255;
+    return Math.round(ca * ratio + cb * (1 - ratio));
+  };
+  const byte = (n: number) => n.toString(16).padStart(2, '0');
+  return `#${byte(ch(16))}${byte(ch(8))}${byte(ch(0))}`;
+}
+
+interface SurfaceLayers {
+  surface: HTMLDivElement;
+  clip: HTMLDivElement;
+  tint: HTMLDivElement;
+  wave: HTMLDivElement;
+  glow: HTMLDivElement;
+}
+
+export class PaneSurfaceFx {
+  private readonly layers = new Map<HTMLElement, SurfaceLayers>();
+  private palette: ChartPalette = paletteFor(undefined);
+  private activePane: number | null = null;
+
+  constructor(private readonly chart: IChartApi) {}
+
+  /** Re-tints resting gradients and scale tints (called with mixed palettes during theme tweens). */
+  setPalette(palette: ChartPalette): void {
+    this.palette = palette;
+    const backgroundImage = paneSurfaceGradient(palette);
+    for (const entry of this.layers.values()) {
+      entry.surface.style.backgroundImage = backgroundImage;
+      entry.tint.style.backgroundColor = this.tintRgba(TINT_ALPHA);
+      const waveAlpha = 0.036;
+      entry.wave.style.background = `linear-gradient(to left, transparent 22%, ${this.accentRgba(waveAlpha * 0.55)} 56%, ${this.accentRgba(waveAlpha)} 64%, transparent 96%)`;
+      entry.glow.style.background = `linear-gradient(0deg, ${this.accentRgba(0.13)} 0%, ${this.accentRgba(0.05)} 34%, transparent 72%)`;
+    }
+  }
+
+  /** Ensures every live pane carries its surface pair and removes dead panes' layers. */
+  sync(): void {
+    const panes = this.chart.panes();
+    const live = new Set<HTMLElement>();
+    for (const [index, pane] of panes.entries()) {
+      const host = this.hostForPane(pane);
+      if (host === null) continue;
+      live.add(host);
+      let entry = this.layers.get(host);
+      if (entry === undefined) entry = this.createLayers(host);
+      entry.tint.style.width = `${this.scaleWidth(index)}px`;
+    }
+    for (const [element, entry] of this.layers) {
+      if (!live.has(element)) {
+        entry.surface.remove();
+        entry.clip.remove();
+        this.layers.delete(element);
+      }
+    }
+    this.setActive(this.activePane);
+  }
+
+  /** Resting scale tint follows the focused pane; everything else fades out. */
+  setActive(paneIndex: number | null): void {
+    this.activePane = paneIndex;
+    const panes = this.chart.panes();
+    const activeHost = paneIndex !== null ? this.hostForPane(panes[paneIndex]) : null;
+    for (const [host, entry] of this.layers) {
+      entry.tint.style.opacity = host === activeHost ? '1' : '0';
+    }
+  }
+
+  /**
+   * Subtle right-to-left sweep confined to `paneIndex` ONLY. The ribbon starts
+   * off the right edge and exits off the left, fading in and out inside a
+   * single ease-in-out cubic-bezier curve. No-op under reduced motion.
+   */
+  focusPulse(paneIndex: number): void {
+    const element = this.paneElement(paneIndex);
+    const entry = element === null ? undefined : this.layers.get(element);
+    if (entry === undefined || this.reduceMotion()) return;
+    entry.wave.animate(
+      [
+        { transform: 'translateX(100%)', opacity: '0' },
+        { transform: 'translateX(68%)', opacity: '1', offset: 0.18 },
+        { transform: 'translateX(-8%)', opacity: '1', offset: 0.8 },
+        { transform: 'translateX(-100%)', opacity: '0' },
+      ],
+      { duration: 580, easing: MOTION.focusWave.css },
+    );
+    // Gentle brightening on the scale itself, never a flash.
+    entry.tint.animate(
+      [{ opacity: '1' }, { opacity: '0.55' }, { opacity: '1' }],
+      { duration: 420, easing: MOTION.focusTint.css },
+    );
+  }
+
+  /** Background breath scoped to ONE pane, rising from its bottom edge upward. */
+  placementBreath(paneIndex: number, final: boolean): void {
+    const element = this.paneElement(paneIndex);
+    const entry = element === null ? undefined : this.layers.get(element);
+    if (entry === undefined || this.reduceMotion()) return;
+    entry.glow.animate(
+      [
+        { opacity: '0' },
+        { opacity: final ? '0.62' : '0.42', offset: 0.38 },
+        { opacity: '0' },
+      ],
+      { duration: final ? 820 : 560, easing: MOTION.placementBreath.css },
+    );
+  }
+
+  dispose(): void {
+    for (const entry of this.layers.values()) {
+      entry.surface.remove();
+      entry.clip.remove();
+    }
+    this.layers.clear();
+  }
+
+  private createLayers(element: HTMLElement): SurfaceLayers {
+    const surface = document.createElement('div');
+    Object.assign(surface.style, {
+      position: 'absolute',
+      inset: '0',
+      zIndex: '0',
+      pointerEvents: 'none',
+      backgroundColor: this.palette.bg,
+      backgroundImage: paneSurfaceGradient(this.palette),
+    } satisfies Partial<CSSStyleDeclaration>);
+
+    const tint = document.createElement('div');
+    Object.assign(tint.style, {
+      position: 'absolute',
+      top: '0',
+      right: '0',
+      bottom: '0',
+      width: '64px',
+      backgroundColor: this.tintRgba(TINT_ALPHA),
+      opacity: '0',
+      transition: `opacity 240ms ${MOTION.focusTint.css}`,
+      pointerEvents: 'none',
+    } satisfies Partial<CSSStyleDeclaration>);
+
+    const wave = document.createElement('div');
+    Object.assign(wave.style, {
+      position: 'absolute',
+      top: '0',
+      bottom: '0',
+      left: '0',
+      width: '100%',
+      opacity: '0',
+      willChange: 'transform, opacity',
+      pointerEvents: 'none',
+    } satisfies Partial<CSSStyleDeclaration>);
+
+    const glow = document.createElement('div');
+    Object.assign(glow.style, {
+      position: 'absolute',
+      inset: '0',
+      opacity: '0',
+      background: `linear-gradient(0deg, ${this.accentRgba(0.13)} 0%, ${this.accentRgba(0.05)} 34%, transparent 72%)`,
+      willChange: 'opacity',
+      pointerEvents: 'none',
+    } satisfies Partial<CSSStyleDeclaration>);
+
+    const clip = document.createElement('div');
+    Object.assign(clip.style, {
+      position: 'absolute',
+      inset: '0',
+      overflow: 'hidden',
+      zIndex: '5',
+      pointerEvents: 'none',
+    } satisfies Partial<CSSStyleDeclaration>);
+    clip.appendChild(tint);
+    clip.appendChild(wave);
+    clip.appendChild(glow);
+
+    // Background sits directly on the pane element at zIndex 0 (under canvases);
+    // clip wrapper rides above at zIndex 5 with overflow hidden.
+    element.prepend(surface);
+    element.appendChild(clip);
+    const entry = { surface, clip, tint, wave, glow };
+    this.layers.set(element, entry);
+    this.setPalette(this.palette);
+    return entry;
+  }
+
+  private paneElement(paneIndex: number): HTMLElement | null {
+    return this.hostForPane(this.chart.panes()[paneIndex]);
+  }
+
+  /** Finds the pane-body wrapper holding the plot canvases (widest td child with canvases — never an axis). */
+  private hostForPane(pane: unknown): HTMLElement | null {
+    if (pane === undefined || pane === null || typeof (pane as { getHTMLElement?: unknown }).getHTMLElement !== 'function') return null;
+    const row = (pane as { getHTMLElement(): HTMLElement | null }).getHTMLElement();
+    if (row === null) return null;
+    // Only the plot pane's <td> carries inline position: relative; the left/right
+    // price-axis <td>s carry only padding:0. Its single child div is the canvas host.
+    for (const cell of Array.from(row.children)) {
+      if (cell instanceof HTMLElement && cell.tagName === 'TD' && cell.style.position === 'relative') {
+        for (const child of Array.from(cell.children)) {
+          if (child instanceof HTMLElement && child.querySelector('canvas') !== null) return child;
+        }
+      }
+    }
+    return null;
+  }
+
+  private scaleWidth(paneIndex: number): number {
+    try {
+      return this.chart.priceScale('right', paneIndex).width() || 64;
+    } catch {
+      return 64;
+    }
+  }
+
+  private accentRgba(alpha: number): string {
+    return rgbaFromHex(this.palette.accent, alpha);
+  }
+
+  private tintRgba(alpha: number): string {
+    const white = this.palette.kind === 'dark';
+    return `rgba(${white ? '255,255,255' : '0,0,0'},${alpha})`;
+  }
+
+  private reduceMotion(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+}
+
+function rgbaFromHex(hex: string, alpha: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (match === null) return hex;
+  const n = Number.parseInt(match[1]!, 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}

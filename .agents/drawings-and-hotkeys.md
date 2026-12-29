@@ -58,6 +58,7 @@ Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit comma
 | `Mod+L` | Toggle watchlist |
 | `Ctrl+M` | Toggle all moving averages (SMA + EMA) on the main chart — works in any tool mode |
 | `Ctrl+B` | Toggle Bollinger Bands on the main chart — works in any tool mode |
+| `Ctrl+,` | Toggle settings for the focused (or hovered) pane — replaces the old lone-Ctrl tap |
 | `1`–`6` | Timeframe slot (1m, 5m, 15m, 1h, 4h, 1D — toolbar order; bonds stay on 1D) |
 | `Shift+T` | Next color theme |
 | `Mod+Z` | Undo |

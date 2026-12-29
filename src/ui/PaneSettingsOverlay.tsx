@@ -17,9 +17,9 @@ function paneLabel(paneIndex: number, indicators: readonly IndicatorConfig[]): s
 }
 
 /**
- * Mode-based UX: a lone Ctrl press opens the settings of the pane under the
- * mouse (or the keyboard-focused one), Ctrl+J/K step focus between panes.
- * A floating panel over the chart, closed by Ctrl again, Escape or an
+ * Mode-based UX: Ctrl+, toggles the settings of the pane under the
+ * mouse (or the keyboard-focused one); Ctrl+J/K step focus between panes.
+ * A floating panel over the chart, closed by Ctrl+, again, Escape or an
  * outside click.
  */
 export function PaneSettingsOverlay() {
@@ -59,7 +59,7 @@ export function PaneSettingsOverlay() {
     >
       <div className="mb-1 flex items-center px-1">
         <span className="text-xs font-medium text-[var(--pl-text)]">{paneLabel(paneIndex, indicators)}</span>
-        <span className="ml-auto text-[10px] text-[var(--pl-muted)]">Ctrl closes · Ctrl+J/K switch panes</span>
+        <span className="ml-auto text-[10px] text-[var(--pl-muted)]">Ctrl+, close · Ctrl+J/K focus</span>
       </div>
       {paneIndicators.map((indicator) => (
         <div key={indicator.id} className="mb-1 rounded border border-[var(--pl-border)] p-2 last:mb-0">

@@ -5,13 +5,13 @@ import { useWorkspaceStore } from '../store/workspaceStore';
 import { mixPalettes, paneSeparatorFor, paneSeparatorHoverFor, paletteFor, type ChartPalette } from '../theme/palettes';
 import { type Candle, type Timeframe } from '../types/market';
 import { ChartInteractionController } from './interactionController';
-import { PlacementFx } from './placementFx';
 import type { PlacementPulseDetail } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
-import { PaneFocusFx } from './paneFocusFx';
-import { easeInOutCubic, expandPriceRange, glidePriceRange, restingRange, swapCanvasOpacity, swapZoomStep, Y_COMPRESS_FACTOR, type PriceRange } from './viewportGlide';
+import { PaneSurfaceFx } from './paneSurfaceFx';
+import { MOTION } from './motion';
+import { expandPriceRange, glidePriceRange, restingRange, swapCanvasOpacity, swapZoomStep, Y_COMPRESS_FACTOR, type PriceRange } from './viewportGlide';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
 interface Props {
@@ -23,7 +23,7 @@ export function chartThemeOptions(palette: ChartPalette) {
   return {
     layout: {
       // Gradients are CSS on the chart container, so the canvas stays transparent over them.
-      background: { type: ColorType.Solid, color: palette.backgroundGradient !== undefined ? 'rgba(0,0,0,0)' : palette.bg },
+      background: { type: ColorType.Solid, color: 'rgba(0,0,0,0)' }, // transparent: each pane paints its own surface
       textColor: palette.axisText,
       // Attribution lives in the watchlist footer (Apache-2.0 requires it somewhere).
       attributionLogo: false,
@@ -100,31 +100,28 @@ export function ChartCanvas({ controllerRef }: Props) {
     if (container === null) return;
 
     const palette = paletteFor(useWorkspaceStore.getState().themeId);
-    // Kev: theme changes glide over ~350ms instead of snapping. The container
-    // background (gradient or flat) fades via CSS transition; the canvas
-    // options tween through mixPalettes on rAF.
-    container.style.transition = 'background 350ms ease';
-    container.style.background = chartBackdrop(palette);
+    // Theme changes glide over 350ms via mixPalettes on rAF. The outer container
+    // stays flat; every pane owns its own bottom-to-top gradient surface.
+    container.style.background = palette.bg;
     let appliedTheme = palette;
     let themeRaf: number | null = null;
     const applyTheme = (next: ChartPalette) => {
       appliedTheme = next;
+      container.style.background = next.bg;
       chart.applyOptions(chartThemeOptions(next));
       series.applyOptions(candleThemeOptions(next));
       primitive.setTheme(next);
       indicators.setTheme(next);
-      focusFx.setPalette(next);
+      surfaces.setPalette(next);
       indicators.update(useWorkspaceStore.getState().indicators, barsRef.current);
-      placementFx.setAccent(next.accent);
     };
     const animateTheme = (target: ChartPalette) => {
       if (themeRaf !== null) cancelAnimationFrame(themeRaf);
-      container.style.background = chartBackdrop(target);
       const from = appliedTheme;
       const start = performance.now();
       const step = (now: number) => {
         const t = Math.min(1, (now - start) / 350);
-        applyTheme(mixPalettes(from, target, easeInOutCubic(t)));
+        applyTheme(mixPalettes(from, target, MOTION.themeGlide.ease(t)));
         themeRaf = t < 1 ? requestAnimationFrame(step) : null;
       };
       themeRaf = requestAnimationFrame(step);
@@ -145,7 +142,9 @@ export function ChartCanvas({ controllerRef }: Props) {
       }
     };
     applyScaleModes();
-    const focusFx = new PaneFocusFx(chart, container);
+    const surfaces = new PaneSurfaceFx(chart);
+    surfaces.sync();
+    surfaces.setPalette(palette);
     chartDisposedRef.current = false;
     const series: ISeriesApi<'Candlestick'> = chart.addSeries(CandlestickSeries, candleThemeOptions(palette));
     chartRef.current = chart;
@@ -155,11 +154,11 @@ export function ChartCanvas({ controllerRef }: Props) {
     const indicators = new IndicatorManager(chart);
     indicatorsRef.current = indicators;
     // Pane hover feeds the mode-based UX: the pane under the mouse is the one
-    // bare-Ctrl settings target. Pane elements are reused across updates while
+    // Ctrl+, settings target. Pane elements are reused across updates while
     // their index can shift, so handlers are re-bound with fresh indexes each pass.
     const hoverHandlers = new WeakMap<HTMLElement, { enter: () => void; leave: () => void }>();
     const bindPaneHover = () => {
-      focusFx.sync();
+      surfaces.sync();
       for (const [index, pane] of chart.panes().entries()) {
         const element = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
         if (element === null) continue;
@@ -184,13 +183,12 @@ export function ChartCanvas({ controllerRef }: Props) {
     controller.setBars(barsRef.current);
     interactionRef.current = controller;
     controllerRef.current = controller;
-    // The lock-in reward: a subtle background breath on every point the user locks.
-    const placementFx = new PlacementFx(container);
+    // The lock-in reward: a soft bottom-to-top breath on ONLY the pane it happened on.
     const onPlacementPulse = (event: Event): void => {
       const detail = (event as CustomEvent<PlacementPulseDetail>).detail;
-      const paneRect = interactionElement.getBoundingClientRect();
-      const chartRect = container.getBoundingClientRect();
-      placementFx.pulse({ ...detail, x: detail.x + paneRect.left - chartRect.left, y: detail.y + paneRect.top - chartRect.top });
+      const target = event.currentTarget instanceof HTMLElement ? event.currentTarget : interactionElement;
+      const paneIndex = chart.panes().findIndex((pane) => (typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null) === target);
+      surfaces.placementBreath(paneIndex >= 0 ? paneIndex : 0, detail.final);
     };
     interactionElement.addEventListener('plotter:placement-pulse', onPlacementPulse);
 
@@ -232,9 +230,9 @@ export function ChartCanvas({ controllerRef }: Props) {
     const syncPaneFocus = () => {
       const state = useWorkspaceStore.getState();
       const effective = state.hoveredPaneIndex ?? state.focusedPaneIndex;
-      focusFx.sync();
-      if (effective !== lastFocusedPane && lastFocusedPane !== null) focusFx.pulse(effective);
-      focusFx.setActive(effective);
+      surfaces.sync();
+      if (effective !== lastFocusedPane && lastFocusedPane !== null) surfaces.focusPulse(effective);
+      surfaces.setActive(effective);
       lastFocusedPane = effective;
     };
     syncPaneFocus();
@@ -266,10 +264,9 @@ export function ChartCanvas({ controllerRef }: Props) {
       if (benchmarkTimerRef.current !== null) clearTimeout(benchmarkTimerRef.current);
       unsubscribe();
       interactionElement.removeEventListener('plotter:placement-pulse', onPlacementPulse);
-      placementFx.dispose();
       controller.dispose();
       verticalZoom.dispose();
-      focusFx.dispose();
+      surfaces.dispose();
       indicators.dispose();
       controllerRef.current = null;
       series.detachPrimitive(primitive);

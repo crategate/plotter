@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import { useWorkspaceStore } from '../store/workspaceStore';
-import { applyHotkey, isEditableTarget, resolveHotkey, type HotkeyAction } from './keymap';
+import { applyHotkey, resolveHotkey, type HotkeyAction } from './keymap';
 
 export interface ChartCommands {
   /** Aborts any in-flight placement or drag (Esc). */
@@ -43,22 +43,11 @@ class HarmonicRepeater {
   }
 }
 
-/** A lone Ctrl press (down -> up, no other key in between) toggles the focused pane's settings. */
-const SOLO_CTRL_MAX_MS = 400;
-
 /** One window-level listener. Bindings live in keymap.ts. `chart` is a ref object, so it is stable for the life of the hook. */
 export function useHotkeys(chart: RefObject<ChartCommands | null>): void {
   useEffect(() => {
     const repeater = new HarmonicRepeater();
-    let ctrlDownAt: number | null = null;
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Control') {
-        // Ctrl fires before any chord partner, so only count it when nothing follows before keyup.
-        // AltGr reports Ctrl too; it is not a settings press.
-        if (!event.repeat && !event.altKey) ctrlDownAt = performance.now();
-        return;
-      }
-      ctrlDownAt = null;
       const action = resolveHotkey(event);
       if (action === null) return;
       // If text is highlighted on the page, keep copy/cut with the browser.
@@ -71,15 +60,7 @@ export function useHotkeys(chart: RefObject<ChartCommands | null>): void {
         repeater.start((delta) => chart.current?.harmonicStep(delta) ?? false, action === 'harmonic_left' ? -1 : 1);
       }
     };
-    const onKeyUp = (event: KeyboardEvent): void => {
-      if (event.key === 'Control') {
-        const pressedAt = ctrlDownAt;
-        ctrlDownAt = null;
-        if (pressedAt !== null && !event.altKey && performance.now() - pressedAt < SOLO_CTRL_MAX_MS && !isEditableTarget(event.target)) {
-          const state = useWorkspaceStore.getState();
-          state.setPaneSettingsOpen(!state.paneSettingsOpen);
-        }
-      }
+    const onKeyUp = (): void => {
       repeater.stop();
     };
     const stopRepeat = (): void => repeater.stop();

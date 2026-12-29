@@ -89,7 +89,7 @@ export interface WorkspaceState {
   focusedPaneIndex: number;
   /** Pane under the mouse, overriding keyboard focus while hovering. */
   hoveredPaneIndex: number | null;
-  /** Whether the focused pane's settings panel is open (bare Ctrl toggles it). */
+  /** Whether the focused pane's settings panel is open (Ctrl+, toggles it). */
   paneSettingsOpen: boolean;
   /** Main price-scale mode: logarithmic by default (session only; metric panes always stay linear). */
   logScale: boolean;
@@ -148,6 +148,7 @@ export interface WorkspaceState {
   cyclePaneFocus(direction: 1 | -1): void;
   setHoveredPane(index: number | null): void;
   setPaneSettingsOpen(open: boolean): void;
+  togglePaneSettings(): void;
   toggleLogScale(): void;
   toggleMovingAverages(): void;
   toggleBollinger(): void;
@@ -517,6 +518,8 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     setHoveredPane: (hoveredPaneIndex) => set({ hoveredPaneIndex }),
 
     setPaneSettingsOpen: (paneSettingsOpen) => set({ paneSettingsOpen }),
+
+    togglePaneSettings: () => set((state) => ({ paneSettingsOpen: !state.paneSettingsOpen })),
 
     toggleLogScale: () => set((state) => ({ logScale: !state.logScale })),
 

@@ -37,6 +37,7 @@ export type HotkeyAction =
   | 'pane_focus_prev'
   | 'toggle_moving_averages'
   | 'toggle_bollinger'
+  | 'toggle_pane_settings'
   | 'tool_select'
   | 'tool_horizontal_line'
   | 'tool_vertical_line'
@@ -92,6 +93,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   pane_focus_prev: ['Ctrl+K'],
   toggle_moving_averages: ['Ctrl+M'],
   toggle_bollinger: ['Ctrl+B'],
+  toggle_pane_settings: ['Ctrl+,'],
   tool_select: ['V'],
   tool_horizontal_line: ['Alt+H'],
   tool_vertical_line: ['Alt+V'],
@@ -148,11 +150,15 @@ const PHYSICAL_KEY = /^(?:Key([A-Z])|Digit([0-9]))$/;
 function keyOf(event: KeyLike): string {
   // The typed character first, so bare keys follow the printed labels on every keyboard layout.
   if (/^[a-z0-9]$/i.test(event.key)) return event.key.toUpperCase();
-  // A modifier can turn a letter into a symbol (Option+T is † on macOS), so look at the physical key.
+  // Punctuation chords (Ctrl+,) use the typed character, not code 'Comma'.
+  // A modifier can turn a letter into a symbol (Option+T is † on macOS) or a non-Latin glyph
+  // (Ctrl+я on a Russian layout), so physical Key*/Digit* codes win first.
   if (event.ctrlKey || event.metaKey || event.altKey) {
     const physical = PHYSICAL_KEY.exec(event.code ?? '');
     if (physical !== null) return physical[1] ?? physical[2];
   }
+  // Punctuation chords (Ctrl+,) and non-modified punctuation use the typed character.
+  if (event.key.length === 1) return event.key;
   return event.code !== undefined && event.code !== '' ? event.code : event.key;
 }
 
@@ -219,6 +225,7 @@ export type HotkeyStore = Pick<
   | 'togglePaneIndicator'
   | 'toggleMovingAverages'
   | 'toggleBollinger'
+  | 'togglePaneSettings'
   | 'setTimeframe'
   | 'cycleTheme'
   | 'cyclePaneFocus'
@@ -310,6 +317,9 @@ export function applyHotkey(
       return true;
     case 'toggle_bollinger':
       store.toggleBollinger();
+      return true;
+    case 'toggle_pane_settings':
+      store.togglePaneSettings();
       return true;
     case 'delete_selected':
       if (store.selectedDrawingId === null) return false;

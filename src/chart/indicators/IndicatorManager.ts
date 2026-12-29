@@ -20,6 +20,7 @@ import {
   calculateSma,
 } from '../../indicators';
 import { PANE_INDICATORS, type IndicatorConfig, type PaneIndicatorKind } from '../../types/indicator';
+import { MOTION } from '../motion';
 import type { Candle } from '../../types/market';
 import { indicatorColorsFor, paletteFor, type ChartPalette } from '../../theme/palettes';
 
@@ -292,8 +293,8 @@ export class IndicatorManager {
     const startedAt = Date.now();
     const step = (): void => {
       const progress = Math.min(1, (Date.now() - startedAt) / PANE_ANIMATION_MS);
-      // Ease-in-out: no first-frame burst, symmetric settle.
-      const eased = progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
+      // Shared ease-in-out cubic-bezier: smooth launch, composed settle.
+      const eased = MOTION.paneResize.ease(progress);
       pane.setStretchFactor(from + (to - from) * eased);
       if (progress >= 1) {
         this.stopTween(pane);

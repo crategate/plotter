@@ -4,12 +4,13 @@ import { ASSET_CLASS_NAMES, isValidMarketSymbol, searchInstruments, type Instrum
 import { symbolsInWatchlistMode, WATCHLIST_MODE_LABELS, WATCHLIST_MODES } from '../data/watchlistModes';
 import { hotkeyLabels } from '../hotkeys/keymap';
 import { useWorkspaceStore } from '../store/workspaceStore';
+import { MOTION } from '../chart/motion';
 import type { AssetClass, Quote, SymbolInfo } from '../types/market';
 
 const SECTION_ORDER: readonly AssetClass[] = ['etf', 'stock', 'fx', 'crypto', 'bond'];
 
 /** Collapse/reveal duration. Keep under half a second — snappy by design. */
-const WATCHLIST_ANIMATE_MS = 180;
+const WATCHLIST_ANIMATE_MS = 240;
 
 function formatQuotePrice(price: number): string {
     const abs = Math.abs(price);
@@ -51,7 +52,7 @@ export function Watchlist() {
             phase === 'closing'
                 ? [{ width: '16rem', offset: 0 }, { width: '0px', offset: 1 }]
                 : [{ width: '0px', offset: 0 }, { width: '16rem', offset: 1 }],
-            { duration: reduced ? 0 : WATCHLIST_ANIMATE_MS, easing: 'ease-out', fill: phase === 'closing' ? 'forwards' : 'none' },
+            { duration: reduced ? 0 : WATCHLIST_ANIMATE_MS, easing: MOTION.drawer.css, fill: phase === 'closing' ? 'forwards' : 'none' },
         );
         animation.finished
             .then(() => setPhase((prev) => (prev === 'opening' ? 'open' : prev === 'closing' ? 'closed' : prev)))

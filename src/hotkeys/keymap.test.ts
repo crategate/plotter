@@ -279,6 +279,18 @@ describe('hotkey actions', () => {
     expect(enabled('bollinger')).toEqual([false]);
   });
 
+  it('opens and closes focused-pane settings with Ctrl+, (and never on bare Ctrl)', () => {
+    const store = newStore();
+    expect(resolveHotkey(press('Ctrl+,')), 'comma chord').toBe('toggle_pane_settings');
+    expect(resolveHotkey(key(',', { ctrlKey: true, code: 'Comma' }))).toBe('toggle_pane_settings');
+    expect(resolveHotkey(key('Control', { ctrlKey: true, code: 'ControlLeft' }))).toBeNull();
+    expect(store.getState().paneSettingsOpen).toBe(false);
+    expect(applyHotkey('toggle_pane_settings', store.getState(), null)).toBe(true);
+    expect(store.getState().paneSettingsOpen).toBe(true);
+    expect(applyHotkey('toggle_pane_settings', store.getState(), null)).toBe(true);
+    expect(store.getState().paneSettingsOpen).toBe(false);
+  });
+
   it('keeps logarithmic scale on by default with a session toggle', () => {
     const store = newStore();
     expect(store.getState().logScale).toBe(true);
