@@ -319,9 +319,9 @@ describe('ChartInteractionController', () => {
     const { controller, store, primitive } = harness();
     store.getState().setActiveTool('harmonic_m');
 
-    // No clicks at all: cursor starts on bar 0, moves right, and Space locks each low/high wick.
+    // The first press enters from the leftmost VISIBLE candle (fake range 10..20): no mouse, no clicks.
     expect(controller.harmonicStep(10)).toBe(true);
-    expect(controller.harmonicCommit()).toBe(true); // X = bar 10 low
+    expect(controller.harmonicCommit()).toBe(true); // X = visible left edge, bar 10 low
     expect(controller.harmonicStep(5)).toBe(true);
     expect(controller.harmonicCommit()).toBe(true); // A = bar 15 high
     expect(controller.harmonicStep(-2)).toBe(true);
@@ -351,6 +351,52 @@ describe('ChartInteractionController', () => {
     expect(controller.harmonicCommit()).toBe(false);
     // The committed drawing is selectable right away at its D vertex.
     expect(primitive.hitTestAt(30, 120)?.drawingId).toBe(drawing.id);
+  });
+
+  it('enters a W harmonic from the most recent visible candle when the first key moves left', () => {
+    const { controller, store } = harness();
+    store.getState().setActiveTool('harmonic_w');
+    // First press lands ON the right visible edge (fake range tops out at bar 20), then walks left.
+    const steps = [-1, -2, -2, -2, -2];
+    for (const delta of steps) {
+      expect(controller.harmonicStep(delta)).toBe(true);
+      expect(controller.harmonicCommit()).toBe(true);
+    }
+    const drawing = store.getState().drawings[0];
+    const harmonic = isHarmonic(drawing) ? drawing.anchors : null;
+    const at = (bar: number) => ({ time: (bar * 60) as UTCTimestamp });
+    expect(harmonic?.X).toEqual({ ...at(20), price: 500 });
+    expect(harmonic?.A).toEqual({ ...at(18), price: 480 });
+    expect(harmonic?.B).toEqual({ ...at(16), price: 500 });
+    expect(harmonic?.C).toEqual({ ...at(14), price: 480 });
+    expect(harmonic?.D).toEqual({ ...at(12), price: 500 });
+  });
+
+  it('keeps the harmonic cursor on its candle when the mouse only jitters, and hands it back on real mouse travel', () => {
+    const { container, controller, store } = harness();
+    store.getState().setActiveTool('harmonic_m');
+    // Mouse parks here; the keyboard seeds from the left visible edge.
+    container.dispatchEvent(pointer('pointermove', 20, 300));
+    // Keyboard: cursor starts at the left visible edge (bar 10).
+    expect(controller.harmonicStep(1)).toBe(true);
+    // Mouse jitters near its last known position (inside MOUSE_TAKEOVER_PX): every point stays on bar 10.
+    container.dispatchEvent(pointer('pointermove', 30, 300));
+    for (let index = 0; index < 5; index++) {
+      expect(controller.harmonicCommit()).toBe(true);
+      if (index < 4) expect(controller.harmonicStep(0)).toBe(true);
+    }
+    const first = store.getState().drawings[0];
+    const firstHarmonic = isHarmonic(first) ? first.anchors : null;
+    expect(firstHarmonic?.X?.time).toBe(600);
+    expect(firstHarmonic?.D?.time).toBe(600);
+    // A big mouse move (well past MOUSE_TAKEOVER_PX) hands the cursor back to the mouse.
+    store.getState().setActiveTool('harmonic_m');
+    container.dispatchEvent(pointer('pointermove', 300, 300));
+    expect(controller.harmonicCommit()).toBe(true);
+    // Finish the drawing so it lands in the store; the mouse owns the cursor, so all points stay on bar 30.
+    for (let index = 0; index < 4; index++) expect(controller.harmonicCommit()).toBe(true);
+    const second = store.getState().drawings[1];
+    expect(isHarmonic(second) ? second.anchors.X?.time : null).toBe(1800);
   });
 
   it('highlights the hovered candle while a harmonic tool is armed', () => {

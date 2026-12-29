@@ -36,6 +36,9 @@ function dispatchPlacementPulse(target: HTMLElement, pulse: PlacementPulseDetail
 import type { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { snapAnglePoint, toPoint, type Point } from './render/geometry';
 
+/** With MOUSE_TAKEOVER_PX of mouse travel, the mouse takes the harmonic cursor back from the keyboard. */
+const MOUSE_TAKEOVER_PX = 48;
+
 type TwoAnchorDrag = {
   kind: 'two_anchor';
   drawingKind: TwoAnchorKind;
@@ -100,7 +103,13 @@ export class ChartInteractionController {
   private drag: DragState | null = null;
   private placement: Placement | null = null;
   /** Candle the cursor selects while a harmonic tool is armed but no point is placed yet. */
-  private harmonicHover: number | null = null;
+
+  /**
+   * Mouse position when the keyboard last drove the harmonic cursor. The mouse
+   * only takes the cursor back after moving this far from it, so jitter never
+   * yanks the selection away from a keyboard user.
+   */
+  private keyboardAnchor: Point | null = null;
   private chartLocked = false;
   private lastPoint: Point | null = null;
 
@@ -144,7 +153,7 @@ export class ChartInteractionController {
     const drag = this.drag;
     this.placement = null;
     this.drag = null;
-    this.harmonicHover = null;
+
     this.primitive.setCandleHighlight(null);
     if (placement !== null) this.primitive.setPending(null);
     if (drag !== null) this.primitive.clearOverride(drag.drawingId);
@@ -158,7 +167,7 @@ export class ChartInteractionController {
       this.primitive.setHovered(null);
     } else {
       // Leaving harmonic mode drops its candle highlight and preview.
-      this.harmonicHover = null;
+
       if (this.placement === null) this.primitive.setCandleHighlight(null);
     }
     if (this.lastPoint === null) {
@@ -386,20 +395,24 @@ export class ChartInteractionController {
     this.syncCursor();
   }
 
-  /** Harmonic candle motion from the keyboard (H/L, arrows, Space). False outside harmonic tools. */
-  harmonicStep = (delta: number): boolean => {
-    const placement = this.harmonicPlacement();
+  /** Harmonic candle motion from the keyboard (H/L, arrows, Space). False outside harmonic tools. */  harmonicStep = (delta: number): boolean => {
+    const fresh = this.placement === null;
+    const placement = this.harmonicPlacement(delta);
     if (placement === null || this.bars.length === 0) return false;
-    const base = placement.cursor ?? 0;
-    placement.cursor = Math.max(0, Math.min(this.bars.length - 1, base + delta));
+    if (!fresh) {
+      const base = placement.cursor ?? 0;
+      placement.cursor = Math.max(0, Math.min(this.bars.length - 1, base + delta));
+    }
+    this.keyboardAnchor = this.lastPoint;
     this.refreshHarmonicPreview(placement);
     return true;
   };
 
   /** Space: locks the point at the cursor's candle. False outside harmonic tools. */
   harmonicCommit = (): boolean => {
-    const placement = this.harmonicPlacement();
+    const placement = this.harmonicPlacement(0);
     if (placement === null || placement.cursor === null) return false;
+    this.keyboardAnchor = this.lastPoint;
     this.commitHarmonicPoint();
     return true;
   };
@@ -407,16 +420,35 @@ export class ChartInteractionController {
   /**
    * The active harmonic placement, starting one when a harmonic tool is armed.
    * This is what lets a harmonic be plotted entirely from the keyboard: press
-   * M or W, move with H/L, lock points with Space — no click required.
+   * M or W, move with H/L, lock points with Space — no click required. A fresh
+   * keyboard placement enters from the edge of the visible chart in the
+   * direction of travel: L from the leftmost visible candle, H from the most
+   * recent.
    */
-  private harmonicPlacement(): Extract<Placement, { kind: HarmonicToolKind }> | null {
+  private harmonicPlacement(delta: number): Extract<Placement, { kind: HarmonicToolKind }> | null {
     if (this.placement !== null) {
       return this.placement.kind === 'harmonic_w' || this.placement.kind === 'harmonic_m' ? this.placement : null;
     }
     const tool = this.store.getState().activeTool;
     if (!isHarmonicTool(tool) || this.bars.length === 0) return null;
-    const placement: Extract<Placement, { kind: HarmonicToolKind }> = { kind: tool, placed: [], cursor: this.harmonicHover ?? 0 };
+    let cursor = delta >= 0 ? 0 : this.bars.length - 1;
+    // A mouse that has traveled well past the takeover distance since the last
+    // keyboard action wins the entry point; otherwise the keyboard edge rule applies.
+    const mouseWins =
+      this.keyboardAnchor !== null && this.lastPoint !== null && Math.hypot(this.lastPoint.x - this.keyboardAnchor.x, this.lastPoint.y - this.keyboardAnchor.y) >= MOUSE_TAKEOVER_PX;
+    if (this.chart.timeScale().getVisibleLogicalRange) {
+      const range = this.chart.timeScale().getVisibleLogicalRange();
+      if (range !== null) {
+        cursor =
+          delta >= 0
+            ? Math.max(0, Math.min(this.bars.length - 1, Math.round(range.from)))
+            : Math.max(0, Math.min(this.bars.length - 1, Math.round(range.to)));
+      }
+    }
+    if (mouseWins) cursor = this.candleIndexAt(this.lastPoint!.x) ?? cursor;
+    const placement: Extract<Placement, { kind: HarmonicToolKind }> = { kind: tool, placed: [], cursor };
     this.placement = placement;
+    this.keyboardAnchor = this.lastPoint;
     this.lockChart();
     this.refreshHarmonicPreview(placement);
     return placement;
@@ -441,7 +473,7 @@ export class ChartInteractionController {
       for (const [index, point] of HARMONIC_POINTS.entries()) anchors[point] = placement.placed[index];
       const finished = cloneHarmonicAnchors(anchors);
       this.placement = null;
-      this.harmonicHover = null;
+
       this.primitive.setPending(null);
       this.primitive.setCandleHighlight(null);
       this.unlockChart();
@@ -455,7 +487,6 @@ export class ChartInteractionController {
       this.syncCursor();
       return;
     }
-    placement.cursor = this.harmonicHover ?? placement.cursor;
     this.refreshHarmonicPreview(placement);
   }
 
@@ -478,8 +509,14 @@ export class ChartInteractionController {
 
   /** Tracks the candle under the pointer and refreshes the highlight and live preview. */
   private updateHarmonicHover(placement: Extract<Placement, { kind: HarmonicToolKind }> | null, at: Point): void {
+    // A keyboard user keeps the cursor even with the mouse over the chart; the
+    // mouse only takes over after moving meaningfully from its last keyboard anchor.
+    if (placement !== null && this.keyboardAnchor !== null && Math.hypot(at.x - this.keyboardAnchor.x, at.y - this.keyboardAnchor.y) < MOUSE_TAKEOVER_PX) {
+      return;
+    }
+    if (placement !== null) this.keyboardAnchor = null;
     const index = this.candleIndexAt(at.x);
-    this.harmonicHover = index;
+
     if (placement !== null) placement.cursor = index;
     this.setCandleHighlightAt(index);
     if (placement !== null) this.refreshHarmonicPreview(placement);

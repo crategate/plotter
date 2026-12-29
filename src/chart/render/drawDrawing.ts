@@ -20,7 +20,7 @@ import type { Projector } from './projector';
 const HANDLE_RADIUS = 5;
 const LABEL_FONT = 'ui-sans-serif, system-ui, sans-serif';
 /** Durations for the harmonic placement animations, in ms. Mirrored in DrawingsPrimitive. */
-const PREVIEW_SLIDE_MS = 220;
+const PREVIEW_SLIDE_MS = 340;
 const RATIO_FADE_MS = 600;
 const LOCK_FLOURISH_MS = 600;
 const CELEBRATE_MS = 750;
@@ -74,6 +74,8 @@ export interface HarmonicAnim {
   /** The point being placed slides from the previous candle to the cursor candle. */
   previewFromLogical?: number;
   previewToLogical?: number;
+  previewFromPrice?: number;
+  previewToPrice?: number;
   previewT0?: number;
   /** The live ratio label pulses whenever its value changes. */
   ratioPulseT0?: number;
@@ -381,7 +383,7 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
     ['X', 'D', assist.ratios.ad],
   ];
 
-  // The point being placed slides from the previous candle to the cursor candle instead of teleporting.
+  // The point being placed slides from the previous candle to the cursor candle instead of teleporting — x and y both.
   if (
     placingPoint !== null &&
     anim?.previewFromLogical !== undefined &&
@@ -390,9 +392,14 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
     pts[placingPoint] !== undefined
   ) {
     const t = Math.min(1, Math.max(0, (anim.now - anim.previewT0) / PREVIEW_SLIDE_MS));
-    const logical = anim.previewFromLogical + (anim.previewToLogical - anim.previewFromLogical) * easeOutCubic(t);
+    const eased = easeOutCubic(t);
+    const logical = anim.previewFromLogical + (anim.previewToLogical - anim.previewFromLogical) * eased;
     const x = frame.project.xOfLogical(logical);
-    if (x !== null) pts[placingPoint] = { x, y: pts[placingPoint]!.y };
+    const y =
+      anim.previewFromPrice !== undefined && anim.previewToPrice !== undefined
+        ? frame.project.yOf(anim.previewFromPrice + (anim.previewToPrice - anim.previewFromPrice) * eased)
+        : null;
+    if (x !== null) pts[placingPoint] = { x, y: y ?? pts[placingPoint]!.y };
   }
 
   // Lock-in celebration: every vertex pops outward from the shape's centroid and the legs swell, then all settle back.

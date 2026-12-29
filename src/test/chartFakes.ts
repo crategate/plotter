@@ -28,6 +28,7 @@ export function fakeScale() {
     coordinateToLogical: (x: number) => Math.round(x / 10),
     timeToIndex: (time: number) => Number(time) / 60,
     logicalToCoordinate: (logical: number) => logical * 10,
+    getVisibleLogicalRange: () => ({ from: 10, to: 20 }),
     options: () => ({ barSpacing: 10 }),
   };
 }

@@ -39,7 +39,7 @@ const PENDING_ID = '__pending__';
 const PENDING_SCOPE = { symbol: '', workspaceId: '', ownerId: '' };
 
 /** Animation durations in ms, mirrored in drawDrawing. */
-const PREVIEW_SLIDE_MS = 220;
+const PREVIEW_SLIDE_MS = 340;
 const RATIO_FADE_MS = 600;
 /** Steady tint level of the live ratio label once its fade settles (mix toward the PRZ color). */
 const RATIO_TINT = 0.4;
@@ -74,6 +74,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private anim = {
     previewFromLogical: null as number | null,
     previewToLogical: null as number | null,
+    previewFromPrice: null as number | null,
+    previewToPrice: null as number | null,
     previewT0: Number.NEGATIVE_INFINITY,
     ratioPulseT0: Number.NEGATIVE_INFINITY,
     ratioFadeFrom: 0,
@@ -81,7 +83,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     lockKey: '',
   };
   /** Signature of the last pending harmonic, so setPending can detect what changed. */
-  private lastPendingSig: { placedCount: number; previewLogical: number | null; ratios: string } | null = null;
+  private lastPendingSig: { placedCount: number; previewLogical: number | null; previewPrice: number | null; ratios: string } | null = null;
   /** The committed drawing playing its lock-in celebration, and when it started. */
   private celebrateId: string | null = null;
   private celebrateT0 = Number.NEGATIVE_INFINITY;
@@ -229,17 +231,23 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       this.anim.lockT0 = now;
       this.anim.lockKey = keys.join('|');
     }
-    if (previewLogical !== null && previewLogical !== this.lastPendingSig?.previewLogical) {
+    if (previewLogical !== null && previewAnchor !== undefined && previewLogical !== this.lastPendingSig?.previewLogical) {
       // Chase, don't jump-cut: when updates arrive faster than the slide settles,
-      // start from wherever the preview point currently is on screen.
-      let from = this.lastPendingSig?.previewLogical ?? previewLogical;
+      // start from wherever the preview point currently is on screen — both axes.
+      let fromLogical = this.lastPendingSig?.previewLogical ?? previewLogical;
+      let fromPrice = this.lastPendingSig?.previewPrice ?? previewAnchor.price;
       const age = now - this.anim.previewT0;
-      if (from !== null && this.anim.previewFromLogical !== null && this.anim.previewToLogical !== null && age < PREVIEW_SLIDE_MS) {
-        const t = 1 - (1 - Math.min(1, Math.max(0, age / PREVIEW_SLIDE_MS))) ** 3;
-        from = this.anim.previewFromLogical + (this.anim.previewToLogical - this.anim.previewFromLogical) * t;
+      if (age < PREVIEW_SLIDE_MS && this.anim.previewFromLogical !== null && this.anim.previewToLogical !== null) {
+        const t = easeOutCubic(Math.min(1, Math.max(0, age / PREVIEW_SLIDE_MS)));
+        fromLogical = this.anim.previewFromLogical + (this.anim.previewToLogical - this.anim.previewFromLogical) * t;
+        if (this.anim.previewFromPrice !== null && this.anim.previewToPrice !== null) {
+          fromPrice = this.anim.previewFromPrice + (this.anim.previewToPrice - this.anim.previewFromPrice) * t;
+        }
       }
-      this.anim.previewFromLogical = from;
+      this.anim.previewFromLogical = fromLogical;
       this.anim.previewToLogical = previewLogical;
+      this.anim.previewFromPrice = fromPrice;
+      this.anim.previewToPrice = previewAnchor.price;
       this.anim.previewT0 = now;
     }
     const ratios = computeLegRatios(anchors);
@@ -255,7 +263,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       this.anim.ratioFadeFrom = settledT;
       this.anim.ratioPulseT0 = now;
     }
-    this.lastPendingSig = { placedCount, previewLogical, ratios: ratiosSig };
+    this.lastPendingSig = { placedCount, previewLogical, previewPrice: previewAnchor?.price ?? null, ratios: ratiosSig };
     this.drive();
   }
 
@@ -301,6 +309,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       now: typeof performance === 'undefined' ? Number.POSITIVE_INFINITY : performance.now(),
       previewFromLogical: this.anim.previewFromLogical ?? undefined,
       previewToLogical: this.anim.previewToLogical ?? undefined,
+      previewFromPrice: this.anim.previewFromPrice ?? undefined,
+      previewToPrice: this.anim.previewToPrice ?? undefined,
       previewT0: this.anim.previewT0,
       ratioPulseT0: this.anim.ratioPulseT0,
       ratioFadeFrom: this.anim.ratioFadeFrom,
