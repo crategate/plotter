@@ -4,13 +4,12 @@ import { paletteFor } from '../theme/palettes';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { TIMEFRAME_SLOTS, type Timeframe } from '../types/market';
 import {
-  bleedOpacityKeyframes,
-  bleedTransformKeyframes,
+  bleedColorForPalette,
+  bleedKeyframes,
   BLEED_BURST_WINDOW_MS,
   BLEED_DURATION_MS,
   BLEED_LAST_PLAYBACK_RATE,
   BLEED_SUPERSEDED_PLAYBACK_RATE,
-  BLEED_TRANSFORM_EASING,
 } from './timeframeBleedPlan';
 
 function findTimeframeButton(timeframe: Timeframe): HTMLButtonElement | null {
@@ -56,45 +55,34 @@ export function TimeframeBleed() {
     const centerX = rect !== undefined ? rect.left + rect.width / 2 : window.innerWidth * 0.2;
     const centerY = rect !== undefined ? rect.top + rect.height / 2 : 32;
     const fontSizePx = computed !== null ? parseFloat(computed.fontSize) || 14 : 14;
-    const accent = paletteFor(useWorkspaceStore.getState().themeId).accent;
+    const palette = paletteFor(useWorkspaceStore.getState().themeId);
+    const bleedColor = bleedColorForPalette(palette);
 
     const root = document.createElement('div');
+    root.textContent = tf;
     Object.assign(root.style, {
       position: 'absolute',
       left: `${centerX.toFixed(2)}px`,
       top: `${centerY.toFixed(2)}px`,
-      color: accent,
-      pointerEvents: 'none',
-      userSelect: 'none',
-      lineHeight: '1',
-      willChange: 'opacity',
-    } satisfies Partial<CSSStyleDeclaration>);
-
-    const label = document.createElement('div');
-    label.textContent = tf;
-    Object.assign(label.style, {
       fontFamily: computed?.fontFamily ?? 'inherit',
       fontWeight: '800',
       fontSize: `${fontSizePx}px`,
       lineHeight: '1',
       letterSpacing: '0.02em',
       whiteSpace: 'nowrap',
-      textShadow: `0 0 16px color-mix(in srgb, ${accent} 42%, transparent), 0 2px 10px color-mix(in srgb, ${accent} 24%, transparent)`,
+      color: bleedColor,
+      textShadow: `0 0 18px color-mix(in srgb, ${bleedColor} 48%, transparent), 0 2px 12px color-mix(in srgb, ${palette.bg} 60%, transparent)`,
       transformOrigin: 'center center',
-      willChange: 'transform',
+      pointerEvents: 'none',
+      userSelect: 'none',
+      willChange: 'transform, opacity',
     } satisfies Partial<CSSStyleDeclaration>);
-    root.appendChild(label);
     layer.appendChild(root);
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const duration = reducedMotion ? 0 : BLEED_DURATION_MS;
-    const opacityAnim = root.animate(bleedOpacityKeyframes(), { duration, easing: 'linear', fill: 'forwards' });
-    const transformAnim = label.animate(bleedTransformKeyframes(window.innerHeight), {
-      duration,
-      easing: BLEED_TRANSFORM_EASING,
-      fill: 'forwards',
-    });
-    const anims = [opacityAnim, transformAnim];
+    const anim = root.animate(bleedKeyframes(window.innerHeight), { duration, easing: 'linear', fill: 'forwards' });
+    const anims = [anim];
     const entry: BleedEntry = { root, anims, lingerRate: null, burstTimer: null };
     active.current.add(entry);
 

@@ -1,48 +1,62 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bleedOpacityKeyframes,
-  bleedTransformKeyframes,
+  bleedColorForPalette,
+  bleedKeyframes,
   bleedTravelPx,
-  BLEED_BURST_WINDOW_MS,
+  sampleBleedState,
   BLEED_DURATION_MS,
   BLEED_LAST_PLAYBACK_RATE,
   BLEED_TRAVEL_RATIO,
 } from './timeframeBleedPlan';
+import { PALETTES } from '../theme/palettes';
 
 describe('timeframe bleed plan', () => {
-  const frames = bleedTransformKeyframes(1000);
-  const opacities = bleedOpacityKeyframes();
-
-  it('travels 33% of window height over a sub-second-ish visible bleed', () => {
-    expect(bleedTravelPx(1000)).toBeCloseTo(330);
-    expect(BLEED_TRAVEL_RATIO).toBe(0.33);
-    expect(BLEED_DURATION_MS).toBeGreaterThanOrEqual(700);
-    expect(BLEED_BURST_WINDOW_MS).toBeGreaterThan(0);
-    expect(BLEED_LAST_PLAYBACK_RATE).toBeLessThan(1);
+  it('travels 15% of window height and has a human-visible pop duration', () => {
+    expect(bleedTravelPx(1000)).toBeCloseTo(150);
+    expect(BLEED_TRAVEL_RATIO).toBe(0.15);
+    expect(BLEED_DURATION_MS).toBeGreaterThanOrEqual(650);
+    // Pop segment gets a real chunk of time (not a 40ms flicker).
+    expect(sampleBleedState(0.34).scale).toBeCloseTo(2.35, 5);
+    expect(sampleBleedState(0.15).yFraction).toBeLessThan(0.04);
+    expect(BLEED_LAST_PLAYBACK_RATE).toBeGreaterThanOrEqual(0.8);
   });
 
-  it('moves down monotonically and grows from pop to gentle end growth', () => {
-    const translateY = frames.map((f) => {
-      const m = /translateY\((-?[0-9.]+)px\)/.exec(f.transform as string);
-      return m === null ? 0 : Number(m[1]);
-    });
-    const scale = frames.map((f) => {
-      const m = /scale\(([0-9.]+)\)/.exec(f.transform as string);
-      return m === null ? 1 : Number(m[1]);
-    });
-    for (let i = 1; i < frames.length; i++) {
-      expect(translateY[i]).toBeGreaterThan(translateY[i - 1]);
-      expect(scale[i]).toBeGreaterThan(scale[i - 1]);
+  it('grows and moves down monotonically, keeps fading as it moves, and is still moving at the end', () => {
+    const states = Array.from({ length: 101 }, (_, i) => sampleBleedState(i / 100));
+    for (let i = 1; i < states.length; i++) {
+      expect(states[i].yFraction).toBeGreaterThan(states[i - 1].yFraction);
+      expect(states[i].scale).toBeGreaterThan(states[i - 1].scale);
+      expect(states[i].opacity).toBeLessThanOrEqual(states[i - 1].opacity + 1e-9);
     }
-    expect(translateY.at(-1)).toBeCloseTo(330);
+    expect(states.at(-1)?.yFraction).toBeCloseTo(1, 10);
+    expect(states.at(-1)?.opacity).toBe(0);
+    // Non-zero tail motion: still moves during final 4% of time (never parks before fading out).
+    expect(sampleBleedState(1).yFraction - sampleBleedState(0.96).yFraction).toBeGreaterThan(0.004);
+    expect(sampleBleedState(0.96).opacity).toBeGreaterThan(0.01);
+  });
+
+  it('emits 25 valid keyframes ending at 15% travel and opacity 0', () => {
+    const frames = bleedKeyframes(1000);
+    expect(frames).toHaveLength(25);
     expect(frames[0].offset).toBe(0);
     expect(frames.at(-1)?.offset).toBe(1);
+    expect(frames.at(-1)?.opacity).toBe(0);
+    expect(String(frames.at(-1)?.transform)).toContain('translateY(150.00px)');
   });
 
-  it('keeps opacity clearly visible through the first 45% and fades to zero at the end', () => {
-    const values = opacities.map((f) => Number(f.opacity));
-    expect(values[1]).toBeGreaterThan(0.8);
-    for (let i = 1; i < values.length; i++) expect(values[i]).toBeLessThan(values[i - 1]);
-    expect(values.at(-1)).toBe(0);
+  it('produces complementary, contrasting bleed colors for every theme accent', () => {
+    for (const palette of PALETTES) {
+      const color = bleedColorForPalette(palette);
+      expect(color).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(color.toLowerCase()).not.toBe(palette.accent.toLowerCase());
+    }
+    // Known blue (#2962ff, hue ~224°) complements to a warm yellow/orange hue (~44°).
+    const comp = bleedColorForPalette({ accent: '#2962ff', kind: 'dark' });
+    const rgb = [parseInt(comp.slice(1, 3), 16), parseInt(comp.slice(3, 5), 16), parseInt(comp.slice(5, 7), 16)];
+    expect(rgb[0]).toBeGreaterThan(rgb[2]);
+    // Light-theme bleed is darker than dark-theme bleed of same hue for contrast on light bg.
+    const onLight = bleedColorForPalette({ accent: '#2962ff', kind: 'light' });
+    const lRgb = [parseInt(onLight.slice(1, 3), 16), parseInt(onLight.slice(3, 5), 16), parseInt(onLight.slice(5, 7), 16)];
+    expect(lRgb[0]).toBeLessThan(rgb[0]);
   });
 });
