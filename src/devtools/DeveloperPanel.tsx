@@ -115,7 +115,7 @@ export function DeveloperPanel() {
   // Load (or HMR-refresh) the explicitly requested panel spec before first paint.
   useLayoutEffect(() => {
     useDevPanelStore.getState().loadSpec(ACTIVE_DEV_PANEL);
-  }, []);
+  });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -245,7 +245,7 @@ export function DeveloperPanel() {
         </div>
 
         <div ref={bodyWrapRef} className="overflow-hidden" inert={collapsed}>
-          <div ref={bodyInnerRef} className="max-h-[calc(100vh-220px)] overflow-y-auto px-2.5 pb-2">
+          <div ref={bodyInnerRef} style={{ scrollbarWidth: 'thin' }} className="max-h-[calc(100vh-220px)] overflow-y-auto px-2.5 pb-2">
             {[...groups.entries()].map(([name, fields], index) => (
               <section key={name} className={index === 0 ? 'pt-1' : 'mt-1 border-t border-line pt-1'}>
                 <div className="text-caption font-medium text-dim">{name}</div>

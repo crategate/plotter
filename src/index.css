@@ -172,6 +172,35 @@ body {
   transition-timing-function: var(--m-snap-soft, ease-out);
 }
 
+/* ---------- Interlock bank switch: raised latch, light glow shadow (Kev 2026-12-29) ---------- */
+.pl-key-bank[data-interlock] {
+  --_bank-lift: 1.75px;
+  --_bank-glow-alpha: 0.5;
+  --_bank-glow-blur: 14px;
+  --_bank-glow-color: var(--accent);
+}
+.pl-key-bank[data-interlock] > .pl-key {
+  letter-spacing: 0px;
+  transition:
+    transform var(--d-press) var(--m-cam),
+    box-shadow var(--d-feather) var(--m-feather),
+    border-color var(--d-feather) var(--m-feather),
+    color var(--d-feather) var(--m-feather),
+    text-shadow var(--d-feather) var(--m-feather),
+    --_lens var(--d-feather) var(--m-feather);
+}
+.pl-key-bank[data-interlock] > .pl-key[data-on='true'] {
+  transform: translateY(calc(-1 * var(--_bank-lift)));
+  letter-spacing: 0px;
+  box-shadow:
+    0 0 var(--_bank-glow-blur) color-mix(in oklab, var(--_bank-glow-color) calc(var(--_bank-glow-alpha) * 60%), transparent),
+    0 3px 9px -2px color-mix(in oklab, var(--_bank-glow-color) calc(var(--_bank-glow-alpha) * 45%), transparent),
+    0 0 0 1px color-mix(in oklab, var(--_bank-glow-color) calc(var(--_bank-glow-alpha) * 38%), transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--_bank-glow-color) calc(var(--_bank-glow-alpha) * 30%), transparent);
+  color: color-mix(in oklab, var(--accent) 86%, var(--ink));
+  text-shadow: 0 0 9px color-mix(in oklab, var(--accent) 62%, transparent);
+}
+
 /* Reduced motion: keep gentle opacity/color fades, drop position & tracking moves. */
 @media (prefers-reduced-motion: reduce) {
   .pl-toolbar button,
@@ -185,5 +214,12 @@ body {
     letter-spacing: normal !important;
     transition-property: color, background-color, border-color, box-shadow !important;
     transition-duration: 120ms !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-key-bank[data-interlock] > .pl-key,
+  .pl-key-bank[data-interlock] > .pl-key[data-on='true'] {
+    transform: translateY(0) !important;
   }
 }

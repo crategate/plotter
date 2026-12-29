@@ -7,7 +7,7 @@ import {
   useDevPanelStore,
   type DevPanelSpec,
 } from './devPanelStore';
-import { readFlattenTuning } from './flattenTuning';
+import { FLATTEN_TUNING_DEFAULTS } from './flattenTuning';
 
 const specA: DevPanelSpec = {
   id: 'test-a',
@@ -62,15 +62,17 @@ describe('devPanelStore', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  it('readFlattenTuning returns defaults when values absent and live overrides when set', () => {
-    useDevPanelStore.getState().loadSpec(null);
-    expect(readFlattenTuning().grayscale).toBe(0);
-    expect(readFlattenTuning().speed).toBe(1);
-    useDevPanelStore.setState((s) => ({ values: { ...s.values, grayscale: 0.8, blur: 4.5, speed: 2, peakOpacity: 0.25 } }));
-    const t = readFlattenTuning();
-    expect(t.grayscale).toBe(0.8);
-    expect(t.blur).toBe(4.5);
-    expect(t.speed).toBe(2);
-    expect(t.peakOpacity).toBe(0.25);
+  it('flatten tuning defaults are locked to Kev dialed values (speed 1.2, peakOpacity 0.83, grayscale 0.8, blur 5.5)', () => {
+    expect(FLATTEN_TUNING_DEFAULTS).toEqual({
+      speed: 1.2,
+      peakScale: 0.095,
+      peakOpacity: 0.83,
+      fadePower: 0.9,
+      grayscale: 0.8,
+      blur: 5.5,
+      axisOutPoint: 1,
+      axisInStart: 0.55,
+      gutterRelax: 0.4,
+    });
   });
 });

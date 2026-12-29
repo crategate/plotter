@@ -6,6 +6,7 @@ import { hotkeyLabels, labelChord, type HotkeyAction } from '../hotkeys/keymap';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import type { ToolId } from '../types/drawing';
 import { IndicatorMenu } from './IndicatorMenu';
+import { ToolIcon } from './toolIcons';
 import { SymbolLogo } from './SymbolLogo';
 import { ThemeMenu } from './ThemeMenu';
 import type { AssetClass, SymbolInfo } from '../types/market';
@@ -154,7 +155,7 @@ export function Toolbar() {
             onClick={() => useWorkspaceStore.getState().setActiveTool(tool.id)}
             className="pl-key flex flex-col px-1.5 py-0.5 leading-tight disabled:opacity-40"
           >
-            <span>{tool.label}</span>
+            <span className="flex items-center gap-1"><ToolIcon id={tool.id} />{tool.label}</span>
             {tool.action !== undefined && <kbd>{badgeFor(tool.action)}</kbd>}
           </button>
         ))}

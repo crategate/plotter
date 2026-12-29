@@ -26,13 +26,12 @@ A floating, draggable, collapsible console window for dialing in animation/visua
 4. Add momentary command buttons via `spec.actions` (`{ id, label }`) and register handlers with `registerDevAction(id, fn)` (return cleanup on unmount). Include a Replay action and/or a `loop` boolean toggle so Kev can watch the animation repeat while dragging sliders — never restart an animation on every slider input tick.
 5. Keep all values non-persisted in workspace storage (this is session tuning state; persist nothing to `WorkspaceRepository`).
 
-## Current Panel: Flatten Transition
-Wired into `src/chart/ChartCanvas.tsx` (`startFlattenRun`, `readFlattenTuning()` per rAF):
-- `speed` — delta-time playback multiplier (0.25×–3×) integrated per frame so speed changes mid-flight never jump scale/opacity.
-- `peakScale` — peak `scaleY` thickness at the flattened line (0.01–0.3).
-- `peakOpacity` — plot opacity at the line (0–1).
-- `fadePower` — front-load power of the opacity fade (`<1` drops opacity harder/faster early).
-- `grayscale` / `blur` — peak grayscale amount (0–1) and Gaussian blur px (0–12) on plot canvases, ramped by flatten depth so they reach full slider value at the line and settle cleanly back to zero.
-- `axisOutPoint` / `axisInStart` — fraction of squash where axis numbers finish disappearing, and fraction of expand where they start returning (labels never move; opacity only).
-- `gutterRelax` — share of expand spent easing `minimumWidth` back down to natural gutter width.
-- `loop` toggle + `Replay flatten` action (`flatten.preview`) — loop repeats with a 420ms rest beat so you can see the resting state between cycles; stopping loop lets the in-flight cycle finish cleanly to expanded rest instead of snapping.
+## Locked Flatten Values (flatten dev panel removed)
+Kev dialed the flatten transition on the panel, locked his values, and asked for the flatten panel to be removed:
+`src/devtools/flattenTuning.ts` exports `FLATTEN_TUNING_DEFAULTS` (`speed 1.2`, `peakScale 0.095`, `peakOpacity 0.83`, `fadePower 0.9`, `grayscale 0.8`, `blur 5.5`, `gutterRelax 0.4`) consumed directly by `startFlattenRun` in `ChartCanvas.tsx` — no store read per frame, no panel.
+
+## Current Panel: Timeframe Bleed & Buttons (`BLEED_BUTTON_SPEC` in `src/devtools/bleedButtonTuning.ts`)
+Loaded via `ACTIVE_DEV_PANEL` in `activeDevPanel.ts` because Kev explicitly asked to dial the falling timeframe labels and bank buttons. Keys are prefixed `bleed*` / `btn*` so they can never collide with locked flatten keys.
+- **Falling label (`TimeframeBleed.tsx` + parameterized `timeframeBleedPlan.ts`)**: `readBleedTuning()` is called per spawn, so every new label/trail immediately uses current sliders. Controls: fall duration, travel %, pop share, pop/end scale, start opacity, letter spacing (em), glow blur & strength, drop-shadow offset Y & blur, trail copy count / delay / opacity falloff (delayed copies use base `opacity: 0` + `fill: 'forwards'` so they are invisible at the button until their delay elapses — never stack bright ghosts), label color + glow color pickers. Action `bleed.replay` spawns a label on the current timeframe without clicking a slot.
+- **Interlock banks — timeframe slots AND drawing tools (`src/ui/bankMotion.ts`, `interlock.ts`, `index.css`)**: selected bank keys sit **up** (`translateY(-var(--_bank-lift))`) with a light-tinted glow/inverted shadow. Click-IN and click-OUT run WAAPI transform + letter-spacing bloom frames from the key's *current* computed Y/tracking and land on exact CSS resting values with no `fill` (`DESIGN.md` [M7]/[M8]). `recoilBank` still kicks siblings but excludes both IN and OUT keys so animations never stack on one element. Sliders: `btnLiftPx`, `btnTrackPx`, `btnInMs`, `btnOutMs`, `btnGlowAlpha`, `btnGlowBlur`, `btnGlowColor` color picker — CSS vars apply live to selected keys via `useInterlockBank`'s store subscription. Action `buttons.replay` animates a switch preview on all banks without changing the chart.
+- **Axis-number dissolve on flatten (`ChartCanvas.tsx`)**: plot canvases apply Kev's locked grayscale/blur/opacity/scaleY. Axis labels animate `opacity` + `blur` on their **stable host `<div>`** (never the repainted canvas) using `axisLabelState`: old labels fade+blur to `(opacity 0, blur = peakBlur)` and new labels emerge from that exact state — continuous across the swap, never deleting/repopping, never exposing a full-opacity repainted frame.

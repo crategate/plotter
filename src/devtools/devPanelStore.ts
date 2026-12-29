@@ -90,6 +90,7 @@ export const useDevPanelStore = create<DevPanelState>((set, get) => ({
       return;
     }
     const prev = get();
+    if (prev.spec === spec) return;
     if (prev.spec?.id === spec.id) {
       const defaults = defaultsForSpec(spec);
       const merged: Record<string, DevFieldValue> = { ...defaults };

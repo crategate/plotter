@@ -1,4 +1,6 @@
-import { useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
+import { registerDevAction } from '../devtools/devPanelStore';
+import { previewBankSwitch } from './bankMotion';
 import { useInterlockBank } from './interlock';
 import { INSTRUMENTS } from '../data/instruments';
 import { paletteFor } from '../theme/palettes';
@@ -18,6 +20,9 @@ export function TimeframeBar() {
   const isBond = INSTRUMENTS.find((instrument) => instrument.symbol === symbol)?.assetClass === 'bond';
   const tfBankRef = useRef<HTMLDivElement>(null);
   useInterlockBank(tfBankRef, timeframe);
+  useEffect(() => registerDevAction('buttons.replay', () => {
+    document.querySelectorAll<HTMLElement>('[data-interlock]').forEach((bank) => previewBankSwitch(bank));
+  }), []);
 
   return (
     <div className="pl-console flex items-center gap-2 border-b border-line px-3 py-1 text-title">

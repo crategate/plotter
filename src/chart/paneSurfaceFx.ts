@@ -117,7 +117,6 @@ export class PaneSurfaceFx {
     if (entry === undefined || this.reduceMotion()) return;
     // Rapid focus hops or held-key locks must replace the running WAAPI animation, not stack on it.
     entry.wave.getAnimations().forEach((anim) => anim.cancel());
-    entry.tint.getAnimations().forEach((anim) => anim.cancel());
     entry.wave.animate(
       [
         { transform: 'translateX(100%)', opacity: '0' },
@@ -127,11 +126,8 @@ export class PaneSurfaceFx {
       ],
       { duration: 600, easing: MOTION.focusSweep.css },
     );
-    // Gentle brightening on the scale itself, never a flash.
-    entry.tint.animate(
-      [{ opacity: '1' }, { opacity: '0.55' }, { opacity: '1' }],
-      { duration: 420, easing: MOTION.glide.css },
-    );
+    // Never pulse the scale tint opacity (1 -> 0.55 -> 1 blinked twice on focus entry).
+    // The tint's resting CSS opacity transition alone glides the background lighter.
   }
 
   /** Background breath scoped to ONE pane, rising from its bottom edge upward. */

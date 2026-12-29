@@ -11,9 +11,8 @@ import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
 import { PaneSurfaceFx } from './paneSurfaceFx';
 import { MOTION } from './motion';
-import { axisLabelOpacity, easeInOutCubic, flattenScaleAt, restingRange, swapCanvasOpacity, swapZoomStep } from './viewportGlide';
-import { registerDevAction, useDevPanelStore } from '../devtools/devPanelStore';
-import { readFlattenTuning, type FlattenTuning } from '../devtools/flattenTuning';
+import { axisLabelState, easeInOutCubic, flattenScaleAt, restingRange, swapCanvasOpacity, swapZoomStep } from './viewportGlide';
+import { FLATTEN_TUNING_DEFAULTS as LOCKED_FLATTEN, type FlattenTuning } from '../devtools/flattenTuning';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
 interface Props {
@@ -72,16 +71,17 @@ interface GutterPlan {
   scale: IPriceScaleApi;
   originalMin: number;
   startWidth: number;
+  appliedMin: number;
 }
 
 /**
- * Separates plot-body canvases from right-axis canvases. `pane.getHTMLElement()`
- * is the whole `<tr>` — fading/transforming all its canvases together drags the
- * axis labels and blows up the side gutter. Plot cells carry inline position:relative.
+ * Separates plot-body canvases from the right-axis label HOST wrapper. We fade/blur
+ * the stable host <div> (never the <canvas>) so lightweight-charts repainting or
+ * resizing its internal canvas mid-fade can NEVER flash full-opacity labels.
  */
-function collectChartCanvases(chart: IChartApi): { plot: HTMLCanvasElement[]; axis: HTMLCanvasElement[] } {
+function collectChartCanvases(chart: IChartApi): { plot: HTMLCanvasElement[]; axisHosts: HTMLElement[] } {
   const plot = new Set<HTMLCanvasElement>();
-  const axis = new Set<HTMLCanvasElement>();
+  const axisHosts = new Set<HTMLElement>();
   for (const pane of chart.panes()) {
     const row = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
     if (row == null) continue;
@@ -92,9 +92,14 @@ function collectChartCanvases(chart: IChartApi): { plot: HTMLCanvasElement[]; ax
       cell.querySelectorAll('canvas').forEach((c) => plot.add(c));
     }
     const axisCell = cells.filter((c) => c.style.position !== 'relative').at(-1);
-    axisCell?.querySelectorAll('canvas').forEach((c) => axis.add(c));
+    if (axisCell !== undefined) {
+      const wrapper = Array.from(axisCell.children).find(
+        (el): el is HTMLElement => el instanceof HTMLElement && el.querySelector('canvas') !== null,
+      );
+      axisHosts.add(wrapper ?? axisCell);
+    }
   }
-  return { plot: [...plot], axis: [...axis] };
+  return { plot: [...plot], axisHosts: [...axisHosts] };
 }
 
 function applyPlotFrame(
@@ -118,11 +123,21 @@ function applyPlotFrame(
   }
 }
 
-function applyAxisOpacity(canvases: Iterable<HTMLCanvasElement>, alpha: number): void {
-  const opacity = alpha.toFixed(3);
-  for (const canvas of canvases) {
-    canvas.style.opacity = opacity;
-    canvas.style.willChange = 'opacity';
+function applyAxisFrame(hosts: Iterable<HTMLElement>, state: { opacity: number; blurPx: number }): void {
+  const opacity = state.opacity.toFixed(3);
+  const filter = state.blurPx > 0.05 ? `blur(${state.blurPx.toFixed(2)}px)` : '';
+  for (const host of hosts) {
+    host.style.opacity = opacity;
+    host.style.filter = filter;
+    host.style.willChange = 'opacity, filter';
+  }
+}
+
+function resetAxisStyles(hosts: Iterable<HTMLElement>): void {
+  for (const host of hosts) {
+    host.style.opacity = '';
+    host.style.filter = '';
+    host.style.willChange = '';
   }
 }
 
@@ -143,11 +158,10 @@ interface FlattenRunHandle {
 
 /**
  * Reusable two-beat (or initial bloom-only) flatten run driven purely on the
- * compositor: CSS scaleY + opacity + grayscale/blur on plot canvases, opacity
- * on axis canvases, and minimumWidth relaxation on the right scales. Never calls
+ * compositor: CSS scaleY + opacity + grayscale/blur on plot canvases, opacity+blur
+ * on axis label host wrappers, and minimumWidth relaxation on the right scales. Never calls
  * priceScale.setVisibleRange, so axis numbers never move or inflate tick values.
- * Slider tuning is read once per rAF frame so dragging a fader mid-flight applies
- * on the very next frame without React re-renders.
+ * Parameters come from Kev's locked-in values (`LOCKED_FLATTEN`).
  */
 function startFlattenRun(args: {
   chart: IChartApi;
@@ -157,7 +171,6 @@ function startFlattenRun(args: {
   hasPriorBars: boolean;
   holdPeakOnCancel: () => boolean;
   onSettled?: () => void;
-  onNaturalComplete?: () => void;
 }): FlattenRunHandle {
   const { chart, container, swap, settleLogical, hasPriorBars } = args;
   const flushDraw = () => { chart.takeScreenshot(false, true); };
@@ -167,20 +180,28 @@ function startFlattenRun(args: {
     const result: GutterPlan[] = [];
     for (let i = 0; i < chart.panes().length; i++) {
       const scale = chart.priceScale('right', i);
-      result.push({ scale, originalMin: scale.options().minimumWidth, startWidth: scale.width() });
+      result.push({ scale, originalMin: scale.options().minimumWidth, startWidth: scale.width(), appliedMin: scale.options().minimumWidth });
     }
     return result;
   };
   const preSwapGutters = hasPriorBars ? captureGutters() : [];
+  const setGutterMin = (plan: GutterPlan, value: number) => {
+    if (Math.abs(value - plan.appliedMin) < 0.5) return;
+    plan.appliedMin = value;
+    plan.scale.applyOptions({ minimumWidth: value });
+  };
   for (const plan of preSwapGutters) {
     gutterPlans.set(plan.scale, plan);
-    plan.scale.applyOptions({ minimumWidth: plan.startWidth });
+    setGutterMin(plan, plan.startWidth);
   }
 
   const touchedPlot = new Set<HTMLCanvasElement>();
-  const touchedAxis = new Set<HTMLCanvasElement>();
+  const touchedAxis = new Set<HTMLElement>();
   const restoreGutters = () => {
-    for (const plan of gutterPlans.values()) plan.scale.applyOptions({ minimumWidth: plan.originalMin });
+    for (const plan of gutterPlans.values()) {
+      plan.scale.applyOptions({ minimumWidth: plan.originalMin });
+      plan.appliedMin = plan.originalMin;
+    }
   };
 
   let swapped = false;
@@ -190,18 +211,18 @@ function startFlattenRun(args: {
     swap();
     const sets = collectChartCanvases(chart);
     sets.plot.forEach((c) => touchedPlot.add(c));
-    sets.axis.forEach((c) => touchedAxis.add(c));
+    sets.axisHosts.forEach((c) => touchedAxis.add(c));
     applyPlotFrame(sets.plot, { scaleY: tune.peakScale, opacity: tune.peakOpacity });
-    applyAxisOpacity(sets.axis, 0);
+    applyAxisFrame(sets.axisHosts, axisLabelState({ phase: 'in', eased: 0 }, tune.blur));
     flushDraw();
   };
 
-  const applyState = (state: { phase: 'out' | 'in'; eased: number }) => {
-    const tune = readFlattenTuning();
+  const applyState = (state: { phase: 'out' | 'in'; eased: number; raw?: number }) => {
+    const tune: FlattenTuning = LOCKED_FLATTEN;
     if (state.phase === 'in' && !swapped) performSwap(tune);
     const sets = collectChartCanvases(chart);
     sets.plot.forEach((c) => touchedPlot.add(c));
-    sets.axis.forEach((c) => touchedAxis.add(c));
+    sets.axisHosts.forEach((c) => touchedAxis.add(c));
     const fxMix = state.phase === 'out' ? state.eased : 1 - state.eased;
     applyPlotFrame(sets.plot, {
       scaleY: flattenScaleAt(state, tune.peakScale),
@@ -209,22 +230,22 @@ function startFlattenRun(args: {
       grayscale: tune.grayscale * fxMix,
       blurPx: tune.blur * fxMix,
     });
-    applyAxisOpacity(sets.axis, axisLabelOpacity(state, tune.axisOutPoint, tune.axisInStart));
+    applyAxisFrame(sets.axisHosts, axisLabelState(state, tune.blur));
     if (state.phase === 'in') {
       for (const plan of gutterPlans.values()) {
         const relax = easeInOutCubic(Math.min(1, state.eased / tune.gutterRelax));
-        plan.scale.applyOptions({ minimumWidth: plan.originalMin + (plan.startWidth - plan.originalMin) * (1 - relax) });
+        setGutterMin(plan, plan.originalMin + (plan.startWidth - plan.originalMin) * (1 - relax));
       }
     }
   };
 
   const clearRun = () => {
     resetCanvasStyles(touchedPlot);
-    resetCanvasStyles(touchedAxis);
+    resetAxisStyles(touchedAxis);
     restoreGutters();
   };
   if (!hasPriorBars) {
-    performSwap(readFlattenTuning());
+    performSwap(LOCKED_FLATTEN);
     applyState({ phase: 'in', eased: 0 });
   }
 
@@ -242,7 +263,7 @@ function startFlattenRun(args: {
   const land = () => {
     if (done) return;
     if (!swapped) {
-      performSwap(readFlattenTuning());
+      performSwap(LOCKED_FLATTEN);
       flushDraw();
     }
     settleLogical();
@@ -254,9 +275,9 @@ function startFlattenRun(args: {
   const cancel = () => {
     if (done) return;
     if (args.holdPeakOnCancel()) {
-      const tune = readFlattenTuning();
+      const tune: FlattenTuning = LOCKED_FLATTEN;
       applyPlotFrame(touchedPlot, { scaleY: tune.peakScale, opacity: tune.peakOpacity });
-      applyAxisOpacity(touchedAxis, 0);
+      applyAxisFrame(touchedAxis, axisLabelState({ phase: 'in', eased: 0 }, tune.blur));
     } else {
       clearRun();
     }
@@ -273,15 +294,14 @@ function startFlattenRun(args: {
     const now = performance.now();
     const dt = Math.min(64, Math.max(0, now - lastTick));
     lastTick = now;
-    progressMs += dt * readFlattenTuning().speed;
+    progressMs += dt * LOCKED_FLATTEN.speed;
     const state = outMs === 0
       ? (progressMs >= FLATTEN_IN_MS
         ? null
-        : { phase: 'in' as const, eased: easeInOutCubic(progressMs / FLATTEN_IN_MS) })
+        : { phase: 'in' as const, eased: easeInOutCubic(progressMs / FLATTEN_IN_MS), raw: Math.min(1, progressMs / FLATTEN_IN_MS) })
       : swapZoomStep(progressMs, outMs, FLATTEN_IN_MS);
     if (state === null) {
       land();
-      args.onNaturalComplete?.();
       return;
     }
     applyState(state);
@@ -314,9 +334,6 @@ export function ChartCanvas({ controllerRef }: Props) {
   const loadedRef = useRef<{ symbol: string; timeframe: Timeframe } | null>(null);
   const settledOnceRef = useRef(false);
   const glideCancelRef = useRef<(() => void) | null>(null);
-  const glideLandRef = useRef<(() => void) | null>(null);
-  const previewTriggerRef = useRef<(() => void) | null>(null);
-  const loopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chartDisposedRef = useRef(false);
 
   // Chart instance, primitive, controller: created once per mount.
@@ -343,7 +360,6 @@ export function ChartCanvas({ controllerRef }: Props) {
     };
     const animateTheme = (target: ChartPalette) => {
       if (themeRaf !== null) cancelAnimationFrame(themeRaf);
-      if (loopTimerRef.current !== null) clearTimeout(loopTimerRef.current);
       const from = appliedTheme;
       const start = performance.now();
       const step = (now: number) => {
@@ -467,7 +483,6 @@ export function ChartCanvas({ controllerRef }: Props) {
       chartDisposedRef.current = true;
       useWorkspaceStore.getState().setHoveredPane(null);
       if (themeRaf !== null) cancelAnimationFrame(themeRaf);
-      if (loopTimerRef.current !== null) clearTimeout(loopTimerRef.current);
       unsubscribe();
       container.removeEventListener('pointerleave', clearHover);
       interactionElement.removeEventListener('plotter:placement-pulse', onPlacementPulse);
@@ -487,45 +502,6 @@ export function ChartCanvas({ controllerRef }: Props) {
       loadedRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Developer panel bridge: Replay button + Loop toggle drive flatten previews on
-  // the current candles without switching timeframes. Loop halts cleanly on off,
-  // panel close, or unmount (current cycle finishes to expanded rest — never snaps).
-  useEffect(() => {
-    const clearLoopTimer = () => {
-      if (loopTimerRef.current !== null) {
-        clearTimeout(loopTimerRef.current);
-        loopTimerRef.current = null;
-      }
-    };
-    const unregister = registerDevAction('flatten.preview', () => {
-      clearLoopTimer();
-      previewTriggerRef.current?.();
-    });
-    const unsub = useDevPanelStore.subscribe((state, prev) => {
-      const loopNow = state.values.loop === true;
-      const loopPrev = prev.values.loop === true;
-      if (!state.open && prev.open && loopNow) {
-        useDevPanelStore.getState().setValue('loop', false);
-        clearLoopTimer();
-        return;
-      }
-      if (loopNow && !loopPrev) {
-        clearLoopTimer();
-        previewTriggerRef.current?.();
-      } else if (!loopNow && loopPrev) {
-        clearLoopTimer();
-      }
-    });
-    return () => {
-      unregister();
-      unsub();
-      clearLoopTimer();
-      glideCancelRef.current?.();
-      glideCancelRef.current = null;
-      glideLandRef.current = null;
-    };
   }, []);
 
   // Data + viewport: re-runs on symbol and timeframe changes without rebuilding the chart.
@@ -560,75 +536,34 @@ export function ChartCanvas({ controllerRef }: Props) {
           ? { type: 'price' as const, precision: 4, minMove: 0.0001 }
           : { type: 'price' as const, precision: 2, minMove: 0.01 };
       const targetLogical = restingRange(loadedBars, container.clientWidth);
-      const swap = () => {
+      const timeScale = chart.timeScale();
+      const flushDraw = () => { chart.takeScreenshot(false, true); };
+      setLoading(false);
+
+      const runSwap = () => {
         series.applyOptions({ priceFormat });
         series.setData(loadedBars);
         interactionRef.current?.setBars(loadedBars);
         syncIndicatorsRef.current();
         timeScale.setVisibleLogicalRange(targetLogical as never);
       };
-      const timeScale = chart.timeScale();
-      const flushDraw = () => { chart.takeScreenshot(false, true); };
-      setLoading(false);
-
-      const clearLoopTimer = () => {
-        if (loopTimerRef.current !== null) {
-          clearTimeout(loopTimerRef.current);
-          loopTimerRef.current = null;
-        }
-      };
-
-      const startRun = (opts: { hasPriorBars: boolean; swap: () => void; preview: boolean }) => {
-        glideCancelRef.current?.();
-        glideCancelRef.current = null;
-        const handle = startFlattenRun({
-          chart,
-          container,
-          hasPriorBars: opts.hasPriorBars,
-          swap: opts.swap,
-          settleLogical: () => timeScale.setVisibleLogicalRange(targetLogical as never),
-          holdPeakOnCancel: () => !settledOnceRef.current,
-          onSettled: () => { settledOnceRef.current = true; },
-          onNaturalComplete: () => {
-            if (opts.preview && useDevPanelStore.getState().values.loop === true) {
-              clearLoopTimer();
-              loopTimerRef.current = setTimeout(() => {
-                loopTimerRef.current = null;
-                previewTriggerRef.current?.();
-              }, 420);
-            }
-          },
-        });
-        glideCancelRef.current = handle.cancel;
-        glideLandRef.current = handle.land;
-      };
-
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      previewTriggerRef.current = () => {
-        if (cancelled || chartDisposedRef.current || reduceMotion) return;
-        clearLoopTimer();
-        startRun({
-          hasPriorBars: true,
-          preview: true,
-          swap: () => {
-            series.setData(loadedBars);
-            timeScale.setVisibleLogicalRange(targetLogical as never);
-            syncIndicatorsRef.current();
-          },
-        });
-      };
-
       if (reduceMotion) {
-        swap();
+        runSwap();
         flushDraw();
-        return () => { clearLoopTimer(); previewTriggerRef.current = null; };
+        return;
       }
 
-      startRun({ hasPriorBars, swap, preview: false });
-      return () => {
-        clearLoopTimer();
-        if (previewTriggerRef.current !== null) previewTriggerRef.current = null;
-      };
+      const handle = startFlattenRun({
+        chart,
+        container,
+        hasPriorBars,
+        swap: runSwap,
+        settleLogical: () => timeScale.setVisibleLogicalRange(targetLogical as never),
+        holdPeakOnCancel: () => !settledOnceRef.current,
+        onSettled: () => { settledOnceRef.current = true; },
+      });
+      glideCancelRef.current = handle.cancel;
     }).catch((reason: unknown) => {
       if (cancelled) return;
       setLoading(false);

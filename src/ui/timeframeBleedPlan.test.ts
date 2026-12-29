@@ -60,3 +60,15 @@ describe('timeframe bleed plan', () => {
     expect(lRgb[0]).toBeLessThan(rgb[0]);
   });
 });
+
+describe('parameterized bleed curve & trails tuning', () => {
+  it('respects custom popScale, endScale, startOpacity and travelRatio while keeping default curves intact', () => {
+    const curve = { popShare: 0.3, popScale: 3, endScale: 3.5, startOpacity: 0.8 };
+    expect(sampleBleedState(0.3, curve).scale).toBeCloseTo(3, 5);
+    expect(sampleBleedState(0, curve).opacity).toBeCloseTo(0.8, 5);
+    expect(sampleBleedState(1, curve).opacity).toBe(0);
+    const frames = bleedKeyframes(1000, curve, 0.2, 0.5);
+    expect(String(frames.at(-1)?.transform)).toContain('translateY(200.00px)');
+    expect(frames[0]?.opacity).toBeCloseTo(0.4, 5);
+  });
+});

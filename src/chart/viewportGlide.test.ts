@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axisLabelOpacity, easeInOutCubic, expandPriceRange, flattenScaleAt, glidePriceRange, glideRange, PEAK_COMPRESS_OPACITY, PEAK_FLATTEN_SCALE, planTimeframeSwap, restingBarCount, restingRange, swapCanvasOpacity, swapZoomStep, Y_COMPRESS_FACTOR } from './viewportGlide';
+import { axisLabelState, easeInOutCubic, expandPriceRange, flattenScaleAt, glidePriceRange, glideRange, PEAK_COMPRESS_OPACITY, PEAK_FLATTEN_SCALE, planTimeframeSwap, restingBarCount, restingRange, swapCanvasOpacity, swapZoomStep, Y_COMPRESS_FACTOR } from './viewportGlide';
 import type { Candle } from '../types/market';
 
 function bars(count: number, stepSeconds: number, startTime = 1_700_000_000): Candle[] {
@@ -108,8 +108,7 @@ describe('swapCanvasOpacity', () => {
   });
 
   it('fades deeper and faster than a linear fade (front-loaded drop, dramatic peak dim)', () => {
-    expect(PEAK_COMPRESS_OPACITY).toBeLessThanOrEqual(0.12);
-    expect(swapCanvasOpacity({ phase: 'out', eased: 0.4 })).toBeLessThan(1 - (1 - PEAK_COMPRESS_OPACITY) * 0.4);
+    expect(swapCanvasOpacity({ phase: 'out', eased: 0.4 }, 0.1, 0.6)).toBeLessThan(1 - (1 - PEAK_COMPRESS_OPACITY) * 0.4);
   });
 });
 
@@ -119,17 +118,17 @@ describe('flattenScaleAt and axisLabelOpacity', () => {
     expect(flattenScaleAt({ phase: 'out', eased: 1 })).toBeCloseTo(PEAK_FLATTEN_SCALE, 10);
     expect(flattenScaleAt({ phase: 'in', eased: 0 })).toBeCloseTo(PEAK_FLATTEN_SCALE, 10);
     expect(flattenScaleAt({ phase: 'in', eased: 1 })).toBe(1);
-    expect(PEAK_FLATTEN_SCALE).toBeLessThan(0.06);
+    expect(PEAK_FLATTEN_SCALE).toBeCloseTo(0.095, 5);
   });
 
-  it('never moves axis labels — only fades them to 0 early and back to 1 late', () => {
-    expect(axisLabelOpacity({ phase: 'out', eased: 0 })).toBe(1);
-    expect(axisLabelOpacity({ phase: 'out', eased: 0.6 })).toBe(0);
-    expect(axisLabelOpacity({ phase: 'out', eased: 1 })).toBe(0);
-    expect(axisLabelOpacity({ phase: 'in', eased: 0 })).toBe(0);
-    expect(axisLabelOpacity({ phase: 'in', eased: 0.1 })).toBe(0);
-    expect(axisLabelOpacity({ phase: 'in', eased: 0.6 })).toBeCloseTo(0.5, 10);
-    expect(axisLabelOpacity({ phase: 'in', eased: 1 })).toBe(1);
+  it('dissolves old labels with blur to (0, maxBlur) and emerges new labels from that exact state with no swap pop', () => {
+    expect(axisLabelState({ phase: 'out', eased: 0 }, 6)).toEqual({ opacity: 1, blurPx: 0 });
+    const endOut = axisLabelState({ phase: 'out', eased: 1 }, 6);
+    const startIn = axisLabelState({ phase: 'in', eased: 0 }, 6);
+    expect(endOut).toEqual(startIn);
+    expect(endOut).toEqual({ opacity: 0, blurPx: 6 });
+    expect(axisLabelState({ phase: 'in', eased: 0.425, raw: 0.5 }, 6).opacity).toBeCloseTo(0.5, 10);
+    expect(axisLabelState({ phase: 'in', eased: 1 }, 6)).toEqual({ opacity: 1, blurPx: 0 });
   });
 });
 
@@ -170,8 +169,7 @@ describe('parameterized flatten curves (dev panel live tuning)', () => {
     expect(flattenScaleAt({ phase: 'in', eased: 1 }, 0.2)).toBe(1);
     expect(swapCanvasOpacity({ phase: 'out', eased: 1 }, 0.5, 0.6)).toBeCloseTo(0.5, 10);
     expect(swapCanvasOpacity({ phase: 'in', eased: 0 }, 0.5, 0.6)).toBeCloseTo(0.5, 10);
-    expect(axisLabelOpacity({ phase: 'out', eased: 0.4 }, 0.4, 0.2)).toBe(0);
-    expect(axisLabelOpacity({ phase: 'in', eased: 0.1 }, 0.4, 0.1)).toBe(0);
-    expect(axisLabelOpacity({ phase: 'in', eased: 1 }, 0.4, 0.1)).toBe(1);
+    expect(axisLabelState({ phase: 'out', eased: 1 }, 8)).toEqual({ opacity: 0, blurPx: 8 });
+    expect(axisLabelState({ phase: 'in', eased: 1 }, 8)).toEqual({ opacity: 1, blurPx: 0 });
   });
 });

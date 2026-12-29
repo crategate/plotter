@@ -24,9 +24,9 @@ export const RIGHT_OFFSET_BARS = 5;
 /** Price-range multiplier kept for callers referencing legacy Y compression. */
 export const Y_COMPRESS_FACTOR = 9;
 /** Canvas scaleY at peak flatten (rendered candles squash into a ~3.5% horizontal line). */
-export const PEAK_FLATTEN_SCALE = 0.035;
+export const PEAK_FLATTEN_SCALE = 0.095;
 /** Plot canvas opacity at peak flatten (dims hard into the squashed line, back to 1 on expand). */
-export const PEAK_COMPRESS_OPACITY = 0.1;
+export const PEAK_COMPRESS_OPACITY = 0.83;
 
 /** Bar count for the resting view: fills the pane at RESTING_BAR_SPACING_PX, clamped. */
 export function restingBarCount(widthPx: number): number {
@@ -112,11 +112,15 @@ export function swapZoomStep(
   elapsedMs: number,
   outMs: number,
   inMs: number,
-): { phase: 'out' | 'in'; eased: number } | null {
+): { phase: 'out' | 'in'; eased: number; raw: number } | null {
   if (outMs <= 0 || inMs <= 0) return null;
   if (elapsedMs >= outMs + inMs) return null;
-  if (elapsedMs < outMs) return { phase: 'out', eased: easeInOutCubic(Math.min(1, Math.max(0, elapsedMs / outMs))) };
-  return { phase: 'in', eased: easeInOutCubic(Math.min(1, Math.max(0, (elapsedMs - outMs) / inMs))) };
+  if (elapsedMs < outMs) {
+    const raw = Math.min(1, Math.max(0, elapsedMs / outMs));
+    return { phase: 'out', eased: easeInOutCubic(raw), raw };
+  }
+  const raw = Math.min(1, Math.max(0, (elapsedMs - outMs) / inMs));
+  return { phase: 'in', eased: easeInOutCubic(raw), raw };
 }
 
 /**
@@ -128,7 +132,7 @@ export function swapZoomStep(
 export function swapCanvasOpacity(
   state: { phase: 'out' | 'in'; eased: number },
   peak: number = PEAK_COMPRESS_OPACITY,
-  fadePower = 0.6,
+  fadePower = 0.9,
 ): number {
   const t = Math.min(1, Math.max(0, state.eased));
   const p = Math.min(1, Math.max(0, peak));
@@ -157,15 +161,26 @@ export function flattenScaleAt(
  * swap, and fades back in during the second part of the expand once new candles
  * are settling into their final positions.
  */
-export function axisLabelOpacity(
-  state: { phase: 'out' | 'in'; eased: number },
-  outPoint = 0.55,
-  inStart = 0.2,
-): number {
-  const t = Math.min(1, Math.max(0, state.eased));
-  return state.phase === 'out'
-    ? Math.max(0, 1 - t / outPoint)
-    : Math.min(1, Math.max(0, (t - inStart) / Math.max(0.05, 1 - inStart)));
+/**
+ * Seamless axis-number crossfade + blur dissolve. Old labels blur and fade to 0
+ * by t=0.92 of the squash (holding at 0 across the swap); new labels emerge from
+ * that EXACT (opacity 0, full blur) state at t=0 of the expand and sharpen to
+ * opacity 1 by t=0.85 — zero continuity break at the swap, so numbers never delete
+ * and repop. Applied to the stable axis host wrapper, never the repainted canvas.
+ */
+export function axisLabelState(
+  state: { phase: 'out' | 'in'; eased: number; raw?: number },
+  blurPeakPx: number,
+): { opacity: number; blurPx: number } {
+  const t = Math.min(1, Math.max(0, state.raw ?? state.eased));
+  // Raised-cosine opacity: zero slope at both ends so labels never accelerate
+  // into a blink-off. Blur runs linearly over the full beat.
+  if (state.phase === 'out') {
+    const opacity = 0.5 * (1 + Math.cos(Math.PI * t));
+    return { opacity, blurPx: blurPeakPx * t };
+  }
+  const opacity = 0.5 * (1 - Math.cos(Math.PI * t));
+  return { opacity, blurPx: blurPeakPx * (1 - t) };
 }
 
 /** Linear blend of two price ranges at eased progress. */

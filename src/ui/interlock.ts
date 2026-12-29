@@ -1,4 +1,7 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useDevPanelStore } from '../devtools/devPanelStore';
+import { readButtonTuning } from '../devtools/bleedButtonTuning';
+import { animateBankSwitch, applyBankTuningVars } from './bankMotion';
 
 /**
  * Mechanical cam-bar interlock (8-track / cassette piano-key transport).
@@ -48,7 +51,7 @@ function prefersReducedMotion(): boolean {
  * Call synchronously on click or from useInterlockBank after a state commit.
  * Returns the started Animation[] (empty under reduced motion or empty bank).
  */
-export function recoilBank(bank: HTMLElement, source: HTMLElement | null): Animation[] {
+export function recoilBank(bank: HTMLElement, source: HTMLElement | null, exclude?: ReadonlySet<HTMLElement>): Animation[] {
   if (prefersReducedMotion()) return [];
   const keys = Array.from(bank.querySelectorAll<HTMLElement>(':scope > .pl-key'));
   const sourceIndex = source !== null ? keys.indexOf(source) : -1;
@@ -63,7 +66,7 @@ export function recoilBank(bank: HTMLElement, source: HTMLElement | null): Anima
   const started: Animation[] = [];
   for (const step of plan) {
     const key = keys[step.index];
-    if (!key) continue;
+    if (!key || exclude?.has(key)) continue;
     liveRecoil.get(key)?.cancel(); // replace, never layer, mid-flight kicks
     const anim = key.animate(
       [{ transform: `translateY(${step.amplitudePx.toFixed(2)}px)` }, { transform: 'translateY(0px)' }],
@@ -90,12 +93,35 @@ export function recoilBank(bank: HTMLElement, source: HTMLElement | null): Anima
  */
 export function useInterlockBank(ref: RefObject<HTMLElement | null>, value: unknown): void {
   const prev = useRef(value);
+  const prevKeyRef = useRef<HTMLElement | null>(null);
+
+  // Keep raised-lift + glow CSS custom properties in sync with dev-panel sliders
+  // before paint on mount and on slider input (4 style.setProperty calls, no React state).
+  useLayoutEffect(() => {
+    const apply = () => {
+      const bank = ref.current;
+      if (bank !== null) applyBankTuningVars(bank, readButtonTuning());
+    };
+    apply();
+    const unsub = useDevPanelStore.subscribe(apply);
+    return unsub;
+  }, [ref]);
+
   useEffect(() => {
-    if (prev.current === value) return;
-    prev.current = value;
     const bank = ref.current;
+    const latched = bank?.querySelector<HTMLElement>('.pl-key[data-on="true"]') ?? null;
+    if (prev.current === value) {
+      if (prevKeyRef.current === null) prevKeyRef.current = latched;
+      return;
+    }
+    prev.current = value;
     if (bank === null) return;
-    const latched = bank.querySelector<HTMLElement>('.pl-key[data-on="true"]');
-    recoilBank(bank, latched);
+    const prevLatched = prevKeyRef.current !== null && bank.contains(prevKeyRef.current) ? prevKeyRef.current : null;
+    prevKeyRef.current = latched;
+    if (latched === null) return;
+    applyBankTuningVars(bank, readButtonTuning());
+    animateBankSwitch(latched, prevLatched, bank);
+    const exclude = prevLatched !== null ? new Set([prevLatched]) : undefined;
+    recoilBank(bank, latched, exclude);
   }, [ref, value]);
 }

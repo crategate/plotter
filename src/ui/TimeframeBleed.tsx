@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { paletteFor } from '../theme/palettes';
+import { registerDevAction } from '../devtools/devPanelStore';
+import { readBleedTuning } from '../devtools/bleedButtonTuning';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { TIMEFRAME_SLOTS, type Timeframe } from '../types/market';
 import {
-  bleedColorForPalette,
   bleedKeyframes,
   BLEED_BURST_WINDOW_MS,
-  BLEED_DURATION_MS,
   BLEED_LAST_PLAYBACK_RATE,
   BLEED_SUPERSEDED_PLAYBACK_RATE,
 } from './timeframeBleedPlan';
@@ -20,7 +20,7 @@ function findTimeframeButton(timeframe: Timeframe): HTMLButtonElement | null {
 }
 
 interface BleedEntry {
-  root: HTMLElement;
+  roots: HTMLElement[];
   anims: Animation[];
   lingerRate: number | null;
   burstTimer: ReturnType<typeof setTimeout> | null;
@@ -56,34 +56,58 @@ export function TimeframeBleed() {
     const centerY = rect !== undefined ? rect.top + rect.height / 2 : 32;
     const fontSizePx = computed !== null ? parseFloat(computed.fontSize) || 14 : 14;
     const palette = paletteFor(useWorkspaceStore.getState().themeId);
-    const bleedColor = bleedColorForPalette(palette);
+    const tune = readBleedTuning();
+    const curve = { popShare: tune.popShare, popScale: tune.popScale, endScale: tune.endScale, startOpacity: tune.startOpacity };
+    const glowAlphaPct = Math.round(tune.glowStrength * 100);
+    const textShadowCss = `0 0 ${tune.glowBlurPx}px color-mix(in srgb, ${tune.glowColor} ${glowAlphaPct}%, transparent), 0 ${tune.shadowOffsetY}px ${tune.shadowBlurPx}px color-mix(in srgb, ${palette.bg} 60%, transparent)`;
 
-    const root = document.createElement('div');
-    root.textContent = tf;
-    Object.assign(root.style, {
-      position: 'absolute',
-      left: `${centerX.toFixed(2)}px`,
-      top: `${centerY.toFixed(2)}px`,
-      fontFamily: computed?.fontFamily ?? 'inherit',
-      fontWeight: '800',
-      fontSize: `${fontSizePx}px`,
-      lineHeight: '1',
-      letterSpacing: '0.02em',
-      whiteSpace: 'nowrap',
-      color: bleedColor,
-      textShadow: `0 0 18px color-mix(in srgb, ${bleedColor} 48%, transparent), 0 2px 12px color-mix(in srgb, ${palette.bg} 60%, transparent)`,
-      transformOrigin: 'center center',
-      pointerEvents: 'none',
-      userSelect: 'none',
-      willChange: 'transform, opacity',
-    } satisfies Partial<CSSStyleDeclaration>);
-    layer.appendChild(root);
+    // Main falling label plus `trailCount` delayed ghost echoes. Base opacity is 0
+    // and fill is 'forwards' (NOT 'both') so copies with a positive start delay
+    // stay invisible at the origin until their own run begins, then end at 0.
+    const roots: HTMLElement[] = [];
+    for (let i = 0; i <= tune.trailCount; i++) {
+      const isMain = i === 0;
+      const el = document.createElement('div');
+      el.textContent = tf;
+      el.dataset.bleedTrail = String(i);
+      Object.assign(el.style, {
+        position: 'absolute',
+        left: `${centerX.toFixed(2)}px`,
+        top: `${centerY.toFixed(2)}px`,
+        fontFamily: computed?.fontFamily ?? 'inherit',
+        fontWeight: '800',
+        fontSize: `${(fontSizePx * (isMain ? 1 : Math.max(0.85, 1 - i * 0.02))).toFixed(2)}px`,
+        lineHeight: '1',
+        letterSpacing: `${tune.letterSpacingEm}em`,
+        whiteSpace: 'nowrap',
+        color: tune.textColor,
+        textShadow: textShadowCss,
+        opacity: '0',
+        transformOrigin: 'center center',
+        pointerEvents: 'none',
+        userSelect: 'none',
+        willChange: 'transform, opacity',
+      } satisfies Partial<CSSStyleDeclaration>);
+      layer.appendChild(el);
+      roots.push(el);
+    }
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const duration = reducedMotion ? 0 : BLEED_DURATION_MS;
-    const anim = root.animate(bleedKeyframes(window.innerHeight), { duration, easing: 'linear', fill: 'forwards' });
-    const anims = [anim];
-    const entry: BleedEntry = { root, anims, lingerRate: null, burstTimer: null };
+    const duration = reducedMotion ? 0 : tune.durationMs;
+    const frames = bleedKeyframes(window.innerHeight, curve, tune.travelRatio);
+    const anims: Animation[] = [];
+    roots.forEach((el, i) => {
+      const scale = i === 0 ? 1 : tune.trailOpacity ** i;
+      const scaledFrames = i === 0 ? frames : frames.map((f) => ({ ...f, opacity: Number(((f.opacity as number) * scale).toFixed(4)) }));
+      const anim = el.animate(scaledFrames, {
+        duration,
+        delay: reducedMotion ? 0 : i * tune.trailDelayMs,
+        easing: 'linear',
+        fill: 'forwards',
+      });
+      anims.push(anim);
+    });
+    const entry: BleedEntry = { roots, anims, lingerRate: null, burstTimer: null };
     active.current.add(entry);
 
     const applyRate = (rate: number) => {
@@ -103,7 +127,7 @@ export function TimeframeBleed() {
 
     void Promise.allSettled(anims.map((a) => a.finished)).then(() => {
       if (entry.burstTimer !== null) clearTimeout(entry.burstTimer);
-      root.remove();
+      for (const r of entry.roots) r.remove();
       active.current.delete(entry);
     });
   };
@@ -134,9 +158,11 @@ export function TimeframeBleed() {
       lastInputSpawn.current = { tf, at: performance.now() };
       spawnRef.current(tf);
     };
+    const unregisterReplay = registerDevAction('bleed.replay', () => spawnRef.current(useWorkspaceStore.getState().timeframe));
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
+      unregisterReplay();
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('keydown', onKeyDown, true);
     };
@@ -158,7 +184,7 @@ export function TimeframeBleed() {
       for (const entry of set) {
         if (entry.burstTimer !== null) clearTimeout(entry.burstTimer);
         for (const a of entry.anims) a.cancel();
-        entry.root.remove();
+        for (const r of entry.roots) r.remove();
       }
       set.clear();
     };

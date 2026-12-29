@@ -17,14 +17,25 @@ export const BLEED_LAST_PLAYBACK_RATE = 0.85;
 export const BLEED_SUPERSEDED_PLAYBACK_RATE = 1.35;
 export const BLEED_BURST_WINDOW_MS = 220;
 
-const POP_SCALE = 2.35;
-const END_SCALE = 2.95;
 const POP_TRAVEL_SHARE = 0.06;
-const START_OPACITY = 0.95;
 
-export function bleedTravelPx(windowHeightPx: number): number {
-  return Math.max(0, windowHeightPx) * BLEED_TRAVEL_RATIO;
+export function bleedTravelPx(windowHeightPx: number, travelRatio = BLEED_TRAVEL_RATIO): number {
+  return Math.max(0, windowHeightPx) * travelRatio;
 }
+
+export interface BleedCurveParams {
+  popShare: number;
+  popScale: number;
+  endScale: number;
+  startOpacity: number;
+}
+
+export const DEFAULT_BLEED_CURVE: BleedCurveParams = {
+  popShare: BLEED_POP_SHARE,
+  popScale: 2.35,
+  endScale: 2.95,
+  startOpacity: 0.95,
+};
 
 /**
  * Sampled motion curve. Pop phase: swells out of the button with a sine ease-out
@@ -32,37 +43,45 @@ export function bleedTravelPx(windowHeightPx: number): number {
  * gradually but keeps positive velocity all the way into t=1 while opacity
  * fades continuously from view as it moves — it never visibly parks then dies.
  */
-export function sampleBleedState(tInput: number): { yFraction: number; scale: number; opacity: number } {
+export function sampleBleedState(tInput: number, curve: BleedCurveParams = DEFAULT_BLEED_CURVE): { yFraction: number; scale: number; opacity: number } {
   const t = Math.min(1, Math.max(0, tInput));
-  if (t < BLEED_POP_SHARE) {
-    const u = t / BLEED_POP_SHARE;
+  const popShare = Math.min(0.9, Math.max(0.05, curve.popShare));
+  const popDrop = Math.min(0.07, curve.startOpacity * 0.3);
+  const popOpacity = curve.startOpacity - popDrop;
+  if (t < popShare) {
+    const u = t / popShare;
     return {
       yFraction: POP_TRAVEL_SHARE * u,
-      scale: 1 + (POP_SCALE - 1) * Math.sin((u * Math.PI) / 2),
-      opacity: START_OPACITY - 0.07 * u,
+      scale: 1 + (curve.popScale - 1) * Math.sin((u * Math.PI) / 2),
+      opacity: curve.startOpacity - popDrop * u,
     };
   }
-  const v = (t - BLEED_POP_SHARE) / (1 - BLEED_POP_SHARE);
+  const v = (t - popShare) / (1 - popShare);
   const rest = 1 - v;
   return {
     yFraction: POP_TRAVEL_SHARE + (1 - POP_TRAVEL_SHARE) * (1 - rest ** 1.45),
-    scale: POP_SCALE + (END_SCALE - POP_SCALE) * (1 - rest ** 1.4),
-    opacity: (START_OPACITY - 0.07) * (0.55 * rest + 0.45 * rest ** 2),
+    scale: curve.popScale + (curve.endScale - curve.popScale) * (1 - rest ** 1.4),
+    opacity: popOpacity * (0.55 * rest + 0.45 * rest ** 2),
   };
 }
 
 /** 24 linearly interpolated samples reproduce the curve smoothly without per-segment ease surprises. */
-export function bleedKeyframes(windowHeightPx: number): Keyframe[] {
-  const travel = bleedTravelPx(windowHeightPx);
+export function bleedKeyframes(
+  windowHeightPx: number,
+  curve: BleedCurveParams = DEFAULT_BLEED_CURVE,
+  travelRatio = BLEED_TRAVEL_RATIO,
+  opacityScale = 1,
+): Keyframe[] {
+  const travel = bleedTravelPx(windowHeightPx, travelRatio);
   const count = 24;
   const frames: Keyframe[] = [];
   for (let i = 0; i <= count; i++) {
     const offset = i / count;
-    const s = sampleBleedState(offset);
+    const s = sampleBleedState(offset, curve);
     frames.push({
       offset,
       transform: `translate(-50%, -50%) translateY(${(s.yFraction * travel).toFixed(2)}px) scale(${s.scale.toFixed(4)})`,
-      opacity: Number(s.opacity.toFixed(4)),
+      opacity: Number((s.opacity * opacityScale).toFixed(4)),
       easing: 'linear',
     });
   }
