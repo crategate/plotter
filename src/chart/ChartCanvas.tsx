@@ -8,7 +8,7 @@ import { ChartInteractionController } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
-import { easeInOutCubic, glidePriceRange, glideRange, planTimeframeSwap, restingRange, type LogicalRange, type PriceRange } from './viewportGlide';
+import { easeInOutCubic, expandPriceRange, glidePriceRange, glideRange, planTimeframeSwap, priceZoomOutFactor, restingRange, type LogicalRange, type PriceRange } from './viewportGlide';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
 interface Props {
@@ -261,7 +261,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       const widthPx = container.clientWidth;
       const plan = glideSource === null
         ? null
-        : planTimeframeSwap({ widthPx, oldBars: glideSource.bars, oldRange: glideSource.range, oldSeconds: glideSource.seconds, newBars: loadedBars, newSeconds: TIMEFRAME_SECONDS[timeframe] });
+        : planTimeframeSwap({ widthPx, oldBars: glideSource.bars, oldRange: glideSource.range, oldSeconds: glideSource.seconds, newBars: loadedBars });
       const timeScale = chart.timeScale();
       setLoading(false);
       if (plan === null) {
@@ -280,23 +280,24 @@ export function ChartCanvas({ controllerRef }: Props) {
       const flushDraw = () => { chart.takeScreenshot(false, true); };
 
       swap();
-      // Measure the real autoscale price range for the target window (Last) and
-      // for the zoomed-out start window (First on the new data) so candles are
-      // framed naturally at every point — never flattened or blown up.
+      // Measure the exact autoscale price range at the target window (Last),
+      // then expand that range symmetrically around its midpoint on Y only by
+      // a bounded, timeframe-ratio-scaled factor so the vertical scale starts
+      // slightly zoomed out and glides into resting — candles never flatten
+      // into a line or overflow, and X uses the original span-preserving plan.
       timeScale.setVisibleLogicalRange(plan.target as never);
       flushDraw();
       const targets = scales.map((scale) => scale.getVisibleRange() as PriceRange | null);
+      const yFactor = priceZoomOutFactor(glideSource?.seconds ?? 0, TIMEFRAME_SECONDS[timeframe]);
       timeScale.setVisibleLogicalRange(plan.start as never);
-      flushDraw();
       const priceGlides = scales.flatMap((scale, i) => {
-        const startPrice = scale.getVisibleRange() as PriceRange | null;
         const targetPrice = targets[i];
-        return startPrice === null || targetPrice == null ? [] : [{ scale, plan: { start: startPrice, target: targetPrice } }];
+        return targetPrice == null ? [] : [{ scale, plan: { start: expandPriceRange(targetPrice, yFactor), target: targetPrice } }];
       });
 
-      // Invert: park autoscale on the glided scales and apply the start window's
-      // own autoscale price range, then flush before yielding so the first
-      // composited frame matches the start of the glide.
+      // Invert: park autoscale on the glided scales and apply the Y-expanded
+      // start price range (X already at plan.start), then flush before yielding
+      // so the first composited frame matches the start of the glide.
       for (const g of priceGlides) {
         g.scale.setAutoScale(false);
         g.scale.setVisibleRange(g.plan.start);

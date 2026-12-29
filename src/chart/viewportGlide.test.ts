@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easeInOutCubic, glidePriceRange, glideRange, planTimeframeSwap, restingBarCount, restingRange, timeframeZoomOutFactor } from './viewportGlide';
+import { easeInOutCubic, expandPriceRange, glidePriceRange, glideRange, planTimeframeSwap, priceZoomOutFactor, restingBarCount, restingRange } from './viewportGlide';
 import type { Candle } from '../types/market';
 
 function bars(count: number, stepSeconds: number, startTime = 1_700_000_000): Candle[] {
@@ -33,43 +33,53 @@ describe('restingRange', () => {
   });
 });
 
-describe('timeframeZoomOutFactor', () => {
+describe('priceZoomOutFactor and expandPriceRange', () => {
   const cases = [
-    { name: 'same timeframe has the smallest 1.1-octave baseline', oldSeconds: 300, newSeconds: 300, expected: 1 },
-    { name: '1m to 15m starts moderately zoomed out', oldSeconds: 60, newSeconds: 900, expected: 1 + 0.1 * Math.log2(15) },
-    { name: '5m to 1h differs from 1m to 15m', oldSeconds: 300, newSeconds: 3600, expected: 1 + 0.1 * Math.log2(12) },
-    { name: '1m to 1D is capped so candles never shrink to a line', oldSeconds: 60, newSeconds: 86_400, expected: 1.65 },
+    { name: 'same timeframe has baseline 1', oldSeconds: 300, newSeconds: 300, expected: 1 },
+    { name: '1m to 15m starts gently zoomed out on Y', oldSeconds: 60, newSeconds: 900, expected: 1 + 0.06 * Math.log2(15) },
+    { name: '1m to 1D is capped so candles never flatten', oldSeconds: 60, newSeconds: 86_400, expected: 1.45 },
   ];
   for (const c of cases) {
-    it(c.name, () => expect(timeframeZoomOutFactor(c.oldSeconds, c.newSeconds)).toBeCloseTo(c.expected, 10));
+    it(c.name, () => expect(priceZoomOutFactor(c.oldSeconds, c.newSeconds)).toBeCloseTo(c.expected, 10));
   }
 
-  it('gives a bigger start span for 1m->1D than for 1m->15m', () => {
-    expect(timeframeZoomOutFactor(60, 86_400)).toBeGreaterThan(timeframeZoomOutFactor(60, 900));
+  it('makes 1m->1D start further out on Y than 1m->15m, always >= 1', () => {
+    expect(priceZoomOutFactor(60, 86_400)).toBeGreaterThan(priceZoomOutFactor(60, 900));
+    for (const r of [1, 1.2, 12, 1440]) expect(priceZoomOutFactor(60, 60 * r)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('expands a price range around its midpoint symmetrically', () => {
+    expect(expandPriceRange({ from: 100, to: 200 }, 1.5)).toEqual({ from: 75, to: 225 });
   });
 });
 
 describe('planTimeframeSwap', () => {
-  it('starts as a wider, midpoint-centered version of the resting window and lands on target', () => {
+  it('preserves the old view span in bars, anchored on the old right-edge close (no X zoom cut)', () => {
     const old = bars(500, 3600);
     const fresh = bars(200, 86_400);
-    const plan = planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 350, to: 500 }, oldSeconds: 3600, newBars: fresh, newSeconds: 86_400 });
+    const plan = planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 350, to: 500 }, oldSeconds: 3600, newBars: fresh });
     expect(plan).not.toBeNull();
-    const target = restingRange(fresh, 800);
-    const zoomOut = timeframeZoomOutFactor(3600, 86_400);
-    const mid = (target.from + target.to) / 2;
-    expect((plan!.start.from + plan!.start.to) / 2).toBeCloseTo(mid, 10);
-    expect(plan!.start.to - plan!.start.from).toBeCloseTo((target.to - target.from) * zoomOut, 10);
-    expect(plan!.target).toEqual(target);
+    expect(plan!.start.to).toBe(21);
+    expect(plan!.start.from).toBe(20 - 149);
+    expect(plan!.target).toEqual(restingRange(fresh, 800));
+  });
+
+  it('anchors on the close so coarse -> fine does not jump backwards on X', () => {
+    const old = bars(500, 14_400);
+    const fresh = bars(30_000, 300);
+    const plan = planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 350, to: 500 }, oldSeconds: 14_400, newBars: fresh });
+    expect(plan).not.toBeNull();
+    expect(plan!.start.to).toBe(23_999 + 1);
+    expect(plan!.start.from).toBe(23_999 - 149);
   });
 
   it('returns null without usable old bars or a valid old range', () => {
     const fresh = bars(100, 60);
     const old = bars(10, 3600);
-    expect(planTimeframeSwap({ widthPx: 800, oldBars: [], oldRange: { from: 0, to: 10 }, oldSeconds: 3600, newBars: fresh, newSeconds: 60 })).toBeNull();
-    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: NaN, to: 10 }, oldSeconds: 3600, newBars: fresh, newSeconds: 60 })).toBeNull();
-    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 5, to: 5 }, oldSeconds: 3600, newBars: fresh, newSeconds: 60 })).toBeNull();
-    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 0, to: 10 }, oldSeconds: 3600, newBars: [], newSeconds: 60 })).toBeNull();
+    expect(planTimeframeSwap({ widthPx: 800, oldBars: [], oldRange: { from: 0, to: 10 }, oldSeconds: 3600, newBars: fresh })).toBeNull();
+    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: NaN, to: 10 }, oldSeconds: 3600, newBars: fresh })).toBeNull();
+    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 5, to: 5 }, oldSeconds: 3600, newBars: fresh })).toBeNull();
+    expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 0, to: 10 }, oldSeconds: 3600, newBars: [] })).toBeNull();
   });
 });
 
