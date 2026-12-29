@@ -6,7 +6,7 @@ import { createAxisLineDrawing, createTwoAnchorDrawing, DRAWING_SCHEMA_VERSION, 
 import { DEFAULT_INDICATORS } from '../types/indicator';
 import { DevWorkspaceRepository } from './index';
 import { LocalStorageWorkspaceRepository } from './localStorageRepository';
-import { bindWorkspacePersistence, type PageLifecycle } from './persistWorkspace';
+import { bindWorkspacePersistence, type PageLifecycle, type WorkspaceSyncChannel } from './persistWorkspace';
 import { parseSnapshot, WORKSPACE_SCHEMA_VERSION, type SaveOptions, type WorkspaceRepository, type WorkspaceSnapshot } from './repository';
 
 const pair: AnchorPair = [
@@ -341,5 +341,104 @@ describe('DevWorkspaceRepository and snapshot parsing', () => {
       parseSnapshot({ workspaceId: 'default', schemaVersion: WORKSPACE_SCHEMA_VERSION, drawings: [{ ...styled, style: 'red' }] })?.drawings[0]
         ?.style,
     ).toBeUndefined();
+  });
+});
+
+/** In-memory stand-in for one BroadcastChannel topic; delivers to every other open channel. */
+class FakeChannelBus {
+  private endpoints = new Set<(data: unknown) => void>();
+
+  connect(): WorkspaceSyncChannel {
+    let listener: ((data: unknown) => void) | null = null;
+    const deliver = (data: unknown) => listener?.(data);
+    this.endpoints.add(deliver);
+    return {
+      postMessage: (message) => {
+        for (const endpoint of this.endpoints) if (endpoint !== deliver) endpoint(message);
+      },
+      onMessage: (next) => { listener = next; },
+      close: () => { this.endpoints.delete(deliver); },
+    };
+  }
+}
+
+describe('multi-window workspace sync', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('merges drawings across windows while keeping each window symbol, timeframe, and undo stack separate', async () => {
+    const bus = new FakeChannelBus();
+    const sharedDisk = new InMemoryRepository();
+    const storeA = newStore();
+    const storeB = newStore();
+    const disposeA = bindWorkspacePersistence(storeA, sharedDisk, 400, null, undefined, () => bus.connect());
+    const disposeB = bindWorkspacePersistence(storeB, sharedDisk, 400, null, undefined, () => bus.connect());
+    await vi.advanceTimersByTimeAsync(0);
+
+    storeA.getState().setSymbol('NVDA');
+    storeB.getState().setSymbol('GME');
+    await vi.advanceTimersByTimeAsync(400);
+
+    const trendId = storeA.getState().addTwoAnchorDrawing('trendline', pair);
+    expect(storeB.getState().drawings.map((drawing) => drawing.id)).toEqual([trendId]);
+    expect(storeB.getState().past).toHaveLength(0);
+    expect(storeB.getState().symbol).toBe('GME');
+
+    const measureId = storeB.getState().addTwoAnchorDrawing('measure', pair);
+    expect(storeA.getState().drawings).toHaveLength(2);
+
+    // Both windows close with pending timers: each flushes its last snapshot, and
+    // BOTH flushes must contain the merged drawings rather than clobbering the peer.
+    disposeB();
+    expect(sharedDisk.saved.at(-1)?.snapshot.drawings.map((drawing) => drawing.id).sort()).toEqual([trendId, measureId].sort());
+    disposeA();
+    expect(sharedDisk.saved.at(-1)?.snapshot.drawings.map((drawing) => drawing.id).sort()).toEqual([trendId, measureId].sort());
+  });
+
+  it('propagates deletes to other windows and never writes remote-applied state back as a new save', async () => {
+    const bus = new FakeChannelBus();
+    const sharedDisk = new InMemoryRepository();
+    const storeA = newStore();
+    const storeB = newStore();
+    const disposeA = bindWorkspacePersistence(storeA, sharedDisk, 400, null, undefined, () => bus.connect());
+    const disposeB = bindWorkspacePersistence(storeB, sharedDisk, 400, null, undefined, () => bus.connect());
+    await vi.advanceTimersByTimeAsync(0);
+
+    const id = storeA.getState().addTwoAnchorDrawing('trendline', pair);
+    await vi.advanceTimersByTimeAsync(400);
+    storeB.getState().removeDrawing(id);
+    expect(storeA.getState().drawings).toHaveLength(0);
+
+    // One save from B's delete lands on disk; A applies the remote patch without echoing a second save.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sharedDisk.saved).toHaveLength(2);
+    expect(sharedDisk.saved.at(-1)?.snapshot.drawings).toHaveLength(0);
+    disposeA();
+    disposeB();
+    expect(sharedDisk.saved).toHaveLength(2);
+  });
+
+  it('hands a newly opened window live unsaved drawings from an already-open window without stealing its symbol', async () => {
+    const bus = new FakeChannelBus();
+    const storeA = newStore();
+    const disposeA = bindWorkspacePersistence(storeA, new InMemoryRepository(), 400, null, undefined, () => bus.connect());
+    await vi.advanceTimersByTimeAsync(0);
+
+    storeA.getState().setSymbol('NVDA');
+    const trendId = storeA.getState().addTwoAnchorDrawing('trendline', pair);
+    const storeB = newStore();
+    const disposeB = bindWorkspacePersistence(storeB, new InMemoryRepository(), 400, null, undefined, () => bus.connect());
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(storeB.getState().drawings.map((drawing) => drawing.id)).toEqual([trendId]);
+    expect(storeA.getState().symbol).toBe('NVDA');
+    disposeA();
+    disposeB();
   });
 });

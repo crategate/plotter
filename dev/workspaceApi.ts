@@ -28,6 +28,8 @@ export function workspaceIdAt(pathname: string): string | null {
 
 /** One JSON file per workspace. Saves go to a temporary file first, so a crash mid-write cannot leave a half-written workspace. */
 export class WorkspaceFiles {
+  private writeSeq = 0;
+
   constructor(readonly dir: string) {}
 
   async read(id: string): Promise<unknown> {
@@ -44,7 +46,9 @@ export class WorkspaceFiles {
   async write(id: string, snapshot: unknown): Promise<void> {
     await mkdir(this.dir, { recursive: true });
     const target = join(this.dir, `${id}.json`);
-    const temporary = `${target}.${process.pid}.tmp`;
+    // Concurrent PUTs from separate browser windows share this process id, so
+    // the temp name also needs a sequence number or one rename steals the other's file.
+    const temporary = `${target}.${process.pid}.${++this.writeSeq}.tmp`;
     await writeFile(temporary, `${JSON.stringify(snapshot, null, 2)}\n`);
     await rename(temporary, target);
   }

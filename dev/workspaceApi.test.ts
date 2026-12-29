@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer, type ViteDevServer } from 'vite';
@@ -136,5 +136,25 @@ describe('workspace API on the dev server', () => {
 
     expect((await put(JSON.stringify({ workspaceId: 'other', drawings: [] }))).status).toBe(400);
     expect((await put('{not json')).status).toBe(400);
+  });
+});
+
+describe('concurrent workspace writes', () => {
+  it('survives overlapping saves from multiple windows with no temp-file rename races', async () => {
+    await withTempDir(async (dir) => {
+      const files = new WorkspaceFiles(dir);
+      await Promise.all(
+        Array.from({ length: 20 }, (_, index) =>
+          files.write('default', { ...SNAPSHOT, savedAt: index + 1, symbol: index % 2 === 0 ? 'NVDA' : 'GME' })),
+      );
+      const stored = (await files.read('default')) as WorkspaceSnapshot;
+      expect(stored.workspaceId).toBe('default');
+      // Rename order follows OS completion order, so any of the 20 complete snapshots may win.
+      expect(Number.isInteger(stored.savedAt)).toBe(true);
+      expect(stored.savedAt).toBeGreaterThanOrEqual(1);
+      expect(stored.savedAt).toBeLessThanOrEqual(20);
+      // Every temp file was renamed cleanly, none orphaned or half-written.
+      expect(await readdir(dir)).toEqual(['default.json']);
+    });
   });
 });
