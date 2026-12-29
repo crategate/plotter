@@ -261,7 +261,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       const widthPx = container.clientWidth;
       const plan = glideSource === null
         ? null
-        : planTimeframeSwap({ widthPx, oldBars: glideSource.bars, oldRange: glideSource.range, oldSeconds: glideSource.seconds, newBars: loadedBars });
+        : planTimeframeSwap({ widthPx, oldBars: glideSource.bars, oldRange: glideSource.range, oldSeconds: glideSource.seconds, newBars: loadedBars, newSeconds: TIMEFRAME_SECONDS[timeframe] });
       const timeScale = chart.timeScale();
       setLoading(false);
       if (plan === null) {
@@ -269,36 +269,34 @@ export function ChartCanvas({ controllerRef }: Props) {
         timeScale.setVisibleLogicalRange(restingRange(loadedBars, widthPx) as never);
         return;
       }
-      // FLIP, all inside one synchronous task so the browser never paints Last
-      // before Invert (the classic "end state flashes, then jumps back" bug):
-      // First: old logical range + auto-scaling visible price ranges per pane.
-      // Scales with autoscale already off (e.g. Shift+wheel zoom) are skipped.
-      const candidates = chart.panes().map((_, paneIndex) => {
-        const scale = paneIndex === 0 ? series.priceScale() : chart.priceScale('right', paneIndex);
-        if (!scale.options().autoScale) return null;
-        const firstPrice = scale.getVisibleRange() as PriceRange | null;
-        return firstPrice === null ? null : { scale, firstPrice };
-      });
+      // FLIP, all inside one synchronous task so the browser never paints a
+      // later frame before Invert (the classic "end state flashes first" bug).
+      // Scales with autoscale already off (e.g. Shift+wheel zoom) are skipped
+      // so manual vertical zoom is never clobbered.
+      const scales = chart.panes().map((_, paneIndex) => (paneIndex === 0 ? series.priceScale() : chart.priceScale('right', paneIndex)))
+        .filter((scale) => scale.options().autoScale);
       // takeScreenshot(includeCrosshair: true) runs the library's pending
       // time-scale invalidations and autoscale synchronously via public API.
       const flushDraw = () => { chart.takeScreenshot(false, true); };
 
-      // Last: apply data and the natural target logical range, let autoscale
-      // compute its exact resting price ranges (overlays included), and read
-      // them back instead of approximating margins or indicator values.
       swap();
+      // Measure the real autoscale price range for the target window (Last) and
+      // for the zoomed-out start window (First on the new data) so candles are
+      // framed naturally at every point — never flattened or blown up.
       timeScale.setVisibleLogicalRange(plan.target as never);
       flushDraw();
-      const priceGlides = candidates.flatMap((c) => {
-        if (c === null) return [];
-        const targetPrice = c.scale.getVisibleRange() as PriceRange | null;
-        return targetPrice === null ? [] : [{ scale: c.scale, plan: { start: c.firstPrice, target: targetPrice } }];
+      const targets = scales.map((scale) => scale.getVisibleRange() as PriceRange | null);
+      timeScale.setVisibleLogicalRange(plan.start as never);
+      flushDraw();
+      const priceGlides = scales.flatMap((scale, i) => {
+        const startPrice = scale.getVisibleRange() as PriceRange | null;
+        const targetPrice = targets[i];
+        return startPrice === null || targetPrice == null ? [] : [{ scale, plan: { start: startPrice, target: targetPrice } }];
       });
 
-      // Invert: put time and price scales back onto the First visual frame and
-      // flush before yielding, so the first composited frame is the start of
-      // the glide (never the end state). Park autoscale on glided scales only.
-      timeScale.setVisibleLogicalRange(plan.start as never);
+      // Invert: park autoscale on the glided scales and apply the start window's
+      // own autoscale price range, then flush before yielding so the first
+      // composited frame matches the start of the glide.
       for (const g of priceGlides) {
         g.scale.setAutoScale(false);
         g.scale.setVisibleRange(g.plan.start);

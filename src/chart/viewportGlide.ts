@@ -21,6 +21,10 @@ const MIN_RESTING_BARS = 40;
 const MAX_RESTING_BARS = 220;
 /** Bars of empty space left of the right edge for projections. */
 export const RIGHT_OFFSET_BARS = 12;
+/** Extra start-of-glide span per doubling of the timeframe ratio. */
+const ZOOM_OUT_PER_OCTAVE = 0.1;
+/** Cap on how far the swap starts zoomed out relative to the resting span. */
+const MAX_ZOOM_OUT_FACTOR = 1.65;
 
 /** Bar count for the resting view: fills the pane at RESTING_BAR_SPACING_PX, clamped. */
 export function restingBarCount(widthPx: number): number {
@@ -36,52 +40,44 @@ export function restingRange(bars: readonly Candle[], widthPx: number): LogicalR
   };
 }
 
-/** Index of the first bar whose time is >= the given seconds, or bars.length. */
-function firstIndexAtOrAfter(bars: readonly Candle[], timeSeconds: number): number {
-  let low = 0;
-  let high = bars.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if (Number(bars[mid].time) < timeSeconds) low = mid + 1;
-    else high = mid;
-  }
-  return low;
+/**
+ * How much wider (in bars) the glide's start window is than resting, scaled by
+ * timeframe distance in octaves and capped. Going 1m -> 1D starts further out
+ * than 1m -> 15m, but never so far that candles shrink into a flat line.
+ */
+export function timeframeZoomOutFactor(oldSeconds: number, newSeconds: number): number {
+  if (!(oldSeconds > 0) || !(newSeconds > 0)) return 1.2;
+  const octaves = Math.abs(Math.log2(newSeconds / oldSeconds));
+  return Math.min(MAX_ZOOM_OUT_FACTOR, 1 + ZOOM_OUT_PER_OCTAVE * octaves);
 }
 
 /**
- * Timeframe-switch plan: swap the candles in place, then one eased glide to
- * the resting view. The swap frame preserves the old view's pixel layout —
- * same bar count and spacing (span), right-anchored on the same time — so
- * there is no zoom cut in either direction; the candles and indicator lines
- * just become the other timeframe's shape, then the viewport glides.
+ * Timeframe-switch plan: swap the candles in place, then one eased glide from
+ * a gently zoomed-out start into the resting view. The start window expands
+ * the resting window symmetrically around its midpoint by a factor scaled to
+ * the timeframe distance, so every switch starts slightly wider and zooms in
+ * gracefully instead of cutting to an extreme scale.
  */
 export function planTimeframeSwap(params: {
   oldBars: readonly Candle[];
   oldRange: LogicalRange;
   oldSeconds: number;
   newBars: readonly Candle[];
+  newSeconds: number;
   widthPx: number;
 }): { start: LogicalRange; target: LogicalRange } | null {
-  const { oldBars, oldRange, oldSeconds, newBars, widthPx } = params;
+  const { oldBars, oldRange, oldSeconds, newBars, newSeconds, widthPx } = params;
   if (oldBars.length === 0 || newBars.length === 0) return null;
   if (!Number.isFinite(oldRange.from) || !Number.isFinite(oldRange.to) || oldRange.to <= oldRange.from) return null;
 
-  const oldTo = Math.min(Math.max(Math.floor(oldRange.to), 0), oldBars.length - 1);
-  // Not clamped: a negative `from` is whitespace left of the data start, and
-  // preserving it keeps the swap frame's layout identical to the old view.
-  const oldFrom = Math.floor(oldRange.from);
-  // Anchor on the old right-edge bar's CLOSE, not its open: the bar's visible
-  // right edge is its close, and anchoring on the open (coarse -> fine) puts
-  // the view a full old bar into the past — a backwards jerk before the glide.
-  const anchorCloseTime = Number(oldBars[oldTo].time) + (oldSeconds > 0 ? oldSeconds : 0);
-  const anchorIndex = Math.min(Math.max(firstIndexAtOrAfter(newBars, anchorCloseTime) - 1, 0), newBars.length - 1);
-  // Preserve the old view's span in bars (pixel layout) and its right-edge
-  // whitespace; anchor the right edge on the same time as before. `from` may
-  // go negative near the array start — logical space extends there.
-  const barsSpan = oldTo - oldFrom;
-  const rightGap = oldRange.to - oldTo;
-  const start: LogicalRange = { from: anchorIndex - barsSpan, to: anchorIndex + rightGap };
-  return { start, target: restingRange(newBars, widthPx) };
+  const target = restingRange(newBars, widthPx);
+  const zoomOut = timeframeZoomOutFactor(oldSeconds, newSeconds);
+  const mid = (target.from + target.to) / 2;
+  const start: LogicalRange = {
+    from: mid - (mid - target.from) * zoomOut,
+    to: mid + (target.to - mid) * zoomOut,
+  };
+  return { start, target };
 }
 
 /** House easing, shared with IndicatorManager's pane tweens. */
