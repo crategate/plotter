@@ -21,7 +21,8 @@ Web-first financial charting & drawing app (Vite + React 19 + TypeScript + Tailw
 ## Progressive Disclosure — Read ONLY What Matches Your Task
 | Task Area | File to Read |
 | :--- | :--- |
-| Module layout, data flow, testing map, Tauri/multi-user path | `.agents/architecture.md` |
+| Repo content map (every file), commands, data flows, desktop integration | `README.md` |
+| Module boundaries, data flow rules, testing map, Tauri/multi-user path | `.agents/architecture.md` |
 | Chart primitive lifecycle, projection, hit priority, drag math | `.agents/chart-engine.md` |
 | Zustand store, persistence, local -> hosted migration | `.agents/state-and-storage.md` |
 | Drawing types, harmonic validator, hotkeys, what is built | `.agents/drawings-and-hotkeys.md` |

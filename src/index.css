@@ -15,9 +15,9 @@ body,
 }
 
 /*
- * Theme colors come from src/theme/palettes.ts via applyThemeVars(), which sets
- * --pl-* custom properties on <html>. The fallbacks here only cover the instant
- * before the app module runs; they match the default palette.
+ * Chrome --pl-* custom properties come from applyChromeVars() (fixed neutral
+ * CHROME palette, set once at boot in main.tsx). Palettes theme canvas content;
+ * only specific elements like the timeframe bleed set their own --tf-accent.
  */
 body {
   background: var(--pl-bg, #131722);

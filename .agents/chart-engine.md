@@ -26,6 +26,8 @@ Recall of this API is unreliable. On 2026-12-01 two confidently remembered membe
 8. **Attach/detach symmetry.** React StrictMode mounts, unmounts, and remounts in dev, so `detached()` must fully undo `attached()`.
 9. **Opening range.** Use `setVisibleLogicalRange`. There is no `scrollToRealPosition` on this version.
 10. **Zoom ownership.** Ordinary wheel/horizontal zoom uses the chart's one shared time scale, so every pane always has the same time range. `VerticalZoomController` handles Shift+wheel (including the right price axis), disables autoscale only on the hovered pane, and calls that pane's `priceScale.setVisibleRange` around the cursor. Never add a second time scale or couple vertical zoom across panes.
+11. **Theme retint never rebuilds.** `IndicatorManager.setTheme(palette)` retints live series and RSI guide price lines in place (`series.applyOptions` / `histogram.setData` / `priceLine.applyOptions`). `ChartCanvas` theme tween calls `setTheme` only; never call `indicators.update()` inside `applyTheme` because `update()` removes and recreates every series and triggers pane relayouts on every frame.
+12. **Primitive hot-path discipline.** `DrawingsPrimitive.draw` builds `snapshot()` once per draw (returns `this.drawings` directly with zero allocation when no drag override or pending preview exists) and draws the candle highlight once in `useBitmapCoordinateSpace` (it is pure geometry, never draw it again in the labels pass where alpha would double-composite).
 
 ## Not Used
 `@tradingview/lwc-toolkit` (the official helper package) and the `lwc-plugin` scaffolding are not installed. The primitive is small enough to hand-roll. Revisit if a second primitive or a custom series is added.

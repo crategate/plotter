@@ -7,3 +7,6 @@ dist/
 !.env.example
 .DS_Store
 coverage/
+
+# Accidental `grim HDMI-A-1` screenshots dropped at repo root
+/HDMI-*

@@ -9,7 +9,7 @@
   - `interactionController.ts` — imperative pointer handling (place, select, drag). `anchors.ts` holds its pure drag math.
   - `primitives/DrawingsPrimitive.ts` — the one `ISeriesPrimitive` that renders every drawing and answers hit tests.
   - `render/` — `projector.ts` (chart coords to pixels), `geometry.ts`, `hitTest.ts`, `drawDrawing.ts` (canvas drawing).
-  - `indicators/IndicatorManager.ts` — owns overlay series and lower panes; rebuilds only on bars/settings changes, never pointer moves.
+  - `indicators/IndicatorManager.ts` — owns overlay series and lower panes; rebuilds series only on bars/settings changes, retints in place on `setTheme`, never touches pointer moves.
 - `src/store/` — Zustand durable state (`workspaceStore.ts`). No storage or network I/O.
 - `src/theme/` — `palettes.ts`: the 17-palette registry (pure data + CSS var applier + per-day rotation + canvas drawing colors). No DOM except `applyThemeVars(target)`.
 - `src/storage/` — the `WorkspaceRepository` seam, `LocalStorageWorkspaceRepository`, `HttpWorkspaceRepository`, `createWorkspaceRepository()` (file-backed in dev via `dev/workspaceApi.ts`, localStorage in static builds), and `persistWorkspace.ts` (hydrate + debounced save + unload flush).
@@ -22,9 +22,11 @@
 
 ## Data & Interaction Flow
 1. `datafeed.getBars()` pushes candles straight into the series. Raw candles never enter the store.
-2. `ChartCanvas` subscribes to the store (plain `subscribe`, not React) and mirrors drawings and selection into the primitive. It passes bars, indicator configs, and benchmark bars to `IndicatorManager`.
+2. `ChartCanvas` subscribes to the store (plain `subscribe`, not React) and mirrors drawings and selection into the primitive. It passes bars and indicator configs to `IndicatorManager` (`relative_strength` is shelved and never rendered, and `ChartCanvas` does not fetch benchmark bars).
 3. Pointer events go to the controller. It updates drag and placement previews on the primitive imperatively and commits to the store exactly once per finished gesture.
-4. Drawing and indicator-setting changes trigger a debounced save through the repository.
+4. Drawing and indicator-setting changes trigger a debounced save through the repository and broadcast shared slices to sibling windows over `BroadcastChannel` (see `.agents/state-and-storage.md`).
+
+See root `README.md` for the full file-by-file content map, desktop file paths, and system flows.
 
 ## Testing Map
 | Code under change | Test that should change too |
@@ -56,8 +58,8 @@ Controller and primitive tests run in Node against the fakes in `src/test/chartF
 
 ## Desktop Integration
 - Dev/preview server is pinned to port 5199 (`vite.config.ts`, strictPort) — the launcher deep-links it.
-- Launcher `~/.local/bin/plotter-launch` (stowed from `~/dotfiles/plotter/`): starts the dev server on demand (log `~/.local/state/plotter/dev-server.log`), then `firefox --new-window` — every invocation is another window.
-- Sway: `bindsym $mod+p` runs it. `.desktop` entry `plotter.desktop` exposes it to fuzzel/rofi.
+- Launcher `~/.local/bin/plotter-launch` (symlink to `~/dotfiles/plotter/.local/bin/plotter-launch`): prepends nvm Node 24 (`~/.nvm/versions/node/v24.10.0/bin`) to `PATH` because Sway's minimal PATH resolves `node` to `/usr/bin/node` v20 while pnpm 11 needs `node:sqlite` (Node >= 22.13). Starts the dev server on demand (log `~/.local/state/plotter/dev-server.log`), then `firefox --new-window` — every invocation is another window.
+- Sway: `bindsym $mod+p` and `bindsym Mod1+p` both run it. `.desktop` entry `plotter.desktop` exposes it to fuzzel/rofi.
 - URL params: `?symbol=NVDA&tf=15m` boots a window straight onto a symbol/timeframe (applied after hydration); `?gallery=1`, `?only=<id>` for the gallery.
 - Agent profile chrome (`~/dotfiles/plotter/.local/share/plotter/firefox-profile/chrome/`): Ctrl+T is handled in `JS/plotter.uc.js` (not `keymap.ts`), reading the saved workspace file synchronously to open the next symbol in `watchlistMode` (crypto / stocks / macro = etf+bond) at the current tab's timeframe, wrapping at the end. Both `userChrome.css` and `.uc.js` load only on a full restart of that Firefox profile.
 - Tab strip peek: `#TabsToolbar` is a `position: fixed` overlay (never reflows the chart canvas) that slides via compositor transform/opacity. Hidden by default; F11 removes `plotter-tabs-hidden` to pin it open. While unpinned, Ctrl+T or `g t` sets `plotter-tabs-peek` for 1800ms (`peekTabs()` in `plotter.uc.js`) so the strip glides down, shows the active tab, then glides back up.
