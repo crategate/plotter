@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
+import { plotterBarCachePlugin } from './dev/barCache';
 import { plotterMarketDataPlugin } from './dev/marketDataApi';
 import { plotterWorkspacePlugin } from './dev/workspaceApi';
 
@@ -21,7 +22,7 @@ export default defineConfig(({ mode }) => {
   const env = { ...process.env, ...loadEnv(mode, process.cwd(), '') };
   return {
     // File-backed workspaces and server-side market credentials stay out of the browser bundle.
-    plugins: [react(), tailwindcss(), plotterWorkspacePlugin(), plotterMarketDataPlugin({ env })],
+    plugins: [react(), tailwindcss(), plotterWorkspacePlugin(), plotterBarCachePlugin(), plotterMarketDataPlugin({ env })],
     // Fixed port: the sway hotkey and .desktop launcher deep-link http://localhost:5199.
     server: { port: 5199, strictPort: true, proxy: publicProxies },
     preview: { port: 5199, strictPort: true, proxy: publicProxies },
