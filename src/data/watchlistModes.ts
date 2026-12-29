@@ -1,7 +1,7 @@
 import type { AssetClass } from '../types/market';
 import { INSTRUMENTS } from './instruments';
 
-/** UI filter over the watchlist. Macro groups ETFs, FX (once added), and bonds. */
+/** UI filter over the watchlist. Macro groups ETFs, FX, and bonds. */
 export type WatchlistMode = 'crypto' | 'stocks' | 'macro';
 
 export const WATCHLIST_MODE_LABELS: Record<WatchlistMode, string> = {
@@ -23,7 +23,7 @@ export function assetClassInMode(assetClass: AssetClass, mode: WatchlistMode): b
     case 'stocks':
       return assetClass === 'stock';
     case 'macro':
-      return assetClass === 'etf' || assetClass === 'bond';
+      return assetClass === 'etf' || assetClass === 'bond' || assetClass === 'fx';
   }
 }
 

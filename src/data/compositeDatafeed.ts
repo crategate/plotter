@@ -21,8 +21,7 @@ export class CompositeDatafeed implements MarketDatafeed {
   getQuotes = async (symbols: readonly string[]): Promise<Quote[]> => {
     const groups: [MarketDatafeed, string[]][] = [[this.stocks, []], [this.crypto, []], [this.bonds, []]];
     for (const symbol of symbols) {
-      const assetClass = this.assetClass(symbol);
-      const index = assetClass === 'crypto' ? 1 : assetClass === 'bond' ? 2 : 0;
+      const index = this.groupIndex(symbol);
       groups[index][1].push(symbol);
     }
     const results = await Promise.all(groups.map(([provider, listed]) => provider.getQuotes(listed)));
@@ -30,8 +29,14 @@ export class CompositeDatafeed implements MarketDatafeed {
   };
 
   private provider(symbol: string): MarketDatafeed {
+    const index = this.groupIndex(symbol);
+    return index === 1 ? this.crypto : index === 2 ? this.bonds : this.stocks;
+  }
+
+  private groupIndex(symbol: string): number {
     const assetClass = this.assetClass(symbol);
-    return assetClass === 'crypto' ? this.crypto : assetClass === 'bond' ? this.bonds : this.stocks;
+    // Stocks, ETFs, and FX all go through /api/market/bars, which routes server-side.
+    return assetClass === 'crypto' ? 1 : assetClass === 'bond' ? 2 : 0;
   }
 
   private assetClass(symbol: string) {

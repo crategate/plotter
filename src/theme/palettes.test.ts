@@ -10,6 +10,7 @@ import {
   paneSeparatorFor,
   paneSeparatorHoverFor,
   paletteFor,
+  mixPalettes,
   themeIdForDate,
 } from './palettes';
 
@@ -81,6 +82,18 @@ describe('palettes', () => {
 
   it('keeps the pre-theme canvas defaults as the test fallback', () => {
     expect(DEFAULT_DRAW_COLORS.line).toBe('#38bdf8');
+  });
+
+  it('tweens between two palettes: endpoints exact, midpoint between', () => {
+    const from = paletteFor('tv-dark');
+    const to = paletteFor('dracula');
+    expect(mixPalettes(from, to, 0).bg).toBe(from.bg);
+    expect(mixPalettes(from, to, 1)).toMatchObject({ bg: to.bg, up: to.up });
+    const mid = mixPalettes(from, to, 0.5);
+    expect(mixHex(from.bg, to.bg, 0.5)).toBe(mid.bg);
+    // tv-dark has no indicator overrides, so dracula's snap through unchanged.
+    expect(mid.indicators?.maFast).toBe(to.indicators!.maFast!);
+    expect(mid.id).toBe('dracula');
   });
 
   it('derives pane separator chrome that reads as a separator, not a chart line', () => {

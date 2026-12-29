@@ -20,7 +20,9 @@ describe('CompositeDatafeed', () => {
     await feed.getBars('BTCUSD', '1h');
     await feed.getBars('BPUSD', '15m');
     await feed.getBars('US5Y', '1D');
-    expect(stocks.getBars).toHaveBeenCalledExactlyOnceWith('AAPL', '1D');
+    await feed.getBars('USDJPY', '15m');
+    expect(stocks.getBars).toHaveBeenNthCalledWith(1, 'AAPL', '1D');
+    expect(stocks.getBars).toHaveBeenNthCalledWith(2, 'USDJPY', '15m');
     expect(crypto.getBars).toHaveBeenNthCalledWith(1, 'BTCUSD', '1h');
     expect(crypto.getBars).toHaveBeenNthCalledWith(2, 'BPUSD', '15m');
     expect(bonds.getBars).toHaveBeenCalledExactlyOnceWith('US5Y', '1D');

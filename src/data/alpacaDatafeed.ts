@@ -18,7 +18,7 @@ export interface AlpacaDatafeedOptions {
   endpoint?: string;
 }
 
-/** Browser-side adapter for the credential-keeping development middleware in dev/marketDataApi.ts. */
+/** Browser-side adapter for the market route in dev/marketDataApi.ts (Alpaca, cached Yahoo fallback, and FX). */
 export class AlpacaDatafeed implements MarketDatafeed {
   private readonly fetch: MarketFetch;
   private readonly endpoint: string;

@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { createServer, type ViteDevServer } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -12,8 +13,28 @@ function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
+async function jsonBody<T>(response: Response): Promise<T> {
+  return response.json() as Promise<T>;
+}
+
 function bar(t: string, close: number): Record<string, string | number> {
   return { t, o: close, h: close + 1, l: close - 1, c: close, v: 1234 };
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      if (address === null || typeof address === 'string') {
+        probe.close();
+        reject(new Error('Could not allocate a test port'));
+        return;
+      }
+      const { port } = address;
+      probe.close(() => resolve(port));
+    });
+  });
 }
 
 async function withServer(
@@ -27,7 +48,7 @@ async function withServer(
       root: process.cwd(),
       logLevel: 'silent',
       optimizeDeps: { noDiscovery: true },
-      server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
+      server: { host: '127.0.0.1', port: await freePort(), strictPort: true, watch: null, hmr: false },
       plugins: [plotterMarketDataPlugin(options)],
     });
     await server.listen();
@@ -136,6 +157,74 @@ describe('Alpaca server market API', () => {
         headers: { Origin: 'https://evil.example' },
       });
       expect(crossOrigin.status).toBe(403);
+    });
+  });
+
+  it('falls back to cached Yahoo without Alpaca credentials and serves FX through Twelve Data', async () => {
+    const yahooPayload = {
+      chart: {
+        result: [
+          {
+            timestamp: [1_704_070_800, 1_704_067_200, 1_704_074_400],
+            indicators: { quote: [{ open: [10, 9, null], high: [11, 10, null], low: [9, 8, null], close: [10, 9, null] }] },
+          },
+        ],
+        error: null,
+      },
+    };
+    const twelvePayload = {
+      status: 'ok',
+      values: [
+        { datetime: '2024-01-01 02:00:00', open: '150.1', high: '150.3', low: '150.0', close: '150.2' },
+        { datetime: '2024-01-01 01:00:00', open: '150.0', high: '150.2', low: '149.9', close: '150.1' },
+      ],
+    };
+    const fetcher = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.includes('twelvedata.com')) return jsonResponse(twelvePayload);
+      return jsonResponse(yahooPayload);
+    });
+    await withServer({ fetch: fetcher, env: {}, paceMs: 0 }, async (base) => {
+      const spyUrl = `${base}api/market/bars?symbol=SPY&timeframe=1D`;
+      const noKeepAlive = { headers: { Connection: 'close' } };
+      const first = await fetch(spyUrl, noKeepAlive);
+      expect(first.status).toBe(200);
+      expect(await first.json()).toEqual([
+        { time: 1_704_067_200, open: 9, high: 10, low: 8, close: 9 },
+        { time: 1_704_070_800, open: 10, high: 11, low: 9, close: 10 },
+      ]);
+      expect((await jsonBody<unknown[]>(await fetch(spyUrl, noKeepAlive))).length).toBe(2);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+
+      const fx = await fetch(`${base}api/market/bars?symbol=USDJPY&timeframe=1h`, noKeepAlive);
+      expect(fx.status).toBe(200);
+      expect((await jsonBody<{ close: number }[]>(fx)).map((c) => c.close)).toEqual([150.1, 150.2]);
+      const fxCall = fetcher.mock.calls.find(([url]) => url.includes('twelvedata.com'));
+      expect(fxCall?.[0]).toContain('symbol=USD%2FJPY');
+      expect(fxCall?.[0]).toContain('apikey=demo');
+    });
+  });
+
+  it('falls back to Yahoo when configured Alpaca keys fail upstream', async () => {
+    const fetcher = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.includes('alpaca.markets')) return jsonResponse({ message: 'bad key' }, 401);
+      return jsonResponse({
+        chart: {
+          result: [
+            {
+              timestamp: [1_704_067_200],
+              indicators: { quote: [{ open: [100], high: [101], low: [99], close: [100.5] }] },
+            },
+          ],
+          error: null,
+        },
+      });
+    });
+    await withServer({ fetch: fetcher, env: credentials, paceMs: 0 }, async (base) => {
+      const response = await fetch(`${base}api/market/bars?symbol=QQQM&timeframe=1D`, {
+        headers: { Connection: 'close' },
+      });
+      expect(response.status).toBe(200);
+      expect((await jsonBody<{ close: number }[]>(response))[0]?.close).toBe(100.5);
     });
   });
 });

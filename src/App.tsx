@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ChartCanvas } from './chart/ChartCanvas';
-import { INSTRUMENTS } from './data/instruments';
+import { isValidMarketSymbol } from './data/instruments';
 import { type ChartCommands, useHotkeys } from './hotkeys/useHotkeys';
 import { chartStateFromQuery, chartTitle, chartUrlQuery } from './types/market';
 import { createWorkspaceRepository } from './storage';
@@ -47,7 +47,7 @@ export default function App() {
     return bindWorkspacePersistence(useWorkspaceStore, createWorkspaceRepository(), 400, window, () => {
       // ?symbol=NVDA&tf=1m boots a tab straight onto that chart, so every
       // Firefox tab carries its own independent chart state.
-      if (BOOT_SYMBOL !== null && INSTRUMENTS.some((instrument) => instrument.symbol === BOOT_SYMBOL)) {
+      if (BOOT_SYMBOL !== null && isValidMarketSymbol(BOOT_SYMBOL)) {
         useWorkspaceStore.getState().setSymbol(BOOT_SYMBOL);
       }
       if (BOOT_TIMEFRAME !== undefined) useWorkspaceStore.getState().setTimeframe(BOOT_TIMEFRAME);

@@ -1,5 +1,5 @@
 import type { MarketDatafeed } from '../types/market';
 import { CompositeDatafeed } from './compositeDatafeed';
 
-/** US equities use Alpaca through the credential-keeping dev server; crypto uses Backpack's public API. */
+/** Stocks/ETFs use Alpaca with cached Yahoo fallback; FX uses cached server feeds; crypto uses Backpack; yields use FRED. */
 export const datafeed: MarketDatafeed = new CompositeDatafeed();

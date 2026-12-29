@@ -27,7 +27,7 @@ const TOOLS: readonly ToolItem[] = [
 ];
 
 const TIMEFRAMES = TIMEFRAME_SLOTS;
-const GROUP_ORDER: readonly AssetClass[] = ['etf', 'stock', 'crypto', 'bond'];
+const GROUP_ORDER: readonly AssetClass[] = ['etf', 'stock', 'fx', 'crypto', 'bond'];
 
 /** Primary chord shown on the button face; the full list goes in the tooltip. */
 function badgeFor(action: HotkeyAction | undefined): string {
@@ -101,6 +101,7 @@ export function Toolbar() {
         onChange={(event) => useWorkspaceStore.getState().setSymbol(event.target.value)}
         className="rounded border border-[var(--pl-border)] bg-[var(--pl-bg)] px-2 py-1 text-[var(--pl-text)]"
       >
+        {!symbols.some((candidate) => candidate.symbol === symbol) && <option value={symbol}>{symbol}</option>}
         {groupedSymbols.map((group) => (
           <optgroup key={group.assetClass} label={group.label}>
             {group.items.map((candidate) => (

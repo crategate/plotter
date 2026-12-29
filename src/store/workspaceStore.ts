@@ -190,7 +190,7 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     themeRotation: false,
     watchlist: [...DEFAULT_WATCHLIST],
     watchlistMode: 'crypto',
-    watchlistOpen: true,
+    watchlistOpen: false,
     activeTool: 'select',
     magnetMode: 'off',
     selectedDrawingId: null,

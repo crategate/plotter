@@ -76,7 +76,8 @@ export const PALETTES: readonly ChartPalette[] = [
     name: 'TradingView Light',
     note: 'The TradingView default, day mode',
     kind: 'light',
-    bg: '#ffffff',
+    // Kev: a hair less bright than plain white, with a light gradient.
+    bg: '#f7f8fb',
     panel: '#f0f3fa',
     panelHover: '#e0e3eb',
     border: '#e0e3eb',
@@ -86,6 +87,8 @@ export const PALETTES: readonly ChartPalette[] = [
     accent2: '#a78bfa',
     up: '#089981',
     down: '#f23645',
+    // Kev: a light gradient so the background isn't a flat bright white.
+    backgroundGradient: 'linear-gradient(180deg, #f2f4f9 0%, #f8fafd 100%)',
     grid: '#eceff5',
     crosshair: '#9598a1',
     crosshairLabel: '#363a45',
@@ -129,9 +132,10 @@ export const PALETTES: readonly ChartPalette[] = [
     accent: '#89dceb',
     accent2: '#cba6f7',
     warn: '#fab387',
-    up: '#94e2d5',
-    down: '#f5c2e7',
-    indicators: { maFast: '#a6e3a1', maSlow: '#f9e2af', rsi: '#f5c2e7' },
+    // Kev: darkened the pastel candles for more contrast against the bg.
+    up: '#5fd4c4',
+    down: '#e56ba6',
+    indicators: { maFast: '#a6e3a1', maSlow: '#f9e2af', rsi: '#e56ba6' },
     backgroundGradient: 'linear-gradient(180deg, #23233a 0%, #1e1e2e 55%, #181825 100%)',
     grid: '#2a2a3c',
     crosshair: '#9399b2',
@@ -144,7 +148,8 @@ export const PALETTES: readonly ChartPalette[] = [
     name: 'Catppuccin Latte',
     note: 'The pastel set, day mode',
     kind: 'light',
-    bg: '#eff1f5',
+    // Kev: a tad darker than stock Latte, was a hair too bright.
+    bg: '#e9ebf1',
     panel: '#e6e9ef',
     panelHover: '#ccd0da',
     border: '#ccd0da',
@@ -178,7 +183,8 @@ export const PALETTES: readonly ChartPalette[] = [
     warn: '#ff9e64',
     up: '#7dcfff',
     down: '#ff7a93',
-    indicators: { maFast: '#9ece6a', maSlow: '#7aa2f7' },
+    // Kev: SMA 200 was blue-on-blue with the candles; darker purple now.
+    indicators: { maFast: '#9ece6a', maSlow: '#9d5fd6' },
     backgroundGradient: 'linear-gradient(90deg, #191a24 0%, #1a1b26 50%, #1d2033 100%)',
     grid: '#262c3f',
     crosshair: '#565f89',
@@ -227,7 +233,7 @@ export const PALETTES: readonly ChartPalette[] = [
     up: '#88c0d0',
     down: '#d08770',
     indicators: { maFast: '#a3be8c', maSlow: '#b48ead' },
-    backgroundGradient: 'linear-gradient(180deg, #3b4252 0%, #2e3440 100%)',
+    // Kev: the top-lit gradient read as haze over the whole chart — removed.
     grid: '#3b4252',
     crosshair: '#616e81',
     crosshairLabel: '#434c5e',
@@ -275,7 +281,7 @@ export const PALETTES: readonly ChartPalette[] = [
     up: '#a7c080',
     down: '#e69875',
     indicators: { maFast: '#83c092', maSlow: '#d699b6' },
-    backgroundGradient: 'linear-gradient(180deg, #354047 0%, #2f383e 55%, #272e33 100%)',
+    // Kev: the top-lit gradient read as haze over the whole chart — removed.
     grid: '#3d484d',
     crosshair: '#859289',
     crosshairLabel: '#3d484d',
@@ -298,7 +304,8 @@ export const PALETTES: readonly ChartPalette[] = [
     warn: '#dca561',
     up: '#7aa89f',
     down: '#c34043',
-    indicators: { maFast: '#7e9cd8', maSlow: '#957fb8' },
+    // Kev: MACD + signal were both peach; split them into blue vs orange.
+    indicators: { maFast: '#7e9cd8', maSlow: '#957fb8', macd: '#7e9cd8', signal: '#ffa066' },
     backgroundGradient: 'linear-gradient(180deg, #25252f 0%, #1f1f28 100%)',
     grid: '#2e2e3c',
     crosshair: '#727169',
@@ -320,9 +327,10 @@ export const PALETTES: readonly ChartPalette[] = [
     accent: '#98c379',
     accent2: '#c678dd',
     warn: '#d19a66',
-    up: '#56b6c2',
+    // Kev: candles a hair darker; SMA 20 was blue-on-blue with the candles.
+    up: '#41a5b2',
     down: '#be5033',
-    indicators: { maFast: '#61afef', maSlow: '#c678dd' },
+    indicators: { maFast: '#98c379', maSlow: '#c678dd' },
     backgroundGradient: 'linear-gradient(135deg, #2e333d 0%, #282c34 55%, #21252b 100%)',
     grid: '#353b45',
     crosshair: '#5c6370',
@@ -369,7 +377,7 @@ export const PALETTES: readonly ChartPalette[] = [
     warn: '#e6db74',
     up: '#a6e22e',
     down: '#f92672',
-    indicators: { maFast: '#66d9ef', maSlow: '#ae81ff' },
+    indicators: { maFast: '#66d9ef', maMid: '#fd971f', maSlow: '#ae81ff' },
     backgroundGradient: 'linear-gradient(90deg, #2c2d26 0%, #272822 100%)',
     grid: '#32332b',
     crosshair: '#75715e',
@@ -394,7 +402,7 @@ export const PALETTES: readonly ChartPalette[] = [
     up: '#eaeaea',
     down: '#ff5c5c',
     hollow: true,
-    indicators: { maFast: '#99ffe4', maSlow: '#ffc799' },
+    indicators: { maFast: '#99ffe4', maSlow: '#ffc799', macd: '#99ffe4', signal: '#ffc799' },
     grid: '#1c1c1c',
     crosshair: '#4a4a4a',
     crosshairLabel: '#232323',
@@ -498,6 +506,38 @@ export function indicatorColorsFor(palette: ChartPalette): IndicatorColors {
     rs: ind.rs ?? palette.up,
     guide: palette.grid,
   };
+}
+
+/** The two palettes' color fields, interpolated for the theme-change tween. */
+const TWEENED_COLOR_FIELDS = [
+  'bg', 'panel', 'panelHover', 'border', 'text', 'muted', 'accent', 'accent2', 'warn',
+  'up', 'down', 'grid', 'crosshair', 'crosshairLabel', 'axisText', 'axisBorder',
+] as const satisfies readonly (keyof ChartPalette)[];
+
+/**
+ * A palette partway between two themes, for the 350ms theme-change tween.
+ * Plain hex colors interpolate; `backgroundGradient` snaps to the target (the
+ * container fades it via CSS transition) and `hollow` flips at the midpoint.
+ */
+export function mixPalettes(from: ChartPalette, to: ChartPalette, t: number): ChartPalette {
+  const mixed: ChartPalette = { ...to };
+  for (const field of TWEENED_COLOR_FIELDS) {
+    const start = from[field];
+    const end = to[field];
+    if (typeof start === 'string' && typeof end === 'string') {
+      (mixed[field] as string) = mixHex(start, end, 1 - t);
+    }
+  }
+  const fromInd = from.indicators ?? {};
+  const toInd = to.indicators ?? {};
+  const indicators: Partial<IndicatorColors> = {};
+  for (const [key, end] of Object.entries(toInd) as [keyof IndicatorColors, string][]) {
+    const start = fromInd[key];
+    indicators[key] = start === undefined ? end : mixHex(start, end, 1 - t);
+  }
+  if (Object.keys(indicators).length > 0) mixed.indicators = indicators;
+  mixed.hollow = t < 0.5 ? from.hollow : to.hollow;
+  return mixed;
 }
 
 /** Mixes two `#rrggbb` colors; `ratio` is the weight of `a`. Palette values are all hex. */

@@ -18,6 +18,7 @@ describe('watchlist modes', () => {
     const macro = symbolsInWatchlistMode(DEFAULT_WATCHLIST, 'macro');
     expect(macro).toContain('SPY');
     expect(macro).toContain('US10Y');
+    expect(macro).toContain('USDJPY');
     expect(macro).not.toContain('AAPL');
   });
 

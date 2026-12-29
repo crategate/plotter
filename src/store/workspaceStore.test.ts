@@ -293,9 +293,9 @@ describe('workspace store hydration and watchlist', () => {
     store.getState().removeFromWatchlist('DOTUSD');
     store.getState().removeFromWatchlist('NOT_THERE');
     expect(store.getState().watchlist).toEqual([...DEFAULT_WATCHLIST]);
-    expect(store.getState().watchlistOpen).toBe(true);
-    store.getState().toggleWatchlist();
     expect(store.getState().watchlistOpen).toBe(false);
+    store.getState().toggleWatchlist();
+    expect(store.getState().watchlistOpen).toBe(true);
   });
 
   it('hydrates, updates, adds and removes typed indicator settings', () => {

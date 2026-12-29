@@ -7,6 +7,7 @@ import {
   type MarketFetch,
 } from '../src/data/providerUtils';
 import { isTimeframe, TIMEFRAME_SECONDS, type Candle, type Timeframe } from '../src/types/market';
+import { isFxMarketSymbol, SecondaryMarketData } from './fallbackMarketData';
 
 const ROUTE = '/api/market/bars';
 const DEFAULT_API_BASE = 'https://data.alpaca.markets';
@@ -36,6 +37,8 @@ export interface MarketDataApiOptions {
   maxPages?: number;
   /** Milliseconds since the Unix epoch; injectable for deterministic requests in tests. */
   now?: () => number;
+  /** Minimum spacing between secondary upstream calls; set to 0 in tests. */
+  paceMs?: number;
 }
 
 export function alpacaCredentials(env: NodeJS.ProcessEnv = process.env): AlpacaCredentials | null {
@@ -120,6 +123,12 @@ function reply(response: import('node:http').ServerResponse, status: number, bod
 
 /** Adds GET /api/market/bars to Vite dev and preview. Credentials never enter the browser bundle. */
 export function plotterMarketDataPlugin(options: MarketDataApiOptions = {}): Plugin {
+  const secondary = new SecondaryMarketData({
+    fetch: options.fetch,
+    now: options.now,
+    paceMs: options.paceMs,
+    twelveDataApiKey: options.env?.TWELVE_DATA_API_KEY,
+  });
   const configure = (server: Pick<ViteDevServer, 'middlewares'>): void => {
     server.middlewares.use(async (request, response, next) => {
       const url = new URL(request.url ?? '/', 'http://localhost');
@@ -140,11 +149,7 @@ export function plotterMarketDataPlugin(options: MarketDataApiOptions = {}): Plu
       const symbol = url.searchParams.get('symbol')?.trim().toUpperCase() ?? '';
       const timeframe = url.searchParams.get('timeframe') ?? '';
       if (!STOCK_SYMBOL.test(symbol) || !isTimeframe(timeframe)) {
-        reply(response, 400, { error: 'A valid stock symbol and timeframe are required' });
-        return;
-      }
-      if (alpacaCredentials(options.env) === null) {
-        reply(response, 500, { error: 'Alpaca API credentials are not configured' });
+        reply(response, 400, { error: 'A valid symbol and timeframe are required' });
         return;
       }
       try {
@@ -152,10 +157,21 @@ export function plotterMarketDataPlugin(options: MarketDataApiOptions = {}): Plu
         const barCount = Number.isSafeInteger(requestedCount) && requestedCount >= 2 && requestedCount <= MAX_PAGE_SIZE
           ? requestedCount
           : DEFAULT_BAR_COUNT;
-        const bars = await fetchAlpacaBars(symbol, timeframe, { ...options, barCount });
-        reply(response, 200, bars);
+        if (isFxMarketSymbol(symbol)) {
+          reply(response, 200, await secondary.getFxBars(symbol, timeframe, barCount));
+          return;
+        }
+        if (alpacaCredentials(options.env) !== null) {
+          try {
+            reply(response, 200, await fetchAlpacaBars(symbol, timeframe, { ...options, barCount }));
+            return;
+          } catch {
+            // Fall through to cached Yahoo bars when Alpaca rejects a symbol or hits a limit.
+          }
+        }
+        reply(response, 200, await secondary.getYahooBars(symbol, timeframe, barCount));
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Alpaca request failed';
+        const message = error instanceof Error ? error.message : 'Market data request failed';
         reply(response, 502, { error: message });
       }
     });

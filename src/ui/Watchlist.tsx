@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { datafeed } from '../data';
-import { ASSET_CLASS_NAMES, searchInstruments } from '../data/instruments';
+import { ASSET_CLASS_NAMES, isValidMarketSymbol, searchInstruments, type Instrument } from '../data/instruments';
 import { symbolsInWatchlistMode, WATCHLIST_MODE_LABELS, WATCHLIST_MODES } from '../data/watchlistModes';
 import { hotkeyLabels } from '../hotkeys/keymap';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import type { AssetClass, Quote, SymbolInfo } from '../types/market';
 
-const SECTION_ORDER: readonly AssetClass[] = ['etf', 'stock', 'crypto'];
+const SECTION_ORDER: readonly AssetClass[] = ['etf', 'stock', 'fx', 'crypto', 'bond'];
+
+/** Collapse/reveal duration. Keep under half a second — snappy by design. */
+const WATCHLIST_ANIMATE_MS = 180;
 
 function formatQuotePrice(price: number): string {
     const abs = Math.abs(price);
@@ -22,6 +25,39 @@ function formatChange(percent: number): string {
 
 export function Watchlist() {
     const open = useWorkspaceStore((state) => state.watchlistOpen);
+    // Single state machine: there are no two booleans to fall out of sync, so a
+    // reopen can never mount with a stale 'closing' flag and immediately animate
+    // itself shut (the bug that made the panel flash and vanish). WAAPI from
+    // useLayoutEffect starts the animation before the first paint, so there is
+    // no full-width flash either. Width is the animation: gutter, panel and
+    // chart move as one unit at one speed.
+    type Phase = 'closed' | 'opening' | 'open' | 'closing';
+    const [phase, setPhase] = useState<Phase>(open ? 'open' : 'closed');
+    const wrapperRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        setPhase((prev) => {
+            if (open) return prev === 'closed' || prev === 'closing' ? 'opening' : prev;
+            return prev === 'open' || prev === 'opening' ? 'closing' : prev;
+        });
+    }, [open]);
+
+    useLayoutEffect(() => {
+        if (phase !== 'opening' && phase !== 'closing') return;
+        const el = wrapperRef.current;
+        if (!el) return;
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const animation = el.animate(
+            phase === 'closing'
+                ? [{ width: '16rem', offset: 0 }, { width: '0px', offset: 1 }]
+                : [{ width: '0px', offset: 0 }, { width: '16rem', offset: 1 }],
+            { duration: reduced ? 0 : WATCHLIST_ANIMATE_MS, easing: 'ease-out', fill: phase === 'closing' ? 'forwards' : 'none' },
+        );
+        animation.finished
+            .then(() => setPhase((prev) => (prev === 'opening' ? 'open' : prev === 'closing' ? 'closed' : prev)))
+            .catch(() => {}); // cancelled by cleanup (phase changed / unmount) — expected
+        return () => animation.cancel();
+    }, [phase]);
     const symbol = useWorkspaceStore((state) => state.symbol);
     const watchlist = useWorkspaceStore((state) => state.watchlist);
     const watchlistMode = useWorkspaceStore((state) => state.watchlistMode);
@@ -85,17 +121,20 @@ export function Watchlist() {
         return ordered;
     }, [visibleWatchlist, catalog]);
 
-    const searchResults = useMemo(() => {
-        const trimmed = query.trim();
+    const searchResults = useMemo((): Instrument[] => {
+        const trimmed = query.trim().toUpperCase();
         // Empty query suggests symbols you have not added yet; a typed query finds both new and listed symbols.
-        return trimmed === '' ? searchInstruments('', watchlist, 8) : searchInstruments(trimmed, [], 8);
+        const matches = trimmed === '' ? searchInstruments('', watchlist, 8) : searchInstruments(trimmed, [], 8);
+        if (isValidMarketSymbol(trimmed) && !matches.some((item) => item.symbol === trimmed)) {
+            const custom: Instrument = { symbol: trimmed, name: 'Custom symbol', assetClass: 'etf', basePrice: 0 };
+            return [custom, ...matches].slice(0, 8);
+        }
+        return matches;
     }, [query, watchlist]);
 
     useEffect(() => {
         setHighlighted(0);
     }, [query]);
-
-    if (!open) return null;
 
     const selectSearchResult = (targetSymbol: string): void => {
         const store = useWorkspaceStore.getState();
@@ -133,13 +172,27 @@ export function Watchlist() {
         }
     };
 
+    // Unmount only after the collapse animation has finished (phase machine above).
+    if (phase === 'closed') return null;
+
     const toggleHint = hotkeyLabels('toggle_watchlist').join(' / ');
 
     return (
-        <aside
-            aria-label="Watchlist"
-            className="flex w-64 shrink-0 flex-col border-l border-[var(--pl-border)] bg-[var(--pl-panel)] text-xs"
+        /*
+         * The wrapper's width is the animation: gutter and panel move as one
+         * unit at one speed, so the chart reflows smoothly in step instead of
+         * jumping first and the panel sliding in after. The panel is absolute
+         * and right-anchored, clipped by the wrapper's overflow, so shrinking
+         * width reads as the panel sliding right off the screen.
+         */
+        <div
+            ref={wrapperRef}
+            className="relative w-64 shrink-0 overflow-hidden"
         >
+            <aside
+                aria-label="Watchlist"
+                className="absolute inset-y-0 right-0 flex w-64 flex-col border-l border-[var(--pl-border)] bg-[var(--pl-panel)] text-xs"
+            >
             <div className="flex items-center justify-between border-b border-[var(--pl-border)] px-3 py-2">
                 <div className="flex items-center gap-1.5">
                     <span className="font-semibold tracking-tight text-[var(--pl-text)]">Watchlist</span>
@@ -326,6 +379,7 @@ export function Watchlist() {
                 )}
             </div>
 
-        </aside>
+            </aside>
+        </div>
     );
 }
