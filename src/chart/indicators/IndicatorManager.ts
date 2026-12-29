@@ -181,17 +181,18 @@ export class IndicatorManager {
     const maColor = (period: number): string => (period <= 21 ? colors.maFast : period <= 55 ? colors.maMid : colors.maSlow);
 
     // Left-edge west labels: one badge per series, placed on its line at the left edge.
-    const legendPanes = new Map<number, LegendLine[]>();
+    const legendPanes = new Map<number, { pane: IPaneApi<Time>; lines: LegendLine[] }>();
     const leftLogical = (() => {
       const timeScale = typeof this.chart.timeScale === 'function' ? this.chart.timeScale() : null;
       const range = timeScale !== null && typeof timeScale.getVisibleLogicalRange === 'function' ? timeScale.getVisibleLogicalRange() : null;
       return range !== null ? Number(range.from) : bars.length - 1;
     })();
-    const legendLine = (paneIndex: number, series: LegendLine['series'], values: readonly (number | null)[], color: string): void => {
+    const legendLine = (pane: IPaneApi<Time>, series: LegendLine['series'], values: readonly (number | null)[], color: string): void => {
       if (values.length === 0) return;
-      const lines = legendPanes.get(paneIndex) ?? [];
-      lines.push({ series, values, color });
-      legendPanes.set(paneIndex, lines);
+      const paneIndex = pane.paneIndex();
+      const entry = legendPanes.get(paneIndex) ?? { pane, lines: [] };
+      entry.lines.push({ series, values, color });
+      legendPanes.set(paneIndex, entry);
     };
 
 
@@ -201,13 +202,13 @@ export class IndicatorManager {
         case 'sma': {
           const values = calculateSma(bars, config.period);
           const series = this.line(this.mainPane(), 0, alignedData(bars, values), maColor(config.period));
-          legendLine(0, series, values, maColor(config.period));
+          legendLine(this.mainPane(), series, values, maColor(config.period));
           break;
         }
         case 'ema': {
           const values = calculateEma(bars, config.period);
           const series = this.line(this.mainPane(), 0, alignedData(bars, values), colors.ema);
-          legendLine(0, series, values, colors.ema);
+          legendLine(this.mainPane(), series, values, colors.ema);
           break;
         }
         case 'bollinger': {
@@ -215,9 +216,9 @@ export class IndicatorManager {
           const basisSeries = this.line(this.mainPane(), 0, alignedData(bars, values.middle), colors.bbBasis);
           const upperSeries = this.line(this.mainPane(), 0, alignedData(bars, values.upper), colors.bbBand, 1);
           const lowerSeries = this.line(this.mainPane(), 0, alignedData(bars, values.lower), colors.bbBand, 1);
-          legendLine(0, upperSeries, values.upper, colors.bbBand);
-          legendLine(0, basisSeries, values.middle, colors.bbBasis);
-          legendLine(0, lowerSeries, values.lower, colors.bbBand);
+          legendLine(this.mainPane(), upperSeries, values.upper, colors.bbBand);
+          legendLine(this.mainPane(), basisSeries, values.middle, colors.bbBasis);
+          legendLine(this.mainPane(), lowerSeries, values.lower, colors.bbBand);
           break;
         }
       }
@@ -268,7 +269,7 @@ export class IndicatorManager {
         case 'rsi': {
           const values = calculateRsi(bars, config.period);
           const series = this.line(pane, paneIndex, alignedData(bars, values), colors.rsi);
-          legendLine(paneIndex, series, values, colors.rsi);
+          legendLine(pane, series, values, colors.rsi);
           series.createPriceLine({ price: 30, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
           series.createPriceLine({ price: 70, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
           break;
@@ -285,9 +286,9 @@ export class IndicatorManager {
           this.entries.push({ series: histogram, pane });
           const macdSeries = this.line(pane, paneIndex, alignedData(bars, values.macd), colors.macd);
           const signalSeries = this.line(pane, paneIndex, alignedData(bars, values.signal), colors.signal);
-          legendLine(paneIndex, histogram, values.histogram, colors.macd);
-          legendLine(paneIndex, macdSeries, values.macd, colors.macd);
-          legendLine(paneIndex, signalSeries, values.signal, colors.signal);
+          legendLine(pane, histogram, values.histogram, colors.macd);
+          legendLine(pane, macdSeries, values.macd, colors.macd);
+          legendLine(pane, signalSeries, values.signal, colors.signal);
           break;
         }
         case 'dmi': {
@@ -295,9 +296,9 @@ export class IndicatorManager {
           const plusSeries = this.line(pane, paneIndex, alignedData(bars, values.plusDi), colors.diPlus);
           const minusSeries = this.line(pane, paneIndex, alignedData(bars, values.minusDi), colors.diMinus);
           const adxSeries = this.line(pane, paneIndex, alignedData(bars, values.adx), colors.adx);
-          legendLine(paneIndex, adxSeries, values.adx, colors.adx);
-          legendLine(paneIndex, plusSeries, values.plusDi, colors.diPlus);
-          legendLine(paneIndex, minusSeries, values.minusDi, colors.diMinus);
+          legendLine(pane, adxSeries, values.adx, colors.adx);
+          legendLine(pane, plusSeries, values.plusDi, colors.diPlus);
+          legendLine(pane, minusSeries, values.minusDi, colors.diMinus);
           break;
         }
         // relative_strength is shelved from the UI and never rendered.
@@ -314,13 +315,14 @@ export class IndicatorManager {
     }
 
     // Legend: last values per pane, positioned by each pane's live element.
-    const elements = new Map<number, HTMLElement | null>();
-    for (const [index, pane] of this.chart.panes().entries()) {
-      const element = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
-      elements.set(index, element);
-    }
     this.legend.set(
-      [...legendPanes].map(([paneIndex, lines]) => ({ paneIndex, lines, element: elements.get(paneIndex) ?? null })).sort((a, b) => a.paneIndex - b.paneIndex),
+      [...legendPanes.values()]
+        .map((group) => {
+          const paneIndex = group.pane.paneIndex();
+          const element = typeof group.pane.getHTMLElement === 'function' ? group.pane.getHTMLElement() : null;
+          return { paneIndex, lines: group.lines, element };
+        })
+        .sort((a, b) => a.paneIndex - b.paneIndex),
       leftLogical,
     );
     this.legend.highlight(this.focusedPane, this.palette.accent);

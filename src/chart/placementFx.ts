@@ -43,9 +43,11 @@ export class PlacementFx {
     if (this.media?.matches === true) return;
     // Enlarged background so the band's center can sit on the leg midpoint.
     // position% formula: image 300% -> p = (150 - midpoint%) / 2.
+    // `angle` is the leg's screen angle; a CSS gradient at that exact angle runs
+    // perpendicular to it, which makes the bright band parallel to the leg.
     const mx = (x / this.overlay.clientWidth) * 100;
     const my = (y / this.overlay.clientHeight) * 100;
-    this.overlay.style.backgroundImage = `linear-gradient(${angle + 90}deg, transparent 40%, color-mix(in srgb, ${this.accent} 26%, transparent) 50%, transparent 60%)`;
+    this.overlay.style.backgroundImage = `linear-gradient(${angle}deg, transparent 40%, color-mix(in srgb, ${this.accent} 26%, transparent) 50%, transparent 60%)`;
     this.overlay.style.backgroundSize = '300% 300%';
     this.overlay.style.backgroundPosition = `${(150 - mx) / 2}% ${(150 - my) / 2}%`;
     this.overlay.animate(

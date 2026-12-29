@@ -27,6 +27,12 @@ interface LabelSlot {
   el: HTMLElement;
   text: string;
   lastFadeAt: number;
+  lastTransform: string;
+  lastOpacity: string;
+}
+
+function inPaneBounds(paneTop: number, paneHeight: number, y: number): boolean {
+  return paneHeight === Number.POSITIVE_INFINITY || (y >= paneTop - 2 && y <= paneTop + paneHeight + 2);
 }
 
 function formatValue(value: number): string {
@@ -38,6 +44,7 @@ export class IndicatorLegend {
   private container: HTMLElement | null = null;
   private labels = new Map<string, LabelSlot>();
   private resizeObserver: ResizeObserver | null = null;
+  private rafId: number | null = null;
   private last: LegendPane[] = [];
   private leftLogical = 0;
   private focused: number | null = null;
@@ -58,6 +65,16 @@ export class IndicatorLegend {
     if (typeof ResizeObserver === 'function') {
       this.resizeObserver = new ResizeObserver(() => this.updatePositions());
       this.resizeObserver.observe(container);
+    }
+    // Positions depend on priceScale height/range applied inside the library's
+    // rAF draw — compute after paint continuously, touching DOM only on change.
+    if (typeof requestAnimationFrame === 'function') {
+      const tick = () => {
+        if (this.root === null) return;
+        this.updatePositions();
+        this.rafId = requestAnimationFrame(tick);
+      };
+      this.rafId = requestAnimationFrame(tick);
     }
   }
 
@@ -89,11 +106,11 @@ export class IndicatorLegend {
             whiteSpace: 'nowrap',
             pointerEvents: 'none',
             transformOrigin: 'left center',
-            transition: 'transform 90ms linear, background-color 180ms ease, opacity 160ms ease, box-shadow 180ms ease',
+            transition: 'transform 130ms ease-out, background-color 180ms ease, opacity 160ms ease, box-shadow 180ms ease',
             willChange: 'transform',
           } satisfies Partial<CSSStyleDeclaration>);
           this.root!.appendChild(el);
-          slot = { el, text: '', lastFadeAt: 0 };
+          slot = { el, text: '', lastFadeAt: 0, lastTransform: '', lastOpacity: '' };
           this.labels.set(key, slot);
         }
         slot.el.style.backgroundColor = line.color;
@@ -134,11 +151,12 @@ export class IndicatorLegend {
     if (leftLogical !== undefined && Number.isFinite(leftLogical)) this.leftLogical = leftLogical;
     const root = this.root;
     const container = this.container;
-    if (root === null || container === null) return;
-    const containerTop = container.getBoundingClientRect().top;
+    if (root === null || container === null || this.last.length === 0) return;
     const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    for (const pane of this.last) {
+    // Pass 1: batch ALL layout/coordinate reads before any DOM writes.
+    const containerTop = container.getBoundingClientRect().top;
+    const computedPanes = this.last.map((pane) => {
       const rect = pane.element?.getBoundingClientRect();
       const paneTop = rect !== undefined ? rect.top - containerTop : 0;
       const paneHeight = rect?.height ?? Number.POSITIVE_INFINITY;
@@ -158,17 +176,22 @@ export class IndicatorLegend {
       const minCenter = paneTop + LEGEND_BADGE_HEIGHT / 2 + 2;
       const maxCenter = Number.isFinite(paneHeight) ? paneTop + paneHeight - LEGEND_BADGE_HEIGHT / 2 - 2 : Number.POSITIVE_INFINITY;
       const placed = spreadLabels(desired, LEGEND_BADGE_GAP, minCenter, maxCenter);
+      return { pane, paneTop, paneHeight, values, coords, placed };
+    });
 
+    // Pass 2: write only changed DOM properties so idle rAF ticks are free.
+    const transitionValue = this.transitionValue();
+    for (const { pane, paneTop, paneHeight, values, coords, placed } of computedPanes) {
       pane.lines.forEach((_, index) => {
         const id = `${pane.paneIndex}:${index}`;
         const slot = this.labels.get(id);
         if (slot === undefined) return;
+        if (slot.el.style.transition !== transitionValue) slot.el.style.transition = transitionValue;
         const value = values.get(id) ?? null;
         const text = value === null ? '' : formatValue(value);
         if (slot.text !== text) {
           slot.text = text;
           slot.el.textContent = text;
-          // Fade on value change, throttled so a continuous pan doesn't flicker.
           const now = performance.now();
           if (!reduceMotion && now - slot.lastFadeAt > 240) {
             slot.lastFadeAt = now;
@@ -176,15 +199,31 @@ export class IndicatorLegend {
           }
         }
         const y = placed.get(id) ?? paneTop;
-        slot.el.style.transform = `translate3d(0, ${(y - LEGEND_BADGE_HEIGHT / 2).toFixed(1)}px, 0)`;
+        const transform = `translate3d(0, ${(y - LEGEND_BADGE_HEIGHT / 2).toFixed(1)}px, 0)`;
+        if (transform !== slot.lastTransform) {
+          slot.lastTransform = transform;
+          slot.el.style.transform = transform;
+        }
         const coord = coords.get(id) ?? null;
-        const visible = coord !== null && (rect === undefined || (y >= paneTop - 2 && y <= paneTop + paneHeight + 2));
-        slot.el.style.opacity = visible ? '1' : '0';
+        const visible = coord !== null && inPaneBounds(paneTop, paneHeight, y);
+        const opacity = visible ? '1' : '0';
+        if (opacity !== slot.lastOpacity) {
+          slot.lastOpacity = opacity;
+          slot.el.style.opacity = opacity;
+        }
       });
     }
   }
 
+  private transitionValue(): string {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? 'background-color 180ms ease, opacity 160ms ease, box-shadow 180ms ease'
+      : 'transform 130ms ease-out, background-color 180ms ease, opacity 160ms ease, box-shadow 180ms ease';
+  }
+
   dispose(): void {
+    if (this.rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.rafId);
+    this.rafId = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.root?.remove();
