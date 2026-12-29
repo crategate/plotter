@@ -57,6 +57,7 @@
   --m-calm: cubic-bezier(0.2, 0.7, 0.25, 1); /* ζ=0.95, ωn=30 rad/s → no overshoot, 264ms */
   --m-feather: cubic-bezier(0.16, 0.84, 0.3, 1); /* monotonic decel for color/opacity */
   --m-inhale: cubic-bezier(0.55, 0, 0.85, 0.4); /* accelerate exit: t^2.2 */
+  --m-glow: cubic-bezier(0.18, 0.62, 0.28, 1); /* phosphor bloom fallback — monotonic, velvet tail */
 
   --d-pop: 345ms;
   --d-soft: 293ms;
@@ -66,6 +67,8 @@
   --d-press: 120ms;
   --d-recoil: 190ms;
   --d-theme: 350ms;
+  --d-glow-in: 700ms;
+  --d-glow-out: 380ms;
   /* Ambient lens-glare full loop period (.pl-glare): sweep runs over the first
    * 28% of the cycle (~2.8s at 10s), sheen parks off-card for the other 72%. */
   --t-glare-cycle: 10s;
@@ -122,6 +125,11 @@
     --m-feather: linear(0, 0.151, 0.286, 0.406, 0.51, 0.602, 0.681, 0.748, 0.805, 0.852, 0.891, 0.922, 0.947, 0.965, 0.979, 0.988, 0.994, 0.998, 0.999, 1, 1);
     /* prettier-ignore */
     --m-inhale: linear(0, 0.001, 0.006, 0.015, 0.029, 0.047, 0.071, 0.099, 0.133, 0.173, 0.218, 0.268, 0.325, 0.388, 0.456, 0.531, 0.612, 0.699, 0.793, 0.893, 1);
+    /* --m-glow ("phosphor warm-and-settle"): gentle non-linear ignition in first ~15%,
+     * warm steady bloom through mid-time, long velvet tail over the final 45%.
+     * Strictly monotonic 0 -> 1 (never >1: safe on opacity per [M2], zero blink). */
+    /* prettier-ignore */
+    --m-glow: linear(0, 0.008 4%, 0.035 9%, 0.095 15%, 0.2 23%, 0.34 32%, 0.49 42%, 0.63 52%, 0.75 62%, 0.85 72%, 0.925 81%, 0.965 89%, 0.99 96%, 1);
   }
 }
 
@@ -136,6 +144,8 @@
     --d-inhale: 1ms;
     --d-press: 1ms;
     --d-recoil: 1ms;
+    --d-glow-in: 1ms;
+    --d-glow-out: 1ms;
     --m-pop: var(--m-feather);
     --m-soft: var(--m-feather);
     --m-calm: var(--m-feather);
@@ -605,6 +615,17 @@
 }
 .pl-fader:focus-visible::-webkit-slider-thumb {
   box-shadow: var(--focus-ring);
+}
+
+/* Pane-focus gutter background tint: slow phosphor-bloom fade IN (~0.7s) and calmer
+ * fade out when focus leaves. Driven by data-on only — opacity NEVER jumps. */
+.pl-focus-tint {
+  opacity: 0;
+  transition: opacity var(--d-glow-out) var(--m-calm);
+}
+.pl-focus-tint[data-on='true'] {
+  opacity: 1;
+  transition: opacity var(--d-glow-in) var(--m-glow);
 }
 
 /* Z31 300ZX digital-cluster segmented bar meter (drive via style={{ '--meter-pct': '72%' }}). */

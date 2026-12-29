@@ -102,7 +102,7 @@ export class PaneSurfaceFx {
     const panes = this.chart.panes();
     const activeHost = paneIndex !== null ? this.hostForPane(panes[paneIndex]) : null;
     for (const [host, entry] of this.layers) {
-      entry.tint.style.opacity = host === activeHost ? '1' : '0';
+      entry.tint.dataset.on = host === activeHost ? 'true' : 'false';
     }
   }
 
@@ -169,12 +169,12 @@ export class PaneSurfaceFx {
     // on the numbers, never bleed into the chart area.
     const tintHost = this.axisHostForPane(pane);
     const tint = document.createElement('div');
+    tint.className = 'pl-focus-tint';
+    tint.dataset.on = 'false';
     Object.assign(tint.style, {
       position: 'absolute',
       inset: '0',
       backgroundColor: this.tintRgba(TINT_ALPHA),
-      opacity: '0',
-      transition: `opacity 220ms ${MOTION.glide.css}`,
       pointerEvents: 'none',
     } satisfies Partial<CSSStyleDeclaration>);
     if (tintHost !== null) {
