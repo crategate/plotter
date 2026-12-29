@@ -10,6 +10,7 @@ import type { PlacementPulseDetail } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
+import { PaneFocusFx } from './paneFocusFx';
 import { easeInOutCubic, expandPriceRange, glidePriceRange, restingRange, swapCanvasOpacity, swapZoomStep, Y_COMPRESS_FACTOR, type PriceRange } from './viewportGlide';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
@@ -112,6 +113,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       series.applyOptions(candleThemeOptions(next));
       primitive.setTheme(next);
       indicators.setTheme(next);
+      focusFx.setPalette(next);
       indicators.update(useWorkspaceStore.getState().indicators, barsRef.current);
       placementFx.setAccent(next.accent);
     };
@@ -133,6 +135,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       ...chartThemeOptions(palette),
       timeScale: { ...chartThemeOptions(palette).timeScale, timeVisible: true, secondsVisible: false, rightOffset: 4 },
     });
+    const focusFx = new PaneFocusFx(chart, container);
     chartDisposedRef.current = false;
     const series: ISeriesApi<'Candlestick'> = chart.addSeries(CandlestickSeries, candleThemeOptions(palette));
     chartRef.current = chart;
@@ -147,6 +150,7 @@ export function ChartCanvas({ controllerRef }: Props) {
     // their index can shift, so handlers are re-bound with fresh indexes each pass.
     const hoverHandlers = new WeakMap<HTMLElement, { enter: () => void; leave: () => void }>();
     const bindPaneHover = () => {
+      focusFx.sync();
       for (const [index, pane] of chart.panes().entries()) {
         const element = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
         if (element === null) continue;
@@ -212,10 +216,17 @@ export function ChartCanvas({ controllerRef }: Props) {
     };
     syncIndicatorsRef.current = syncIndicators;
 
-    // Keyboard pane focus (Ctrl+J/K) mirrors onto the legend's accent border.
+    // Keyboard pane focus (Ctrl+J/K) mirrors onto the legend's accent border and
+    // the pane's price-scale tint; a move also fires the wave/pulse feedback.
+    let lastFocusedPane: number | null = null;
     const syncPaneFocus = () => {
       const state = useWorkspaceStore.getState();
-      indicators.setFocusedPane(state.hoveredPaneIndex ?? state.focusedPaneIndex);
+      const effective = state.hoveredPaneIndex ?? state.focusedPaneIndex;
+      indicators.setFocusedPane(effective);
+      focusFx.sync();
+      if (effective !== lastFocusedPane && lastFocusedPane !== null) focusFx.pulse(effective);
+      focusFx.setActive(effective);
+      lastFocusedPane = effective;
     };
     syncPaneFocus();
 
@@ -248,6 +259,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       placementFx.dispose();
       controller.dispose();
       verticalZoom.dispose();
+      focusFx.dispose();
       indicators.dispose();
       controllerRef.current = null;
       series.detachPrimitive(primitive);
