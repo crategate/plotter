@@ -163,3 +163,15 @@ describe('glideRange and easeInOutCubic', () => {
     expect(easeInOutCubic(0.75)).toBeCloseTo(0.9375);
   });
 });
+
+describe('parameterized flatten curves (dev panel live tuning)', () => {
+  it('honours custom peak scale, peak opacity, fade power and axis fade bounds', () => {
+    expect(flattenScaleAt({ phase: 'in', eased: 0 }, 0.2)).toBeCloseTo(0.2, 10);
+    expect(flattenScaleAt({ phase: 'in', eased: 1 }, 0.2)).toBe(1);
+    expect(swapCanvasOpacity({ phase: 'out', eased: 1 }, 0.5, 0.6)).toBeCloseTo(0.5, 10);
+    expect(swapCanvasOpacity({ phase: 'in', eased: 0 }, 0.5, 0.6)).toBeCloseTo(0.5, 10);
+    expect(axisLabelOpacity({ phase: 'out', eased: 0.4 }, 0.4, 0.2)).toBe(0);
+    expect(axisLabelOpacity({ phase: 'in', eased: 0.1 }, 0.4, 0.1)).toBe(0);
+    expect(axisLabelOpacity({ phase: 'in', eased: 1 }, 0.4, 0.1)).toBe(1);
+  });
+});

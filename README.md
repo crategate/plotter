@@ -137,6 +137,13 @@ No DOM, canvas, or library imports in either folder. Safe to test in Node and re
 | `src/data/instruments.ts` | `INSTRUMENTS` registry, `DEFAULT_WATCHLIST`, `isValidMarketSymbol` |
 | `src/data/watchlistModes.ts` | Watchlist modes (`crypto`, `stocks`, `macro`), symbol lists per mode |
 
+### Developer tools (`src/devtools/`)
+
+| File | What it owns |
+| :--- | :--- |
+| `src/devtools/DeveloperPanel.tsx` + `devPanelStore.ts` | Floating draggable collapsible tuning console (`Ctrl+Shift+D`), sliders/colors/toggles + Replay actions. Loaded ONLY when Kev asks — see `.agents/dev-panel.md` |
+| `src/devtools/activeDevPanel.ts` + `flattenTuning.ts` | Active spec pointer + flatten-transition tuning spec/reader used by ChartCanvas |
+
 ### Hotkeys
 
 | File | What it owns |

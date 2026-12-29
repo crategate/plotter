@@ -28,5 +28,6 @@ Web-first financial charting & drawing app (Vite + React 19 + TypeScript + Tailw
 | Zustand store, persistence, local -> hosted migration | `.agents/state-and-storage.md` |
 | Drawing types, harmonic validator, hotkeys, what is built | `.agents/drawings-and-hotkeys.md` |
 | Design contract: tokens, themes on UI, Tailwind bans, fluid type, motion/FLIP lanes, skill routing | `DESIGN.md` (+ `src/styles/tokens.css`) |
+| Developer tuning panel (floating sliders/pickers; ONLY when Kev asks) | `.agents/dev-panel.md` |
 
 Keep this root file under 65 lines. Put deep details in `.agents/`, never here.

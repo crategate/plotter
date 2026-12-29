@@ -13,6 +13,7 @@ import { useSymbolFavicon } from './ui/SymbolLogo';
 import { TimeframeBleed } from './ui/TimeframeBleed';
 import { Toolbar } from './ui/Toolbar';
 import { Watchlist } from './ui/Watchlist';
+import { DeveloperPanel } from './devtools/DeveloperPanel';
 
 // Capture the boot URL once per page load. StrictMode re-runs effects after the
 // URL-sync effect has already replaced location.search with store defaults.
@@ -80,6 +81,7 @@ export default function App() {
         </main>
         <Watchlist />
       </div>
+      <DeveloperPanel />
     </div>
   );
 }

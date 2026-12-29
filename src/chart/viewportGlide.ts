@@ -125,22 +125,30 @@ export function swapZoomStep(
  * curve (front-loaded) so the fade bites early and deep instead of trailing behind
  * the squash; in brightens briskly off the line so the candles materialize cleanly.
  */
-export function swapCanvasOpacity(state: { phase: 'out' | 'in'; eased: number }): number {
+export function swapCanvasOpacity(
+  state: { phase: 'out' | 'in'; eased: number },
+  peak: number = PEAK_COMPRESS_OPACITY,
+  fadePower = 0.6,
+): number {
   const t = Math.min(1, Math.max(0, state.eased));
+  const p = Math.min(1, Math.max(0, peak));
   return state.phase === 'out'
-    ? 1 - (1 - PEAK_COMPRESS_OPACITY) * t ** 0.6
-    : PEAK_COMPRESS_OPACITY + (1 - PEAK_COMPRESS_OPACITY) * t ** 0.85;
+    ? 1 - (1 - p) * t ** fadePower
+    : p + (1 - p) * t ** Math.min(1, fadePower + 0.25);
 }
 
 /**
  * CSS scaleY for the plot canvases: 1 -> PEAK_FLATTEN_SCALE on out, back to 1 on in.
  * Pure pixel squash around pane midpoint — price ranges and tick positions never move.
  */
-export function flattenScaleAt(state: { phase: 'out' | 'in'; eased: number }): number {
+export function flattenScaleAt(
+  state: { phase: 'out' | 'in'; eased: number },
+  peakScale = PEAK_FLATTEN_SCALE,
+): number {
   const t = Math.min(1, Math.max(0, state.eased));
   return state.phase === 'out'
-    ? 1 - (1 - PEAK_FLATTEN_SCALE) * t
-    : PEAK_FLATTEN_SCALE + (1 - PEAK_FLATTEN_SCALE) * t;
+    ? 1 - (1 - peakScale) * t
+    : peakScale + (1 - peakScale) * t;
 }
 
 /**
@@ -149,11 +157,15 @@ export function flattenScaleAt(state: { phase: 'out' | 'in'; eased: number }): n
  * swap, and fades back in during the second part of the expand once new candles
  * are settling into their final positions.
  */
-export function axisLabelOpacity(state: { phase: 'out' | 'in'; eased: number }): number {
+export function axisLabelOpacity(
+  state: { phase: 'out' | 'in'; eased: number },
+  outPoint = 0.55,
+  inStart = 0.2,
+): number {
   const t = Math.min(1, Math.max(0, state.eased));
   return state.phase === 'out'
-    ? Math.max(0, 1 - t / 0.55)
-    : Math.min(1, Math.max(0, (t - 0.2) / 0.8));
+    ? Math.max(0, 1 - t / outPoint)
+    : Math.min(1, Math.max(0, (t - inStart) / Math.max(0.05, 1 - inStart)));
 }
 
 /** Linear blend of two price ranges at eased progress. */
