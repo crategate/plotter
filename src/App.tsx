@@ -8,6 +8,7 @@ import { bindWorkspacePersistence } from './storage/persistWorkspace';
 import { useWorkspaceStore } from './store/workspaceStore';
 import { SelectionBar } from './ui/SelectionBar';
 import { useSymbolFavicon } from './ui/SymbolLogo';
+import { TimeframeBleed } from './ui/TimeframeBleed';
 import { Toolbar } from './ui/Toolbar';
 import { Watchlist } from './ui/Watchlist';
 
@@ -65,6 +66,7 @@ export default function App() {
   return (
     <div className="flex h-screen flex-col bg-[var(--pl-bg)] text-[var(--pl-text)]">
       <Toolbar />
+      <TimeframeBleed />
       <div className="flex min-h-0 flex-1">
         <main className="relative min-h-0 min-w-0 flex-1">
           <SelectionBar />
