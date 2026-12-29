@@ -20,7 +20,19 @@ import {
 import { barIntervalSeconds, type Candle } from '../types/market';
 import type { WorkspaceState } from '../store/workspaceStore';
 import { shiftAnchors, shiftHarmonicAnchors, type ChartPosition } from './anchors';
-import { dispatchPlacementPulse } from './placementFx';
+/** The custom event name shared with PlacementFx. */
+const PLACEMENT_PULSE = 'plotter:placement-pulse';
+
+export interface PlacementPulseDetail {
+  final: boolean;
+  x: number;
+  y: number;
+  angle: number;
+}
+
+function dispatchPlacementPulse(target: HTMLElement, pulse: PlacementPulseDetail): void {
+  target.dispatchEvent(new CustomEvent(PLACEMENT_PULSE, { detail: pulse, bubbles: false }));
+}
 import type { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { snapAnglePoint, toPoint, type Point } from './render/geometry';
 
@@ -204,7 +216,6 @@ export class ChartInteractionController {
       this.placement = { kind: state.activeTool, anchors: [first, first] };
       this.lockChart();
       this.primitive.setPending(state.activeTool, this.placement.anchors);
-      dispatchPlacementPulse(this.container, false);
       return;
     }
 
@@ -368,7 +379,7 @@ export class ChartInteractionController {
     this.unlockChart();
     const store = this.store.getState();
     const id = store.addTwoAnchorDrawing(placement.kind, placement.anchors);
-    dispatchPlacementPulse(this.container, true);
+    this.dispatchLegPulse(placement.anchors[0], placement.anchors[1], true);
     // TradingView workflow: return to select and select the new drawing so it can be adjusted right away.
     store.setActiveTool('select');
     store.selectDrawing(id);
@@ -420,7 +431,11 @@ export class ChartInteractionController {
     const side = harmonicWickSide(placement.kind, placement.placed.length);
     const price = side === 'high' ? bar.high : bar.low;
     placement.placed.push({ time: bar.time, price });
-    dispatchPlacementPulse(this.container, placement.placed.length >= HARMONIC_POINTS.length);
+    // The first point gets no reward pulse; every locked leg breathes along its own line.
+    const previous = placement.placed[placement.placed.length - 2];
+    if (previous !== undefined) {
+      this.dispatchLegPulse(previous, placement.placed[placement.placed.length - 1]!, placement.placed.length >= HARMONIC_POINTS.length);
+    }
     if (placement.placed.length >= HARMONIC_POINTS.length) {
       const anchors: HarmonicAnchors = {};
       for (const [index, point] of HARMONIC_POINTS.entries()) anchors[point] = placement.placed[index];
@@ -442,6 +457,23 @@ export class ChartInteractionController {
     }
     placement.cursor = this.harmonicHover ?? placement.cursor;
     this.refreshHarmonicPreview(placement);
+  }
+
+  /** Sends PlacementFx the screen geometry of the leg just locked: band parallel to and centered on it. */
+  private dispatchLegPulse(from: ChartAnchor, to: ChartAnchor, final: boolean): void {
+    const project = this.primitive.project;
+    if (project === null) return;
+    const ax = project.xOf(from.time);
+    const ay = project.yOf(from.price);
+    const bx = project.xOf(to.time);
+    const by = project.yOf(to.price);
+    if (ax === null || ay === null || bx === null || by === null) return;
+    dispatchPlacementPulse(this.container, {
+      final,
+      x: (ax + bx) / 2,
+      y: (ay + by) / 2,
+      angle: (Math.atan2(by - ay, bx - ax) * 180) / Math.PI,
+    });
   }
 
   /** Tracks the candle under the pointer and refreshes the highlight and live preview. */

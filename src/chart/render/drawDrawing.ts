@@ -77,6 +77,8 @@ export interface HarmonicAnim {
   previewT0?: number;
   /** The live ratio label pulses whenever its value changes. */
   ratioPulseT0?: number;
+  /** Tint level (0..1 toward PRZ) the fade started from, so rapid changes chase instead of snapping. */
+  ratioFadeFrom?: number;
   /** The freshly locked label flourishes (big, letter-spaced, PRZ color) then settles into its locked style. */
   lockT0?: number;
   /** Diagonal keys ('XB', 'AC', 'BD', 'XD') that just locked, pipe-separated. */
@@ -487,9 +489,15 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
     const locking = anim?.lockKey?.split('|').includes(key) === true && lockAge < LOCK_FLOURISH_MS;
     const lockT = locking ? Math.min(1, Math.max(0, lockAge / LOCK_FLOURISH_MS)) : 1;
     const settled = easeOutBack(lockT);
-    // Live value change: the color eases from the label color to the PRZ color and back. Size never changes here.
+    // Live value change: the color eases one direction toward the PRZ tint (chasing from its
+    // current tint) and holds there — a steady deepening, no bounce, no flashing, fixed size.
     const fadeAge = anim?.ratioPulseT0 !== undefined ? now - anim.ratioPulseT0 : Number.POSITIVE_INFINITY;
-    const fadeT = isLive && fadeAge < RATIO_FADE_MS ? easeOutCubic(1 - Math.abs(1 - (2 * fadeAge) / RATIO_FADE_MS)) : 1;
+    const fadeT =
+      isLive && fadeAge < RATIO_FADE_MS && anim?.ratioFadeFrom !== undefined
+        ? anim.ratioFadeFrom + (0.4 - anim.ratioFadeFrom) * easeOutCubic(Math.min(1, Math.max(0, fadeAge / RATIO_FADE_MS)))
+        : isLive
+          ? 0.4
+          : 0;
     drawLabel(frame, value.toFixed(3), (a.x + b.x) / 2, (a.y + b.y) / 2, 'center', locking && lockT < 0.45 ? frame.colors.prz : isLive ? mixHex(textColor, frame.colors.prz, fadeT) : textColor, {
       fontSize: locking ? Math.max(8, 26 - 13 * settled) : isLive ? 19 : 13,
       letterSpacing: locking ? 5 * (1 - lockT) : undefined,

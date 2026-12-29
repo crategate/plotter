@@ -41,9 +41,13 @@ const PENDING_SCOPE = { symbol: '', workspaceId: '', ownerId: '' };
 /** Animation durations in ms, mirrored in drawDrawing. */
 const PREVIEW_SLIDE_MS = 220;
 const RATIO_FADE_MS = 600;
+/** Steady tint level of the live ratio label once its fade settles (mix toward the PRZ color). */
+const RATIO_TINT = 0.4;
 const LOCK_FLOURISH_MS = 600;
 const CELEBRATE_MS = 750;
 const HIGHLIGHT_MS = 160;
+
+const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
 
 /** The candle the harmonic cursor is on: drawn enlarged and recolored over the real bar. */
 export interface CandleHighlight {
@@ -72,6 +76,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     previewToLogical: null as number | null,
     previewT0: Number.NEGATIVE_INFINITY,
     ratioPulseT0: Number.NEGATIVE_INFINITY,
+    ratioFadeFrom: 0,
     lockT0: Number.NEGATIVE_INFINITY,
     lockKey: '',
   };
@@ -241,7 +246,15 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     const ratiosSig = [ratios.ab, ratios.bc, ratios.cd, ratios.ad]
       .map((value) => (value === null ? '' : value.toFixed(4)))
       .join('|');
-    if (this.lastPendingSig !== null && ratiosSig !== this.lastPendingSig.ratios) this.anim.ratioPulseT0 = now;
+    if (this.lastPendingSig !== null && ratiosSig !== this.lastPendingSig.ratios) {
+      // Chase, don't jump: a new value keeps fading from wherever the tint currently is,
+      // one direction toward the steady tint level. No oscillation, ever.
+      const age = now - this.anim.ratioPulseT0;
+      const from = this.anim.ratioFadeFrom;
+      const settledT = age < RATIO_FADE_MS ? from + (RATIO_TINT - from) * easeOutCubic(Math.min(1, Math.max(0, age / RATIO_FADE_MS))) : RATIO_TINT;
+      this.anim.ratioFadeFrom = settledT;
+      this.anim.ratioPulseT0 = now;
+    }
     this.lastPendingSig = { placedCount, previewLogical, ratios: ratiosSig };
     this.drive();
   }
@@ -290,6 +303,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       previewToLogical: this.anim.previewToLogical ?? undefined,
       previewT0: this.anim.previewT0,
       ratioPulseT0: this.anim.ratioPulseT0,
+      ratioFadeFrom: this.anim.ratioFadeFrom,
       lockT0: this.anim.lockT0,
       lockKey: this.anim.lockKey,
       celebrateT0: this.celebrateId !== null ? this.celebrateT0 : undefined,

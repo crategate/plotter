@@ -1,14 +1,21 @@
 /**
- * The lock-in reward: a subtle background gradient breathes across the chart
- * each time the user locks a placement point, cycling its angle so consecutive
- * points feel like progress. The final point of a drawing breathes stronger.
- * Charting software, not a video game — low opacity, short, ease-out, and
- * skipped entirely under prefers-reduced-motion.
+ * The lock-in reward: a soft band of light, parallel to and centered on the leg
+ * just locked, breathes across the chart. The final point of a drawing is
+ * stronger and slower. Charting software, not a video game — low opacity,
+ * ease-out, one direction, and skipped entirely under prefers-reduced-motion.
  */
+export interface PlacementPulse {
+  final: boolean;
+  /** Band center, in pixels relative to the element the controller dispatches from. */
+  x: number;
+  y: number;
+  /** Leg direction in degrees (screen coords, y down). */
+  angle: number;
+}
+
 export class PlacementFx {
   private readonly overlay: HTMLDivElement;
   private readonly media: MediaQueryList | null;
-  private angle = 0;
   private accent = 'var(--pl-accent)';
 
   constructor(container: HTMLElement) {
@@ -28,18 +35,22 @@ export class PlacementFx {
     this.accent = accent;
   }
 
-  /** One breath. `final` (last point of a drawing) is stronger and slower, and swings the gradient further. */
-  pulse(final: boolean): void {
+  /**
+   * One breath: a light band parallel to `angle`, centered on (x, y) — the leg
+   * just locked. Single fade up, single fade down, no oscillation.
+   */
+  pulse({ final, x, y, angle }: PlacementPulse): void {
     if (this.media?.matches === true) return;
-    this.angle = (this.angle + (final ? 180 : 60)) % 360;
-    this.overlay.style.background = `linear-gradient(${this.angle}deg, transparent 32%, color-mix(in srgb, ${this.accent} 22%, transparent) 50%, transparent 68%)`;
+    // Enlarged background so the band's center can sit on the leg midpoint.
+    // position% formula: image 300% -> p = (150 - midpoint%) / 2.
+    const mx = (x / this.overlay.clientWidth) * 100;
+    const my = (y / this.overlay.clientHeight) * 100;
+    this.overlay.style.backgroundImage = `linear-gradient(${angle + 90}deg, transparent 40%, color-mix(in srgb, ${this.accent} 26%, transparent) 50%, transparent 60%)`;
+    this.overlay.style.backgroundSize = '300% 300%';
+    this.overlay.style.backgroundPosition = `${(150 - mx) / 2}% ${(150 - my) / 2}%`;
     this.overlay.animate(
-      [
-        { opacity: 0 },
-        { opacity: final ? 0.6 : 0.35 },
-        { opacity: 0 },
-      ],
-      { duration: final ? 900 : 450, easing: 'ease-out' },
+      [{ opacity: 0 }, { opacity: final ? 0.28 : 0.16 }, { opacity: 0 }],
+      { duration: final ? 700 : 400, easing: 'ease-out' },
     );
   }
 
@@ -48,7 +59,7 @@ export class PlacementFx {
   }
 }
 
-/** The custom event the interaction controller dispatches on each locked point. */
-export function dispatchPlacementPulse(target: HTMLElement, final: boolean): void {
-  target.dispatchEvent(new CustomEvent('plotter:placement-pulse', { detail: { final }, bubbles: false }));
+/** The custom event the interaction controller dispatches on each locked point (not the first). */
+export function dispatchPlacementPulse(target: HTMLElement, pulse: PlacementPulse): void {
+  target.dispatchEvent(new CustomEvent('plotter:placement-pulse', { detail: pulse, bubbles: false }));
 }

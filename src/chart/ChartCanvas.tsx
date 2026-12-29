@@ -6,6 +6,7 @@ import { mixPalettes, paneSeparatorFor, paneSeparatorHoverFor, paletteFor, type 
 import { type Candle, type Timeframe } from '../types/market';
 import { ChartInteractionController } from './interactionController';
 import { PlacementFx } from './placementFx';
+import type { PlacementPulseDetail } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
@@ -173,8 +174,10 @@ export function ChartCanvas({ controllerRef }: Props) {
     // The lock-in reward: a subtle background breath on every point the user locks.
     const placementFx = new PlacementFx(container);
     const onPlacementPulse = (event: Event): void => {
-      const detail = (event as CustomEvent<{ final?: boolean }>).detail;
-      placementFx.pulse(detail?.final === true);
+      const detail = (event as CustomEvent<PlacementPulseDetail>).detail;
+      const paneRect = interactionElement.getBoundingClientRect();
+      const chartRect = container.getBoundingClientRect();
+      placementFx.pulse({ ...detail, x: detail.x + paneRect.left - chartRect.left, y: detail.y + paneRect.top - chartRect.top });
     };
     interactionElement.addEventListener('plotter:placement-pulse', onPlacementPulse);
 
