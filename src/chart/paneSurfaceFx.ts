@@ -109,6 +109,9 @@ export class PaneSurfaceFx {
     const element = this.paneElement(paneIndex);
     const entry = element === null ? undefined : this.layers.get(element);
     if (entry === undefined || this.reduceMotion()) return;
+    // Rapid focus hops or held-key locks must replace the running WAAPI animation, not stack on it.
+    entry.wave.getAnimations().forEach((anim) => anim.cancel());
+    entry.tint.getAnimations().forEach((anim) => anim.cancel());
     entry.wave.animate(
       [
         { transform: 'translateX(100%)', opacity: '0' },
@@ -130,6 +133,7 @@ export class PaneSurfaceFx {
     const element = this.paneElement(paneIndex);
     const entry = element === null ? undefined : this.layers.get(element);
     if (entry === undefined || this.reduceMotion()) return;
+    entry.glow.getAnimations().forEach((anim) => anim.cancel());
     entry.glow.animate(
       [
         { opacity: '0', transform: 'scaleY(0.98)' },

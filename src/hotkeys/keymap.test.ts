@@ -3,7 +3,7 @@ import { createStore } from 'zustand/vanilla';
 import { isTwoAnchor, type AnchorPair } from '../types/drawing';
 import type { UTCTimestamp } from 'lightweight-charts';
 import { createWorkspaceState, type WorkspaceState } from '../store/workspaceStore';
-import { applyHotkey, chordOf, DEFAULT_KEYMAP, hotkeyLabels, type HotkeyAction, type KeyLike, labelChord, resolveHotkey } from './keymap';
+import { applyHotkey, chordOf, DEFAULT_KEYMAP, hotkeyLabels, ignoresOsRepeat, type HotkeyAction, type KeyLike, labelChord, resolveHotkey } from './keymap';
 import { nextThemeId } from '../theme/palettes';
 
 interface Mods {
@@ -443,5 +443,23 @@ describe('pane focus stepping', () => {
     store.setState({ indicators: store.getState().indicators.map((indicator) => ({ ...indicator, enabled: false })) });
     applyHotkey('pane_focus_next', store.getState(), null);
     expect(store.getState().focusedPaneIndex).toBe(0);
+  });
+});
+
+describe('ignoresOsRepeat', () => {
+  it('swallows OS auto-repeat only for the repeater-driven H/L motion actions', () => {
+    const cases: Array<{ action: HotkeyAction; repeat: boolean; expected: boolean }> = [
+      { action: 'harmonic_left', repeat: true, expected: true },
+      { action: 'harmonic_right', repeat: true, expected: true },
+      { action: 'harmonic_left', repeat: false, expected: false },
+      { action: 'harmonic_right', repeat: false, expected: false },
+      { action: 'harmonic_jump_left', repeat: true, expected: false },
+      { action: 'harmonic_jump_right', repeat: true, expected: false },
+      { action: 'harmonic_commit', repeat: true, expected: false },
+      { action: 'tool_trendline', repeat: true, expected: false },
+    ];
+    for (const { action, repeat, expected } of cases) {
+      expect(ignoresOsRepeat(action, repeat)).toBe(expected);
+    }
   });
 });

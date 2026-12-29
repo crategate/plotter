@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import { useWorkspaceStore } from '../store/workspaceStore';
-import { applyHotkey, resolveHotkey, type HotkeyAction } from './keymap';
+import { applyHotkey, ignoresOsRepeat, resolveHotkey, type HotkeyAction } from './keymap';
 
 export interface ChartCommands {
   /** Aborts any in-flight placement or drag (Esc). */
@@ -50,6 +50,10 @@ export function useHotkeys(chart: RefObject<ChartCommands | null>): void {
     const onKeyDown = (event: KeyboardEvent): void => {
       const action = resolveHotkey(event);
       if (action === null) return;
+      if (ignoresOsRepeat(action, event.repeat)) {
+        event.preventDefault();
+        return;
+      }
       // If text is highlighted on the page, keep copy/cut with the browser.
       if ((action === 'copy_selected' || action === 'cut_selected') && window.getSelection()?.toString()) return;
       // An unbound chord, or one with nothing to do, stays with the browser.

@@ -216,6 +216,15 @@ export function resolveHotkey(
   return lookupFor(keymap, mod).get(chordOf(event)) ?? null;
 }
 
+/**
+ * H/L harmonic motion runs on `HarmonicRepeater`'s own 180ms-to-60ms ramp.
+ * Letting OS auto-repeat keydowns through restarts that ramp on every repeat
+ * and steps at the OS rate instead, so repeat keydowns are swallowed.
+ */
+export function ignoresOsRepeat(action: HotkeyAction, repeat: boolean): boolean {
+  return repeat && (action === 'harmonic_left' || action === 'harmonic_right');
+}
+
 /** What an action needs from the store to run. The whole store satisfies it. */
 export type HotkeyStore = Pick<
   WorkspaceState,

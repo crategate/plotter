@@ -20,21 +20,15 @@ import {
 import { barIntervalSeconds, type Candle } from '../types/market';
 import type { WorkspaceState } from '../store/workspaceStore';
 import { shiftAnchors, shiftHarmonicAnchors, type ChartPosition } from './anchors';
-/** The custom event name shared with PlacementFx. */
+import type { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
+import { snapAnglePoint, toPoint, type Point } from './render/geometry';
+
+/** Custom event handled by ChartCanvas, which drives PaneSurfaceFx's placement breath. */
 const PLACEMENT_PULSE = 'plotter:placement-pulse';
 
 export interface PlacementPulseDetail {
   final: boolean;
-  x: number;
-  y: number;
-  angle: number;
 }
-
-function dispatchPlacementPulse(target: HTMLElement, pulse: PlacementPulseDetail): void {
-  target.dispatchEvent(new CustomEvent(PLACEMENT_PULSE, { detail: pulse, bubbles: false }));
-}
-import type { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
-import { snapAnglePoint, toPoint, type Point } from './render/geometry';
 
 /** With MOUSE_TAKEOVER_PX of mouse travel, the mouse takes the harmonic cursor back from the keyboard. */
 const MOUSE_TAKEOVER_PX = 48;
@@ -234,12 +228,8 @@ export class ChartInteractionController {
       if (index === null) return;
       event.preventDefault();
       event.stopPropagation();
-      if (this.placement === null) {
-        this.placement = { kind: state.activeTool, placed: [], cursor: index };
-        this.lockChart();
-      } else if ('placed' in this.placement) {
-        this.placement.cursor = index;
-      }
+      this.placement = { kind: state.activeTool, placed: [], cursor: index };
+      this.lockChart();
       this.commitHarmonicPoint();
       return;
     }
@@ -388,7 +378,7 @@ export class ChartInteractionController {
     this.unlockChart();
     const store = this.store.getState();
     const id = store.addTwoAnchorDrawing(placement.kind, placement.anchors);
-    this.dispatchLegPulse(placement.anchors[0], placement.anchors[1], true);
+    this.emitPlacementPulse(true);
     // TradingView workflow: return to select and select the new drawing so it can be adjusted right away.
     store.setActiveTool('select');
     store.selectDrawing(id);
@@ -466,7 +456,7 @@ export class ChartInteractionController {
     // The first point gets no reward pulse; every locked leg breathes along its own line.
     const previous = placement.placed[placement.placed.length - 2];
     if (previous !== undefined) {
-      this.dispatchLegPulse(previous, placement.placed[placement.placed.length - 1]!, placement.placed.length >= HARMONIC_POINTS.length);
+      this.emitPlacementPulse(placement.placed.length >= HARMONIC_POINTS.length);
     }
     if (placement.placed.length >= HARMONIC_POINTS.length) {
       const anchors: HarmonicAnchors = {};
@@ -490,21 +480,9 @@ export class ChartInteractionController {
     this.refreshHarmonicPreview(placement);
   }
 
-  /** Sends PlacementFx the screen geometry of the leg just locked: band parallel to and centered on it. */
-  private dispatchLegPulse(from: ChartAnchor, to: ChartAnchor, final: boolean): void {
-    const project = this.primitive.project;
-    if (project === null) return;
-    const ax = project.xOf(from.time);
-    const ay = project.yOf(from.price);
-    const bx = project.xOf(to.time);
-    const by = project.yOf(to.price);
-    if (ax === null || ay === null || bx === null || by === null) return;
-    dispatchPlacementPulse(this.container, {
-      final,
-      x: (ax + bx) / 2,
-      y: (ay + by) / 2,
-      angle: (Math.atan2(by - ay, bx - ax) * 180) / Math.PI,
-    });
+  /** Tells ChartCanvas to breathe the placement glow on the main pane; `final` marks a 5th-point lock. */
+  private emitPlacementPulse(final: boolean): void {
+    this.container.dispatchEvent(new CustomEvent(PLACEMENT_PULSE, { detail: { final } satisfies PlacementPulseDetail, bubbles: false }));
   }
 
   /** Tracks the candle under the pointer and refreshes the highlight and live preview. */

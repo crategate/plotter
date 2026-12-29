@@ -2,10 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { PriceScaleMode, type IChartApi, type UTCTimestamp } from 'lightweight-charts';
 import { IndicatorManager } from './IndicatorManager';
 import { DEFAULT_INDICATORS } from '../../types/indicator';
+import { indicatorColorsFor, PALETTES } from '../../theme/palettes';
 import type { Candle } from '../../types/market';
 
 function chartFake() {
-  const added: { pane: number; setData: ReturnType<typeof vi.fn>; createPriceLine: ReturnType<typeof vi.fn> }[] = [];
+  const added: {
+    pane: number;
+    setData: ReturnType<typeof vi.fn>;
+    applyOptions: ReturnType<typeof vi.fn>;
+    createPriceLine: ReturnType<typeof vi.fn>;
+    priceLineApplies: ReturnType<typeof vi.fn>[];
+  }[] = [];
   const removed: unknown[] = [];
   const panes: object[] = [];
   const makePane = (): object => {
@@ -31,8 +38,17 @@ function chartFake() {
       applyOptions: vi.fn((options: { mode?: number }) => priceScaleModes.push({ paneIndex, mode: options.mode })),
     })),
     addSeries: vi.fn((_definition: unknown, _options: unknown, pane = 0) => {
-      const series = { setData: vi.fn(), createPriceLine: vi.fn() };
-      added.push({ pane, ...series });
+      const priceLineApplies: ReturnType<typeof vi.fn>[] = [];
+      const series = {
+        setData: vi.fn(),
+        applyOptions: vi.fn(),
+        createPriceLine: vi.fn(() => {
+          const applyOptions = vi.fn();
+          priceLineApplies.push(applyOptions);
+          return { applyOptions };
+        }),
+      };
+      added.push({ pane, ...series, priceLineApplies });
       return series;
     }),
     removeSeries: vi.fn((series: unknown) => removed.push(series)),
@@ -73,6 +89,30 @@ describe('IndicatorManager', () => {
     manager.dispose();
     expect(fake.removed).toHaveLength(28);
     expect(fake.panes).toHaveLength(1);
+  });
+
+  it('retints existing series and RSI guides in place on setTheme without recreating series', () => {
+    const fake = chartFake();
+    const manager = new IndicatorManager(fake.chart);
+    const configs = DEFAULT_INDICATORS.map((indicator) => ({ ...indicator, enabled: true }));
+    manager.update(configs, bars);
+
+    const entries = [...fake.added];
+    manager.setTheme(PALETTES[1]!);
+
+    expect(fake.added).toEqual(entries);
+    expect(fake.removed).toHaveLength(0);
+    for (const entry of fake.added) {
+      const retinted = entry.applyOptions.mock.calls.length > 0 || entry.setData.mock.calls.length >= 2;
+      expect(retinted).toBe(true);
+    }
+    // The RSI series owns two price lines and both retint with the new guide color.
+    const rsiEntry = fake.added.find((entry) => entry.priceLineApplies.length === 2);
+    expect(rsiEntry).toBeDefined();
+    expect(rsiEntry?.priceLineApplies[0]).toHaveBeenCalledWith({ color: indicatorColorsFor(PALETTES[1]!).guide });
+
+    manager.setTheme(PALETTES[2]!);
+    expect(fake.removed).toHaveLength(0);
   });
 
   it('skips disabled indicators and an RS pane whose benchmark is unavailable', () => {

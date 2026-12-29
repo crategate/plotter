@@ -87,9 +87,6 @@ export function ChartCanvas({ controllerRef }: Props) {
   const syncIndicatorsRef = useRef<() => void>(() => {});
   const barsRef = useRef<Candle[]>([]);
   const loadedRef = useRef<{ symbol: string; timeframe: Timeframe } | null>(null);
-  const benchmarksRef = useRef<Record<string, Candle[]>>({});
-  const pendingBenchmarksRef = useRef(new Set<string>());
-  const benchmarkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const glideCancelRef = useRef<(() => void) | null>(null);
   const chartDisposedRef = useRef(false);
   const canvasFadeTokenRef = useRef(0);
@@ -113,7 +110,6 @@ export function ChartCanvas({ controllerRef }: Props) {
       primitive.setTheme(next);
       indicators.setTheme(next);
       surfaces.setPalette(next);
-      indicators.update(useWorkspaceStore.getState().indicators, barsRef.current);
     };
     const animateTheme = (target: ChartPalette) => {
       if (themeRaf !== null) cancelAnimationFrame(themeRaf);
@@ -183,44 +179,16 @@ export function ChartCanvas({ controllerRef }: Props) {
     controller.setBars(barsRef.current);
     interactionRef.current = controller;
     controllerRef.current = controller;
-    // The lock-in reward: a soft bottom-to-top breath on ONLY the pane it happened on.
+    // The lock-in reward: a soft bottom-to-top breath on the main pane.
     const onPlacementPulse = (event: Event): void => {
-      const detail = (event as CustomEvent<PlacementPulseDetail>).detail;
-      const target = event.currentTarget instanceof HTMLElement ? event.currentTarget : interactionElement;
-      const paneIndex = chart.panes().findIndex((pane) => (typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null) === target);
-      surfaces.placementBreath(paneIndex >= 0 ? paneIndex : 0, detail.final);
+      surfaces.placementBreath(0, (event as CustomEvent<PlacementPulseDetail>).detail.final);
     };
     interactionElement.addEventListener('plotter:placement-pulse', onPlacementPulse);
 
-    let disposed = false;
-    const benchmarkIsCurrent = (benchmark: string) => useWorkspaceStore.getState().indicators.some((config) =>
-      config.kind === 'relative_strength' && config.enabled && config.benchmark === benchmark,
-    );
-    const loadBenchmarks = () => {
-      benchmarkTimerRef.current = null;
-      const current = loadedRef.current;
-      if (current === null) return;
-      for (const config of useWorkspaceStore.getState().indicators) {
-        if (config.kind !== 'relative_strength' || !config.enabled || config.benchmark.length === 0 || benchmarksRef.current[config.benchmark] !== undefined || pendingBenchmarksRef.current.has(config.benchmark)) continue;
-        const benchmark = config.benchmark;
-        pendingBenchmarksRef.current.add(benchmark);
-        void datafeed.getBars(benchmark, current.timeframe).then((benchmarkBars) => {
-          benchmarksRef.current[benchmark] = benchmarkBars;
-          if (!disposed) {
-            indicators.update(useWorkspaceStore.getState().indicators, barsRef.current);
-            if (benchmarkIsCurrent(benchmark)) setError(null);
-          }
-        }).catch((reason: unknown) => {
-          if (!disposed && benchmarkIsCurrent(benchmark)) setError(`Could not load ${benchmark} benchmark: ${reason instanceof Error ? reason.message : 'request failed'}`);
-        }).finally(() => pendingBenchmarksRef.current.delete(benchmark));
-      }
-    };
     const syncIndicators = () => {
       indicators.update(useWorkspaceStore.getState().indicators, barsRef.current);
       applyScaleModes();
       bindPaneHover();
-      if (benchmarkTimerRef.current !== null) clearTimeout(benchmarkTimerRef.current);
-      benchmarkTimerRef.current = setTimeout(loadBenchmarks, 250);
     };
     syncIndicatorsRef.current = syncIndicators;
 
@@ -257,11 +225,9 @@ export function ChartCanvas({ controllerRef }: Props) {
     });
 
     return () => {
-      disposed = true;
       chartDisposedRef.current = true;
       useWorkspaceStore.getState().setHoveredPane(null);
       if (themeRaf !== null) cancelAnimationFrame(themeRaf);
-      if (benchmarkTimerRef.current !== null) clearTimeout(benchmarkTimerRef.current);
       unsubscribe();
       interactionElement.removeEventListener('plotter:placement-pulse', onPlacementPulse);
       controller.dispose();
@@ -278,8 +244,6 @@ export function ChartCanvas({ controllerRef }: Props) {
       interactionRef.current = null;
       barsRef.current = [];
       loadedRef.current = null;
-      benchmarksRef.current = {};
-      pendingBenchmarksRef.current.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -297,10 +261,6 @@ export function ChartCanvas({ controllerRef }: Props) {
     const sameSymbolSwitch = loadedRef.current?.symbol === symbol && barsRef.current.length > 0;
     glideCancelRef.current?.();
     glideCancelRef.current = null;
-    if (benchmarkTimerRef.current !== null) clearTimeout(benchmarkTimerRef.current);
-    benchmarksRef.current = {};
-    pendingBenchmarksRef.current.clear();
-
     setLoading(true);
     setError(null);
     void datafeed.getBars(symbol, timeframe).then((loadedBars) => {

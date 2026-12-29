@@ -3,6 +3,7 @@ import {
   LineSeries,
   type IChartApi,
   type IPaneApi,
+  type IPriceLine,
   type ISeriesApi,
   type LineData,
   type LineWidth,
@@ -23,6 +24,8 @@ import { PANE_INDICATORS, type IndicatorConfig, type PaneIndicatorKind } from '.
 import { MOTION } from '../motion';
 import type { Candle } from '../../types/market';
 import { indicatorColorsFor, paletteFor, type ChartPalette } from '../../theme/palettes';
+
+type IndicatorColors = ReturnType<typeof indicatorColorsFor>;
 
 type IndicatorSeries = ISeriesApi<'Line'> | ISeriesApi<'Histogram'>;
 type IndicatorLineData = LineData<UTCTimestamp> | WhitespaceData<UTCTimestamp>;
@@ -58,10 +61,11 @@ interface PaneTween {
   done: (() => void) | null;
 }
 
-/** One rendered indicator series and the pane element it lives on. */
+/** One rendered indicator series, the pane it lives on, and its in-place color retint. */
 interface SeriesEntry {
   series: IndicatorSeries;
   pane: IPaneApi<Time>;
+  retint: (colors: IndicatorColors) => void;
 }
 
 /**
@@ -83,9 +87,11 @@ export class IndicatorManager {
   private hasRendered = false;
   constructor(private readonly chart: IChartApi) {}
 
-  /** Retints every indicator line for `palette` on the next update(). */
+  /** Retints live series and guide lines in place — never rebuilds series or panes. */
   setTheme(palette: ChartPalette): void {
     this.palette = palette;
+    const colors = indicatorColorsFor(palette);
+    for (const entry of this.entries) entry.retint(colors);
   }
 
   update(
@@ -132,9 +138,6 @@ export class IndicatorManager {
     // Series on collapsing panes ride the collapse down and go with the pane;
     // everything else is recreated so content always matches the configs.
     this.clearSeriesExcept(new Set(dying.map((entry) => entry.pane)));
-    for (const [kind, pane] of reuse) {
-      if (this.exiting.get(kind) === pane) this.clearSeriesFor(pane); // restored mid-collapse
-    }
     this.removePanes(keepPanes);
 
     if (bars.length === 0) {
@@ -147,7 +150,8 @@ export class IndicatorManager {
     }
 
     const colors = indicatorColorsFor(this.palette);
-    const maColor = (period: number): string => (period <= 21 ? colors.maFast : period <= 55 ? colors.maMid : colors.maSlow);
+    const maColor = (period: number): ((c: IndicatorColors) => string) =>
+      (c) => (period <= 21 ? c.maFast : period <= 55 ? c.maMid : c.maSlow);
 
     for (const config of configs) {
       if (!config.enabled) continue;
@@ -156,13 +160,13 @@ export class IndicatorManager {
           this.line(this.mainPane(), 0, alignedData(bars, calculateSma(bars, config.period)), maColor(config.period));
           break;
         case 'ema':
-          this.line(this.mainPane(), 0, alignedData(bars, calculateEma(bars, config.period)), colors.ema);
+          this.line(this.mainPane(), 0, alignedData(bars, calculateEma(bars, config.period)), (c) => c.ema);
           break;
         case 'bollinger': {
           const values = calculateBollingerBands(bars, config.period, config.deviations);
-          this.line(this.mainPane(), 0, alignedData(bars, values.middle), colors.bbBasis);
-          this.line(this.mainPane(), 0, alignedData(bars, values.upper), colors.bbBand, 1);
-          this.line(this.mainPane(), 0, alignedData(bars, values.lower), colors.bbBand, 1);
+          this.line(this.mainPane(), 0, alignedData(bars, values.middle), (c) => c.bbBasis);
+          this.line(this.mainPane(), 0, alignedData(bars, values.upper), (c) => c.bbBand, 1);
+          this.line(this.mainPane(), 0, alignedData(bars, values.lower), (c) => c.bbBand, 1);
           break;
         }
       }
@@ -217,30 +221,29 @@ export class IndicatorManager {
       switch (config.kind) {
         case 'rsi': {
           const values = calculateRsi(bars, config.period);
-          const series = this.line(pane, paneIndex, alignedData(bars, values), colors.rsi);
-          series.createPriceLine({ price: 30, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
-          series.createPriceLine({ price: 70, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
+          this.line(pane, paneIndex, alignedData(bars, values), (c) => c.rsi, 1, [30, 70]);
           break;
         }
         case 'macd': {
           const values = calculateMacd(bars, config.fastPeriod, config.slowPeriod, config.signalPeriod);
           const histogram = this.chart.addSeries(HistogramSeries, { ...BASE_OPTIONS }, paneIndex);
-          histogram.setData(bars.map((bar, index) => {
+          const histData = (c: IndicatorColors) => bars.map((bar, index) => {
             const value = values.histogram[index];
             return value === null || value === undefined
               ? { time: bar.time }
-              : { time: bar.time, value, color: value >= 0 ? colors.histUp : colors.histDown };
-          }));
-          this.entries.push({ series: histogram, pane });
-          this.line(pane, paneIndex, alignedData(bars, values.macd), colors.macd);
-          this.line(pane, paneIndex, alignedData(bars, values.signal), colors.signal);
+              : { time: bar.time, value, color: value >= 0 ? c.histUp : c.histDown };
+          });
+          histogram.setData(histData(colors));
+          this.entries.push({ series: histogram, pane, retint: (c) => histogram.setData(histData(c)) });
+          this.line(pane, paneIndex, alignedData(bars, values.macd), (c) => c.macd);
+          this.line(pane, paneIndex, alignedData(bars, values.signal), (c) => c.signal);
           break;
         }
         case 'dmi': {
           const values = calculateDmi(bars, config.period);
-          this.line(pane, paneIndex, alignedData(bars, values.plusDi), colors.diPlus);
-          this.line(pane, paneIndex, alignedData(bars, values.minusDi), colors.diMinus);
-          this.line(pane, paneIndex, alignedData(bars, values.adx), colors.adx);
+          this.line(pane, paneIndex, alignedData(bars, values.plusDi), (c) => c.diPlus);
+          this.line(pane, paneIndex, alignedData(bars, values.minusDi), (c) => c.diMinus);
+          this.line(pane, paneIndex, alignedData(bars, values.adx), (c) => c.adx);
           break;
         }
         // relative_strength is shelved from the UI and never rendered.
@@ -343,13 +346,24 @@ export class IndicatorManager {
     pane: IPaneApi<Time>,
     paneIndex: number,
     data: IndicatorLineData[],
-    color: string,
+    pick: (colors: IndicatorColors) => string,
     lineWidth: LineWidth = 1,
+    guidePrices: readonly number[] = [],
   ): ISeriesApi<'Line'> {
+    const paletteColors = indicatorColorsFor(this.palette);
     // Clean lines only: no series title, no last-value price tags.
-    const series = this.chart.addSeries(LineSeries, { ...BASE_OPTIONS, color, lineWidth }, paneIndex);
+    const series = this.chart.addSeries(LineSeries, { ...BASE_OPTIONS, color: pick(paletteColors), lineWidth }, paneIndex);
     series.setData(data);
-    this.entries.push({ series, pane });
+    const guides: IPriceLine[] = guidePrices.map((price) =>
+      series.createPriceLine({ price, color: paletteColors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' }));
+    this.entries.push({
+      series,
+      pane,
+      retint: (c) => {
+        series.applyOptions({ color: pick(c) });
+        for (const guide of guides) guide.applyOptions({ color: c.guide });
+      },
+    });
     return series;
   }
 

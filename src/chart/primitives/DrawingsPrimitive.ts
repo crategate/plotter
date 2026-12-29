@@ -390,7 +390,6 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
         selected: false,
         colors: this.colors,
       };
-      this.drawHighlight(frame);
       this.drawAll(list, frame);
     });
     this.drive();
@@ -453,7 +452,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /** Committed drawings with any drag override applied, plus the placement preview on top. */
-  private snapshot(): Drawing[] {
+  private snapshot(): readonly Drawing[] {
+    if (this.overrides.size === 0 && this.pending === null) return this.drawings;
     const list = this.drawings.map((drawing) => {
       const override = this.overrides.get(drawing.id);
       if (override === undefined) return drawing;
