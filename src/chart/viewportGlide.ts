@@ -23,6 +23,8 @@ const MAX_RESTING_BARS = 220;
 export const RIGHT_OFFSET_BARS = 5;
 /** Price-range multiplier for the midpoint of a Y-compress swap (squashes candles into a thin band). */
 export const Y_COMPRESS_FACTOR = 9;
+/** Canvas opacity at peak Y compression (dims into the squashed line, back to 1 on expand). */
+export const PEAK_COMPRESS_OPACITY = 0.32;
 
 /** Bar count for the resting view: fills the pane at RESTING_BAR_SPACING_PX, clamped. */
 export function restingBarCount(widthPx: number): number {
@@ -113,6 +115,18 @@ export function swapZoomStep(
   if (elapsedMs >= outMs + inMs) return null;
   if (elapsedMs < outMs) return { phase: 'out', eased: easeInOutCubic(Math.min(1, Math.max(0, elapsedMs / outMs))) };
   return { phase: 'in', eased: easeInOutCubic(Math.min(1, Math.max(0, (elapsedMs - outMs) / inMs))) };
+}
+
+/**
+ * Opacity trick for the Y-compress swap: 1 -> PEAK during squash-out and
+ * PEAK -> 1 during expand-in, continuous at the swap instant (both = PEAK)
+ * so the series never click between opacity levels.
+ */
+export function swapCanvasOpacity(state: { phase: 'out' | 'in'; eased: number }): number {
+  const t = Math.min(1, Math.max(0, state.eased));
+  return state.phase === 'out'
+    ? 1 - (1 - PEAK_COMPRESS_OPACITY) * t
+    : PEAK_COMPRESS_OPACITY + (1 - PEAK_COMPRESS_OPACITY) * t;
 }
 
 /** Linear blend of two price ranges at eased progress. */

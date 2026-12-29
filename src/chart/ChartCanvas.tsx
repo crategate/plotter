@@ -9,7 +9,7 @@ import { PlacementFx } from './placementFx';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
-import { easeInOutCubic, expandPriceRange, glidePriceRange, restingRange, swapZoomStep, Y_COMPRESS_FACTOR, type PriceRange } from './viewportGlide';
+import { easeInOutCubic, expandPriceRange, glidePriceRange, restingRange, swapCanvasOpacity, swapZoomStep, Y_COMPRESS_FACTOR, type PriceRange } from './viewportGlide';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
 interface Props {
@@ -90,6 +90,7 @@ export function ChartCanvas({ controllerRef }: Props) {
   const benchmarkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const glideCancelRef = useRef<(() => void) | null>(null);
   const chartDisposedRef = useRef(false);
+  const canvasFadeTokenRef = useRef(0);
 
   // Chart instance, primitive, controller: created once per mount.
   useEffect(() => {
@@ -328,6 +329,30 @@ export function ChartCanvas({ controllerRef }: Props) {
       const targetLogical = restingRange(loadedBars, widthPx);
       let inPlans: Array<{ scale: IPriceScaleApi; plan: { start: PriceRange; target: PriceRange } }> | null = null;
 
+      // Opacity trick on the series canvases (candles + overlays + indicators):
+      // dim into the squashed line, then brighten back to full on expansion.
+      // A CSS transition covers interruptions so even land() fades, never snaps.
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const seriesCanvases = chart.panes().flatMap((pane) => {
+        const el = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
+        return el !== null && el !== undefined ? Array.from(el.querySelectorAll('canvas')) : [];
+      });
+      for (const canvas of seriesCanvases) {
+        canvas.style.transition = reduceMotion ? 'none' : 'opacity 80ms linear';
+      }
+      canvasFadeTokenRef.current += 1;
+      const restoreCanvasOpacity = () => {
+        const token = ++canvasFadeTokenRef.current;
+        for (const canvas of seriesCanvases) canvas.style.opacity = '1';
+        setTimeout(() => {
+          if (chartDisposedRef.current || canvasFadeTokenRef.current !== token) return;
+          for (const canvas of seriesCanvases) {
+            canvas.style.transition = '';
+            canvas.style.opacity = '';
+          }
+        }, 180);
+      };
+
       const performSwap = () => {
         if (inPlans !== null) return;
         swap();
@@ -345,6 +370,7 @@ export function ChartCanvas({ controllerRef }: Props) {
         }
         inPlans = result;
         flushDraw();
+        indicatorsRef.current?.refreshLegend();
       };
 
       let raf = 0;
@@ -371,7 +397,11 @@ export function ChartCanvas({ controllerRef }: Props) {
         timeScale.setVisibleLogicalRange(targetLogical as never);
         for (const g of inPlans ?? []) g.scale.setVisibleRange(g.plan.target);
         cleanup();
-        if (!chartDisposedRef.current) flushDraw();
+        if (!chartDisposedRef.current) {
+          flushDraw();
+          indicatorsRef.current?.refreshLegend();
+        }
+        restoreCanvasOpacity();
       };
       // A user gesture mid-swap jumps straight to the new candles, expanded.
       const settle = () => land();
@@ -386,6 +416,7 @@ export function ChartCanvas({ controllerRef }: Props) {
           container.removeEventListener('wheel', settle);
         }
         if (!chartDisposedRef.current) restoreAutoScale();
+        if (!chartDisposedRef.current) restoreCanvasOpacity();
         glideCancelRef.current = null;
       };
       glideCancelRef.current = cancel;
@@ -405,6 +436,11 @@ export function ChartCanvas({ controllerRef }: Props) {
           if (inPlans === null) performSwap();
           for (const g of inPlans ?? []) g.scale.setVisibleRange(glidePriceRange(g.plan, state.eased));
         }
+        if (!reduceMotion) {
+          const alpha = swapCanvasOpacity(state).toFixed(3);
+          for (const canvas of seriesCanvases) canvas.style.opacity = alpha;
+        }
+        indicatorsRef.current?.refreshLegend();
         if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(step);
         else timer = setTimeout(step, TICK_MS);
       };

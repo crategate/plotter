@@ -80,8 +80,9 @@ export class IndicatorManager {
   private tweens: PaneTween[] = [];
   /** The first update places panes at full size; only later toggles animate. */
   private hasRendered = false;
-  /** Sticky left-edge value labels; inert until a container is attached. */
+  /** Left-edge on-line value badges; inert until a container is attached. */
   private readonly legend = new IndicatorLegend();
+  private legendUnsubscribe: (() => void) | null = null;
   private focusedPane: number | null = null;
 
   constructor(private readonly chart: IChartApi) {}
@@ -89,6 +90,19 @@ export class IndicatorManager {
   /** Binds the left-edge legend to the chart container (no-op without a DOM). */
   attachLegend(container: HTMLElement): void {
     this.legend.attach(container);
+    const timeScale = typeof this.chart.timeScale === 'function' ? this.chart.timeScale() : null;
+    if (timeScale !== null && typeof timeScale.subscribeVisibleLogicalRangeChange === 'function') {
+      const onRange = () => this.refreshLegend();
+      timeScale.subscribeVisibleLogicalRangeChange(onRange);
+      this.legendUnsubscribe = () => timeScale.unsubscribeVisibleLogicalRangeChange(onRange);
+    }
+  }
+
+  /** Re-reads edge values and repositions west labels on their lines (called per frame during swaps). */
+  refreshLegend(): void {
+    const timeScale = typeof this.chart.timeScale === 'function' ? this.chart.timeScale() : null;
+    const range = timeScale !== null && typeof timeScale.getVisibleLogicalRange === 'function' ? timeScale.getVisibleLogicalRange() : null;
+    this.legend.updatePositions(range !== null ? Number(range.from) : undefined);
   }
 
   /** Moves the focus border on the legend to `paneIndex` (null clears). */
@@ -158,7 +172,7 @@ export class IndicatorManager {
       this.removePanes(new Set());
       this.paneByKind.clear();
       this.exiting.clear();
-      this.legend.set([], new Map());
+      this.legend.set([], 0);
       this.hasRendered = true;
       return;
     }
@@ -166,51 +180,44 @@ export class IndicatorManager {
     const colors = indicatorColorsFor(this.palette);
     const maColor = (period: number): string => (period <= 21 ? colors.maFast : period <= 55 ? colors.maMid : colors.maSlow);
 
-    // Left-edge legend: last value of every enabled series, numbers only, colored.
+    // Left-edge west labels: one badge per series, placed on its line at the left edge.
     const legendPanes = new Map<number, LegendLine[]>();
-    const legendLine = (paneIndex: number, value: number | null, color: string): void => {
-      if (value === null) return;
+    const leftLogical = (() => {
+      const timeScale = typeof this.chart.timeScale === 'function' ? this.chart.timeScale() : null;
+      const range = timeScale !== null && typeof timeScale.getVisibleLogicalRange === 'function' ? timeScale.getVisibleLogicalRange() : null;
+      return range !== null ? Number(range.from) : bars.length - 1;
+    })();
+    const legendLine = (paneIndex: number, series: LegendLine['series'], values: readonly (number | null)[], color: string): void => {
+      if (values.length === 0) return;
       const lines = legendPanes.get(paneIndex) ?? [];
-      lines.push({ text: Math.abs(value) >= 1000 ? value.toFixed(0) : value.toFixed(2), color });
+      lines.push({ series, values, color });
       legendPanes.set(paneIndex, lines);
     };
-    const lastOf = (values: readonly (number | null)[]): number | null => {
-      for (let index = values.length - 1; index >= 0; index--) {
-        const value = values[index];
-        if (value !== null && value !== undefined) return value;
-      }
-      return null;
-    };
+
 
     for (const config of configs) {
       if (!config.enabled) continue;
       switch (config.kind) {
         case 'sma': {
           const values = calculateSma(bars, config.period);
-          this.line(this.mainPane(), 0, alignedData(bars, values), maColor(config.period));
-          legendLine(0, lastOf(values), maColor(config.period));
+          const series = this.line(this.mainPane(), 0, alignedData(bars, values), maColor(config.period));
+          legendLine(0, series, values, maColor(config.period));
           break;
         }
         case 'ema': {
           const values = calculateEma(bars, config.period);
-          this.line(this.mainPane(), 0, alignedData(bars, values), colors.ema);
-          legendLine(0, lastOf(values), colors.ema);
+          const series = this.line(this.mainPane(), 0, alignedData(bars, values), colors.ema);
+          legendLine(0, series, values, colors.ema);
           break;
         }
         case 'bollinger': {
           const values = calculateBollingerBands(bars, config.period, config.deviations);
-          this.line(this.mainPane(), 0, alignedData(bars, values.middle), colors.bbBasis);
-          this.line(this.mainPane(), 0, alignedData(bars, values.upper), colors.bbBand, 1);
-          this.line(this.mainPane(), 0, alignedData(bars, values.lower), colors.bbBand, 1);
-          // One compact line: basis upper lower, all in the band color.
-          const last = lastOf(values.middle);
-          if (last !== null) {
-            legendLine(0, last, colors.bbBasis);
-            const upper = lastOf(values.upper);
-            const lower = lastOf(values.lower);
-            const lines = legendPanes.get(0)!;
-            lines[lines.length - 1] = { text: `${last.toFixed(2)} ${upper?.toFixed(2) ?? '–'} ${lower?.toFixed(2) ?? '–'}`, color: colors.bbBasis };
-          }
+          const basisSeries = this.line(this.mainPane(), 0, alignedData(bars, values.middle), colors.bbBasis);
+          const upperSeries = this.line(this.mainPane(), 0, alignedData(bars, values.upper), colors.bbBand, 1);
+          const lowerSeries = this.line(this.mainPane(), 0, alignedData(bars, values.lower), colors.bbBand, 1);
+          legendLine(0, upperSeries, values.upper, colors.bbBand);
+          legendLine(0, basisSeries, values.middle, colors.bbBasis);
+          legendLine(0, lowerSeries, values.lower, colors.bbBand);
           break;
         }
       }
@@ -261,7 +268,7 @@ export class IndicatorManager {
         case 'rsi': {
           const values = calculateRsi(bars, config.period);
           const series = this.line(pane, paneIndex, alignedData(bars, values), colors.rsi);
-          legendLine(paneIndex, lastOf(values), colors.rsi);
+          legendLine(paneIndex, series, values, colors.rsi);
           series.createPriceLine({ price: 30, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
           series.createPriceLine({ price: 70, color: colors.guide, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' });
           break;
@@ -276,21 +283,21 @@ export class IndicatorManager {
               : { time: bar.time, value, color: value >= 0 ? colors.histUp : colors.histDown };
           }));
           this.entries.push({ series: histogram, pane });
-          this.line(pane, paneIndex, alignedData(bars, values.macd), colors.macd);
-          this.line(pane, paneIndex, alignedData(bars, values.signal), colors.signal);
-          legendLine(paneIndex, lastOf(values.histogram), (lastOf(values.histogram) ?? 0) >= 0 ? colors.histUp : colors.histDown);
-          legendLine(paneIndex, lastOf(values.macd), colors.macd);
-          legendLine(paneIndex, lastOf(values.signal), colors.signal);
+          const macdSeries = this.line(pane, paneIndex, alignedData(bars, values.macd), colors.macd);
+          const signalSeries = this.line(pane, paneIndex, alignedData(bars, values.signal), colors.signal);
+          legendLine(paneIndex, histogram, values.histogram, colors.macd);
+          legendLine(paneIndex, macdSeries, values.macd, colors.macd);
+          legendLine(paneIndex, signalSeries, values.signal, colors.signal);
           break;
         }
         case 'dmi': {
           const values = calculateDmi(bars, config.period);
-          this.line(pane, paneIndex, alignedData(bars, values.plusDi), colors.diPlus);
-          this.line(pane, paneIndex, alignedData(bars, values.minusDi), colors.diMinus);
-          this.line(pane, paneIndex, alignedData(bars, values.adx), colors.adx);
-          legendLine(paneIndex, lastOf(values.plusDi), colors.diPlus);
-          legendLine(paneIndex, lastOf(values.minusDi), colors.diMinus);
-          legendLine(paneIndex, lastOf(values.adx), colors.adx);
+          const plusSeries = this.line(pane, paneIndex, alignedData(bars, values.plusDi), colors.diPlus);
+          const minusSeries = this.line(pane, paneIndex, alignedData(bars, values.minusDi), colors.diMinus);
+          const adxSeries = this.line(pane, paneIndex, alignedData(bars, values.adx), colors.adx);
+          legendLine(paneIndex, adxSeries, values.adx, colors.adx);
+          legendLine(paneIndex, plusSeries, values.plusDi, colors.diPlus);
+          legendLine(paneIndex, minusSeries, values.minusDi, colors.diMinus);
           break;
         }
         // relative_strength is shelved from the UI and never rendered.
@@ -312,7 +319,10 @@ export class IndicatorManager {
       const element = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
       elements.set(index, element);
     }
-    this.legend.set([...legendPanes].map(([paneIndex, lines]) => ({ paneIndex, lines })).sort((a, b) => a.paneIndex - b.paneIndex), elements);
+    this.legend.set(
+      [...legendPanes].map(([paneIndex, lines]) => ({ paneIndex, lines, element: elements.get(paneIndex) ?? null })).sort((a, b) => a.paneIndex - b.paneIndex),
+      leftLogical,
+    );
     this.legend.highlight(this.focusedPane, this.palette.accent);
 
     this.hasRendered = true;
@@ -320,6 +330,8 @@ export class IndicatorManager {
 
   dispose(): void {
     this.settle();
+    this.legendUnsubscribe?.();
+    this.legendUnsubscribe = null;
     this.paneByKind.clear();
     this.exiting.clear();
     this.clearSeriesExcept(new Set());

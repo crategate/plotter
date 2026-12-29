@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easeInOutCubic, expandPriceRange, glidePriceRange, glideRange, planTimeframeSwap, restingBarCount, restingRange, swapZoomStep, Y_COMPRESS_FACTOR } from './viewportGlide';
+import { easeInOutCubic, expandPriceRange, glidePriceRange, glideRange, PEAK_COMPRESS_OPACITY, planTimeframeSwap, restingBarCount, restingRange, swapCanvasOpacity, swapZoomStep, Y_COMPRESS_FACTOR } from './viewportGlide';
 import type { Candle } from '../types/market';
 
 function bars(count: number, stepSeconds: number, startTime = 1_700_000_000): Candle[] {
@@ -91,6 +91,20 @@ describe('swapZoomStep', () => {
   it('ends at out+in total duration', () => {
     expect(swapZoomStep(339.9, 140, 200)).not.toBeNull();
     expect(swapZoomStep(340, 140, 200)).toBeNull();
+  });
+});
+
+describe('swapCanvasOpacity', () => {
+  it('dims smoothly from 1 to peak on squash and back to 1 on expand with no snap at the swap', () => {
+    expect(swapCanvasOpacity({ phase: 'out', eased: 0 })).toBe(1);
+    expect(swapCanvasOpacity({ phase: 'out', eased: 1 })).toBeCloseTo(PEAK_COMPRESS_OPACITY, 10);
+    expect(swapCanvasOpacity({ phase: 'in', eased: 0 })).toBeCloseTo(PEAK_COMPRESS_OPACITY, 10);
+    expect(swapCanvasOpacity({ phase: 'in', eased: 1 })).toBe(1);
+    const samples = Array.from({ length: 11 }, (_, i) => i / 10);
+    for (let i = 1; i < samples.length; i++) {
+      expect(swapCanvasOpacity({ phase: 'out', eased: samples[i] })).toBeLessThan(swapCanvasOpacity({ phase: 'out', eased: samples[i - 1] }));
+      expect(swapCanvasOpacity({ phase: 'in', eased: samples[i] })).toBeGreaterThan(swapCanvasOpacity({ phase: 'in', eased: samples[i - 1] }));
+    }
   });
 });
 
