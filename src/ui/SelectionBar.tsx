@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { matchPatterns } from '../drawings/harmonics';
 import { labelChord } from '../hotkeys/keymap';
+import { usePopEntrance } from './usePopEntrance';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { paletteFor } from '../theme/palettes';
 import { type DrawingKind, type DrawingStyle } from '../types/drawing';
@@ -135,6 +136,8 @@ export function SelectionBar() {
     return () => window.removeEventListener('pointerdown', closeOnOutsidePointer);
   }, [panel]);
 
+  usePopEntrance(rootRef, drawing !== undefined);
+
   if (drawing === undefined) return null;
 
   const store = useWorkspaceStore.getState();
@@ -174,7 +177,7 @@ export function SelectionBar() {
         ref={rootRef}
         role="toolbar"
         aria-label="Selected drawing"
-        className="pointer-events-auto relative flex items-center gap-1.5 rounded-md border border-[var(--pl-border)] bg-[var(--pl-panel)]/95 px-2.5 py-1 text-xs text-[var(--pl-text)] shadow-lg backdrop-blur"
+        className="pl-pop pointer-events-auto relative flex items-center gap-1.5 rounded-md border border-[var(--pl-border)] bg-[var(--pl-panel)]/95 px-2.5 py-1 text-xs text-[var(--pl-text)] shadow-lg backdrop-blur"
       >
         <span className="font-medium text-[var(--pl-text)]">{KIND_LABELS[drawing.kind]}</span>
 

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { INDICATOR_LABELS, PANE_INDICATORS, type IndicatorConfig } from '../types/indicator';
 import { Parameters } from './IndicatorMenu';
+import { usePopEntrance } from './usePopEntrance';
 
 /** Which indicator configs live on a chart pane: overlays on the candle pane, one fixed kind per lower pane. */
 export function indicatorsForPane(paneIndex: number, indicators: readonly IndicatorConfig[]): IndicatorConfig[] {
@@ -28,6 +29,7 @@ export function PaneSettingsOverlay() {
   const focused = useWorkspaceStore((state) => state.focusedPaneIndex);
   const indicators = useWorkspaceStore((state) => state.indicators);
   const rootRef = useRef<HTMLDivElement>(null);
+  usePopEntrance(rootRef, open);
 
   const paneIndex = hovered ?? focused;
   const paneIndicators = indicatorsForPane(paneIndex, indicators);
@@ -55,7 +57,7 @@ export function PaneSettingsOverlay() {
       ref={rootRef}
       role="dialog"
       aria-label={`${paneLabel(paneIndex, indicators)} settings`}
-      className="absolute right-3 top-3 z-40 w-[300px] rounded-lg border border-[var(--pl-accent-border)] bg-[var(--pl-panel)] p-2 text-sm shadow-2xl"
+      className="pl-pop absolute right-3 top-3 z-40 w-[300px] rounded-lg border border-[var(--pl-accent-border)] bg-[var(--pl-panel)] p-2 text-sm shadow-2xl"
     >
       <div className="mb-1 flex items-center px-1">
         <span className="text-xs font-medium text-[var(--pl-text)]">{paneLabel(paneIndex, indicators)}</span>

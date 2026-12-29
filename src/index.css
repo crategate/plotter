@@ -23,3 +23,165 @@ body {
   background: var(--pl-bg, #131722);
   color: var(--pl-text, #d1d4dc);
 }
+
+
+/*
+ * ============================================================================
+ * HOLISTIC MOTION & MICRO-SURFACE LAYER
+ * Curves come from applyMotionVars() (src/chart/motion.ts) — CSS and WAAPI share
+ * the exact same cubic-beziers. Key idea: CSS transitions read their timing from
+ * the rule matching AFTER a state change, so base rules carry the calm EXIT
+ * timing while :hover rules carry the blazing LOG-START entrance timing.
+ * ============================================================================
+ */
+
+/* ---------- 1. Toolbar chrome: border bloom, hairline rim, halo, tracking ---- */
+.pl-toolbar button {
+  transition-property: color, background-color, border-color, box-shadow, text-shadow, letter-spacing, transform;
+  transition-duration: 200ms, 200ms, 220ms, 260ms, 260ms, 240ms, 220ms;
+  transition-timing-function: var(--m-poise, ease-in-out), var(--m-poise, ease-in-out), var(--m-poise, ease-in-out),
+    var(--m-poise, ease-in-out), var(--m-poise, ease-in-out), var(--m-poise, ease-in-out), var(--m-poise, ease-in-out);
+  will-change: transform;
+}
+.pl-toolbar button kbd {
+  letter-spacing: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pl-toolbar button:not(:disabled):not(.pl-pop button):hover {
+    transform: translateY(-1px);
+    letter-spacing: 0.018em;
+    border-color: color-mix(in srgb, var(--pl-accent) 48%, var(--pl-border));
+    text-shadow: 0 0 12px color-mix(in srgb, currentColor 34%, transparent);
+    box-shadow:
+      0 8px 22px -12px color-mix(in srgb, var(--pl-accent) 42%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--pl-accent) 12%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--pl-text) 8%, transparent);
+    transition-duration: 130ms, 160ms, 130ms, 150ms, 150ms, 170ms, 150ms;
+    transition-timing-function: var(--m-snap, ease-out), var(--m-snap-soft, ease-out), var(--m-snap, ease-out),
+      var(--m-snap, ease-out), var(--m-snap, ease-out), var(--m-snap-soft, ease-out), var(--m-snap, ease-out);
+  }
+  .pl-toolbar button:not(:disabled):not(.pl-pop button):active {
+    transform: translateY(0) scale(0.97);
+    transition-duration: 80ms;
+    transition-timing-function: var(--m-snap, ease-out);
+  }
+}
+.pl-toolbar button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pl-accent) 45%, transparent), 0 0 18px -4px color-mix(in srgb, var(--pl-accent) 40%, transparent);
+}
+
+/* Quiet, exact controls INSIDE popovers (no glow clutter on settings grids). */
+.pl-pop button {
+  transition-property: background-color, border-color, color, transform;
+  transition-duration: 180ms;
+  transition-timing-function: var(--m-poise, ease-in-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pl-pop button:hover {
+    transform: none;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pl-accent) 22%, transparent);
+  }
+}
+
+/* ---------- 2. Timeframe slots: Swiss tracking bloom + accent underline ------ */
+.pl-tf-btn {
+  transition-property: color, background-color, letter-spacing, text-shadow, box-shadow;
+  transition-duration: 180ms, 200ms, 220ms, 220ms, 240ms;
+  transition-timing-function: var(--m-poise, ease-in-out), var(--m-poise, ease-in-out), var(--m-poise, ease-in-out),
+    var(--m-poise, ease-in-out), var(--m-poise, ease-in-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pl-tf-btn:hover:not(:disabled) {
+    letter-spacing: 0.055em;
+    text-shadow: 0 0 12px color-mix(in srgb, var(--tf-accent, var(--pl-accent)) 48%, transparent);
+    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--tf-accent, var(--pl-accent)) 65%, transparent);
+    transition-duration: 140ms, 160ms, 190ms, 150ms, 180ms;
+    transition-timing-function: var(--m-snap, ease-out), var(--m-snap, ease-out), var(--m-snap-soft, ease-out),
+      var(--m-snap, ease-out), var(--m-snap, ease-out);
+  }
+}
+.pl-tf-btn[data-on='true'] {
+  letter-spacing: 0.03em;
+  text-shadow: 0 0 14px color-mix(in srgb, var(--tf-accent, var(--pl-accent)) 34%, transparent);
+  box-shadow: inset 0 -2px 0 var(--tf-accent, var(--pl-accent));
+}
+
+/* ---------- 3. Watchlist: typographic ticker bloom + tab pills + focus ring --- */
+.pl-wl-row {
+  transition-property: background-color, border-color, box-shadow;
+  transition-duration: 220ms;
+  transition-timing-function: var(--m-poise, ease-in-out);
+}
+.pl-wl-name {
+  transition-property: letter-spacing, text-shadow, transform;
+  transition-duration: 260ms, 260ms, 240ms;
+  transition-timing-function: var(--m-poise, ease-in-out), var(--m-poise, ease-in-out), var(--m-poise, ease-in-out);
+  display: inline-block;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pl-wl-row:hover {
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--pl-accent) 80%, transparent);
+  }
+  .pl-wl-row:hover .pl-wl-name {
+    letter-spacing: 0.035em;
+    transform: translateX(1px);
+    text-shadow: 0 0 11px color-mix(in srgb, var(--pl-accent) 42%, transparent);
+    transition-duration: 170ms, 180ms, 170ms;
+    transition-timing-function: var(--m-snap-soft, ease-out), var(--m-snap-soft, ease-out), var(--m-snap-soft, ease-out);
+  }
+  .pl-wl-tab:hover {
+    letter-spacing: 0.035em;
+  }
+}
+.pl-wl-tab {
+  transition-property: color, background-color, box-shadow, letter-spacing, text-shadow;
+  transition-duration: 200ms;
+  transition-timing-function: var(--m-poise, ease-in-out);
+}
+.pl-wl-tab[aria-selected='true'] {
+  letter-spacing: 0.025em;
+  text-shadow: 0 0 12px color-mix(in srgb, var(--pl-accent) 32%, transparent);
+  box-shadow: 0 2px 10px -4px color-mix(in srgb, var(--pl-accent) 35%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--pl-accent) 20%, transparent);
+}
+.pl-wl-input {
+  transition-property: border-color, box-shadow;
+  transition-duration: 200ms;
+  transition-timing-function: var(--m-poise, ease-in-out);
+}
+.pl-wl-input:focus {
+  border-color: color-mix(in srgb, var(--pl-accent) 65%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pl-accent) 14%, transparent), 0 10px 24px -14px color-mix(in srgb, var(--pl-accent) 38%, transparent);
+  transition-timing-function: var(--m-snap-soft, ease-out);
+  transition-duration: 180ms;
+}
+
+/* ---------- 4. Popovers & form fields: crisp ring on numeric focus ------------ */
+.pl-pop input[type='number'],
+.pl-pop input[type='text'] {
+  transition-property: border-color, box-shadow;
+  transition-duration: 180ms;
+  transition-timing-function: var(--m-poise, ease-in-out);
+}
+.pl-pop input:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--pl-accent) 60%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pl-accent) 13%, transparent);
+  transition-timing-function: var(--m-snap-soft, ease-out);
+}
+
+/* Reduced motion: keep gentle opacity/color fades, drop position & tracking moves. */
+@media (prefers-reduced-motion: reduce) {
+  .pl-toolbar button,
+  .pl-tf-btn,
+  .pl-wl-row,
+  .pl-wl-name,
+  .pl-wl-tab,
+  .pl-wl-input,
+  .pl-pop button {
+    transform: none !important;
+    letter-spacing: normal !important;
+    transition-property: color, background-color, border-color, box-shadow !important;
+    transition-duration: 120ms !important;
+  }
+}

@@ -34,12 +34,13 @@ export function TimeframeBar() {
               key={candidate}
               type="button"
               data-tf={candidate}
+              data-on={candidate === timeframe || undefined}
               disabled={bondLocked}
               title={bondLocked
                 ? 'FRED Treasury yields are published daily'
                 : `${candidate} chart (press ${slot + 1})`}
               onClick={() => useWorkspaceStore.getState().setTimeframe(candidate)}
-              className={`px-2 py-0.5 transition-colors disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'bg-[var(--tf-accent-soft)] font-semibold text-[var(--tf-accent)]' : 'text-[var(--tf-muted)] hover:text-[var(--tf-accent)]'}`}
+              className={`pl-tf-btn px-2 py-0.5 disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'bg-[var(--tf-accent-soft)] font-semibold text-[var(--tf-accent)]' : 'text-[var(--tf-muted)] hover:text-[var(--tf-accent)]'}`}
             >
               {candidate}
             </button>

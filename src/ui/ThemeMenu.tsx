@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { hotkeyLabels } from '../hotkeys/keymap';
 import { useWorkspaceStore } from '../store/workspaceStore';
+import { usePopEntrance } from './usePopEntrance';
 import { PALETTES, paletteFor, type ChartPalette } from '../theme/palettes';
 
 function Swatches({ palette }: { palette: ChartPalette }) {
@@ -18,6 +19,8 @@ function Swatches({ palette }: { palette: ChartPalette }) {
 export function ThemeMenu() {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  usePopEntrance(panelRef, open);
   const themeId = useWorkspaceStore((state) => state.themeId);
   const themeRotation = useWorkspaceStore((state) => state.themeRotation);
   const active = paletteFor(themeId);
@@ -46,7 +49,7 @@ export function ThemeMenu() {
         {active.name}
       </button>
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-2 w-[360px] overflow-y-auto rounded-lg border border-[var(--pl-border)] bg-[var(--pl-panel)] p-2 shadow-2xl">
+        <div ref={panelRef} className="pl-pop absolute left-0 top-full z-50 mt-2 w-[360px] overflow-y-auto rounded-lg border border-[var(--pl-border)] bg-[var(--pl-panel)] p-2 shadow-2xl">
           {PALETTES.map((palette) => (
             <button
               key={palette.id}

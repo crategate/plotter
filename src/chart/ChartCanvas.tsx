@@ -121,7 +121,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       const start = performance.now();
       const step = (now: number) => {
         const t = Math.min(1, (now - start) / 350);
-        applyTheme(mixPalettes(from, target, MOTION.themeGlide.ease(t)));
+        applyTheme(mixPalettes(from, target, MOTION.glide.ease(t)));
         themeRaf = t < 1 ? requestAnimationFrame(step) : null;
       };
       themeRaf = requestAnimationFrame(step);

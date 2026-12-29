@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspaceStore } from '../store/workspaceStore';
+import { usePopEntrance } from './usePopEntrance';
 import { INDICATOR_LABELS, type IndicatorConfig } from '../types/indicator';
 
 function NumberField({ label, value, onChange, step = 1 }: { label: string; value: number; onChange(value: number): void; step?: number }) {
@@ -64,6 +65,8 @@ export function Parameters({ indicator, update }: { indicator: IndicatorConfig; 
 export function IndicatorMenu() {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  usePopEntrance(panelRef, open);
   const indicators = useWorkspaceStore((state) => state.indicators);
   const toggleIndicator = useWorkspaceStore((state) => state.toggleIndicator);
   const updateIndicator = useWorkspaceStore((state) => state.updateIndicator);
@@ -91,7 +94,7 @@ export function IndicatorMenu() {
         Indicators <span className="text-[10px] text-[var(--pl-muted)]">{enabledCount}</span>
       </button>
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-2 max-h-[70vh] w-[390px] overflow-y-auto rounded-lg border border-[var(--pl-border)] bg-[var(--pl-panel)] p-2 shadow-2xl">
+        <div ref={panelRef} className="pl-pop absolute left-0 top-full z-50 mt-2 max-h-[70vh] w-[390px] overflow-y-auto rounded-lg border border-[var(--pl-border)] bg-[var(--pl-panel)] p-2 shadow-2xl">
           <div className="mb-2 flex items-center justify-between px-1">
             <span className="text-xs font-medium text-[var(--pl-text)]">Indicators</span>
             <span className="flex gap-1">

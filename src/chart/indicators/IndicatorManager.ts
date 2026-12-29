@@ -293,8 +293,10 @@ export class IndicatorManager {
     const startedAt = Date.now();
     const step = (): void => {
       const progress = Math.min(1, (Date.now() - startedAt) / PANE_ANIMATION_MS);
-      // Shared ease-in-out cubic-bezier: smooth launch, composed settle.
-      const eased = MOTION.paneResize.ease(progress);
+      // Directional physics: opening surges off the sliver and feathers out;
+      // closing gathers slow, squeezes briskly, then parks at the sliver.
+      const curve = to > from ? MOTION.snap : MOTION.surgePark;
+      const eased = curve.ease(progress);
       pane.setStretchFactor(from + (to - from) * eased);
       if (progress >= 1) {
         this.stopTween(pane);

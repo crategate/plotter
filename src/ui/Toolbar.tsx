@@ -98,7 +98,7 @@ export function Toolbar() {
   );
 
   return (
-    <header className="flex flex-wrap items-center gap-2 border-b border-[var(--pl-border)] bg-[var(--pl-panel)] px-3 py-2 text-sm">
+    <header className="pl-toolbar flex flex-wrap items-center gap-2 border-b border-[var(--pl-border)] bg-[var(--pl-panel)] px-3 py-2 text-sm">
       <span className="mr-2 font-semibold tracking-tight text-[var(--pl-text)]">Plotter</span>
 
       <select

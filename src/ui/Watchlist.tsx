@@ -52,7 +52,12 @@ export function Watchlist() {
             phase === 'closing'
                 ? [{ width: '16rem', offset: 0 }, { width: '0px', offset: 1 }]
                 : [{ width: '0px', offset: 0 }, { width: '16rem', offset: 1 }],
-            { duration: reduced ? 0 : WATCHLIST_ANIMATE_MS, easing: MOTION.drawer.css, fill: phase === 'closing' ? 'forwards' : 'none' },
+            {
+              duration: reduced ? 0 : phase === 'closing' ? 205 : WATCHLIST_ANIMATE_MS,
+              // Open blooms with a fast log-start; close gathers and slips away.
+              easing: phase === 'closing' ? MOTION.drift.css : MOTION.snapSoft.css,
+              fill: phase === 'closing' ? 'forwards' : 'none',
+            },
         );
         animation.finished
             .then(() => setPhase((prev) => (prev === 'opening' ? 'open' : prev === 'closing' ? 'closed' : prev)))
@@ -192,7 +197,7 @@ export function Watchlist() {
         >
             <aside
                 aria-label="Watchlist"
-                className="absolute inset-y-0 right-0 flex w-64 flex-col border-l border-[var(--pl-border)] bg-[var(--pl-panel)] text-xs"
+                className="pl-watchlist absolute inset-y-0 right-0 flex w-64 flex-col border-l border-[var(--pl-border)] bg-[var(--pl-panel)] text-xs"
             >
             <div className="flex items-center justify-between border-b border-[var(--pl-border)] px-3 py-2">
                 <div className="flex items-center gap-1.5">
@@ -222,7 +227,7 @@ export function Watchlist() {
                             role="tab"
                             aria-selected={active}
                             onClick={() => useWorkspaceStore.getState().setWatchlistMode(mode)}
-                            className={`rounded px-1 py-1 text-[11px] font-medium transition-colors ${active
+                            className={`pl-wl-tab rounded px-1 py-1 text-[11px] font-medium ${active
                                     ? 'bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]'
                                     : 'text-[var(--pl-muted)] hover:bg-[var(--pl-panel-hover)] hover:text-[var(--pl-text)]'
                                 }`}
@@ -244,7 +249,7 @@ export function Watchlist() {
                     onKeyDown={onSearchKeyDown}
                     placeholder="+ Add symbol (PLTR, COIN, DOT...)"
                     aria-label="Add symbol to watchlist"
-                    className="w-full rounded border border-[var(--pl-border)] bg-[var(--pl-bg)] px-2 py-1 text-xs text-[var(--pl-text)] placeholder:text-[var(--pl-muted)] focus:border-[var(--pl-accent)] focus:outline-none"
+                    className="pl-wl-input w-full rounded border border-[var(--pl-border)] bg-[var(--pl-bg)] px-2 py-1 text-xs text-[var(--pl-text)] placeholder:text-[var(--pl-muted)] focus:outline-none"
                 />
 
                 {searchFocused && (
@@ -327,13 +332,13 @@ export function Watchlist() {
                                             }
                                         }}
                                         title={info !== undefined ? `${info.symbol} — ${info.name}` : listed}
-                                        className={`group grid cursor-pointer grid-cols-[1fr_auto_auto] items-center gap-2 border-l-2 px-2.5 py-1.5 transition-colors ${selected
+                                        className={`pl-wl-row group grid cursor-pointer grid-cols-[1fr_auto_auto] items-center gap-2 border-l-2 px-2.5 py-1.5 ${selected
                                                 ? 'border-[var(--pl-accent)] bg-[var(--pl-accent-soft)] text-[var(--pl-text)]'
                                                 : 'border-transparent text-[var(--pl-text)] hover:bg-[var(--pl-panel-hover)]'
                                             }`}
                                     >
                                         <div className="flex min-w-0 items-center gap-1.5">
-                                            <span className="truncate font-medium text-[var(--pl-text)]">{listed}</span>
+                                            <span className="pl-wl-name truncate font-medium text-[var(--pl-text)]">{listed}</span>
                                             {count > 0 && (
                                                 <span
                                                     title={`${count} drawing${count === 1 ? '' : 's'}`}

@@ -1,9 +1,9 @@
 /**
- * Shared motion vocabulary — one curve language across canvas rAF tweens, WAAPI
- * and CSS transitions. Every curve eases IN and eases OUT (nonzero start/end
- * acceleration, no overshoot snap): tailored cubic-beziers, never keyword eases.
- *
- * Tone: quiet precision. Surfaces move like weighted paper, not game sprites.
+ * Shared motion vocabulary — one curve language across rAF tweens, WAAPI and CSS.
+ * Curves have deliberately DIFFERENT personalities (never one ease-in-out applied
+ * to everything): logarithmic launch-then-taper, slow wind-up into a surge and a
+ * crisp park, composed S-curves for symmetric morphs, and acceleration exits.
+ * Every CSS cubic-bezier and its JS solver below are the exact same curve.
  */
 
 export interface MotionCurve {
@@ -48,16 +48,36 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Mot
 }
 
 export const MOTION = {
-  /** Focus sweep: deliberate travel — gathers from rest, glides right-to-left, lands softly. */
-  focusWave: cubicBezier(0.45, 0.02, 0.32, 0.98),
-  /** Focus tint: a calm breath of light rather than a switch flipping. */
-  focusTint: cubicBezier(0.4, 0, 0.28, 1),
-  /** Placement breath: rises from the pane's floor, holds a heartbeat, recedes. */
-  placementBreath: cubicBezier(0.42, 0, 0.24, 1),
-  /** Pane resize: smooth sliver-to-surface expansion with zero end-twitch. */
-  paneResize: cubicBezier(0.45, 0, 0.3, 1),
-  /** Theme glide: measured cross-fade across the whole surface. */
-  themeGlide: cubicBezier(0.4, 0, 0.2, 1),
-  /** Drawer (watchlist): unhurried entry, settled stop. */
-  drawer: cubicBezier(0.4, 0, 0.24, 1),
+  /** Logarithmic launch: ~14x initial velocity, long feather-light taper. Hover-ins, instant feedback, pane grow. */
+  snap: cubicBezier(0.06, 0.86, 0.16, 1),
+  /** Softer log launch: immediate response without the drama of full snap. Drawer open, popover bloom. */
+  snapSoft: cubicBezier(0.14, 0.9, 0.24, 1),
+  /** Slow peel -> fast surge -> crisp park (end slope ≈ 0). Tab peek slide-down. */
+  surge: cubicBezier(0.82, 0, 0.12, 1),
+  /** Slower wind-up, hard acceleration, tiny sharp park right on target. Pane collapse. */
+  surgePark: cubicBezier(0.78, 0, 0.14, 0.96),
+  /** Focus sweep: rushes in from the right edge then coasts into a soft landing. */
+  focusSweep: cubicBezier(0.12, 0.88, 0.22, 1),
+  /** Placement breath: gathers weight low, swells upward, settles clean. */
+  placementBreath: cubicBezier(0.75, 0, 0.22, 1),
+  /** Composed S-curve: symmetric on-screen morphs (theme crossfade, unhover settle, tint fade). */
+  glide: cubicBezier(0.42, 0, 0.58, 1),
+  /** Exit acceleration: gathers weight reluctantly, leaves briskly. Drawer close, exits. */
+  drift: cubicBezier(0.5, 0, 0.78, 0),
+  /** Tactile micro-response: border/box-shadow color settle. */
+  poise: cubicBezier(0.22, 0.72, 0.32, 1),
 } as const;
+
+/** Publishes the exact curves as CSS custom properties so CSS and JS never drift apart. */
+export function applyMotionVars(target: HTMLElement): void {
+  const vars: Record<string, string> = {
+    '--m-snap': MOTION.snap.css,
+    '--m-snap-soft': MOTION.snapSoft.css,
+    '--m-surge': MOTION.surge.css,
+    '--m-surge-park': MOTION.surgePark.css,
+    '--m-glide': MOTION.glide.css,
+    '--m-drift': MOTION.drift.css,
+    '--m-poise': MOTION.poise.css,
+  };
+  for (const [name, value] of Object.entries(vars)) target.style.setProperty(name, value);
+}

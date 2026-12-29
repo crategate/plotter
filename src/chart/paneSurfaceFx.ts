@@ -116,12 +116,12 @@ export class PaneSurfaceFx {
         { transform: 'translateX(-8%)', opacity: '1', offset: 0.8 },
         { transform: 'translateX(-100%)', opacity: '0' },
       ],
-      { duration: 580, easing: MOTION.focusWave.css },
+      { duration: 600, easing: MOTION.focusSweep.css },
     );
     // Gentle brightening on the scale itself, never a flash.
     entry.tint.animate(
       [{ opacity: '1' }, { opacity: '0.55' }, { opacity: '1' }],
-      { duration: 420, easing: MOTION.focusTint.css },
+      { duration: 420, easing: MOTION.glide.css },
     );
   }
 
@@ -132,11 +132,11 @@ export class PaneSurfaceFx {
     if (entry === undefined || this.reduceMotion()) return;
     entry.glow.animate(
       [
-        { opacity: '0' },
-        { opacity: final ? '0.62' : '0.42', offset: 0.38 },
-        { opacity: '0' },
+        { opacity: '0', transform: 'scaleY(0.98)' },
+        { opacity: final ? '0.62' : '0.42', transform: 'scaleY(1)', offset: 0.38, easing: MOTION.glide.css },
+        { opacity: '0', transform: 'scaleY(1)' },
       ],
-      { duration: final ? 820 : 560, easing: MOTION.placementBreath.css },
+      { duration: final ? 860 : 620, easing: MOTION.placementBreath.css },
     );
   }
 
@@ -168,7 +168,7 @@ export class PaneSurfaceFx {
       width: '64px',
       backgroundColor: this.tintRgba(TINT_ALPHA),
       opacity: '0',
-      transition: `opacity 240ms ${MOTION.focusTint.css}`,
+      transition: `opacity 220ms ${MOTION.glide.css}`,
       pointerEvents: 'none',
     } satisfies Partial<CSSStyleDeclaration>);
 
@@ -190,7 +190,8 @@ export class PaneSurfaceFx {
       inset: '0',
       opacity: '0',
       background: `linear-gradient(0deg, ${this.accentRgba(0.13)} 0%, ${this.accentRgba(0.05)} 34%, transparent 72%)`,
-      willChange: 'opacity',
+      willChange: 'opacity, transform',
+      transformOrigin: '50% 100%',
       pointerEvents: 'none',
     } satisfies Partial<CSSStyleDeclaration>);
 
