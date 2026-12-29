@@ -21,10 +21,12 @@ const MIN_RESTING_BARS = 40;
 const MAX_RESTING_BARS = 220;
 /** Bars of empty space left of the right edge for projections. The legend moved left, so the chart hugs the right edge. */
 export const RIGHT_OFFSET_BARS = 5;
-/** Price-range multiplier for the midpoint of a Y-compress swap (squashes candles into a thin band). */
+/** Price-range multiplier kept for callers referencing legacy Y compression. */
 export const Y_COMPRESS_FACTOR = 9;
-/** Canvas opacity at peak Y compression (dims into the squashed line, back to 1 on expand). */
-export const PEAK_COMPRESS_OPACITY = 0.32;
+/** Canvas scaleY at peak flatten (rendered candles squash into a ~3.5% horizontal line). */
+export const PEAK_FLATTEN_SCALE = 0.035;
+/** Plot canvas opacity at peak flatten (dims hard into the squashed line, back to 1 on expand). */
+export const PEAK_COMPRESS_OPACITY = 0.1;
 
 /** Bar count for the resting view: fills the pane at RESTING_BAR_SPACING_PX, clamped. */
 export function restingBarCount(widthPx: number): number {
@@ -118,15 +120,40 @@ export function swapZoomStep(
 }
 
 /**
- * Opacity trick for the Y-compress swap: 1 -> PEAK during squash-out and
- * PEAK -> 1 during expand-in, continuous at the swap instant (both = PEAK)
- * so the series never click between opacity levels.
+ * Opacity for the flatten swap: 1 -> PEAK during squash-out and PEAK -> 1 during
+ * expand-in, continuous at the swap instant (both = PEAK). Out drops on a <1 power
+ * curve (front-loaded) so the fade bites early and deep instead of trailing behind
+ * the squash; in brightens briskly off the line so the candles materialize cleanly.
  */
 export function swapCanvasOpacity(state: { phase: 'out' | 'in'; eased: number }): number {
   const t = Math.min(1, Math.max(0, state.eased));
   return state.phase === 'out'
-    ? 1 - (1 - PEAK_COMPRESS_OPACITY) * t
-    : PEAK_COMPRESS_OPACITY + (1 - PEAK_COMPRESS_OPACITY) * t;
+    ? 1 - (1 - PEAK_COMPRESS_OPACITY) * t ** 0.6
+    : PEAK_COMPRESS_OPACITY + (1 - PEAK_COMPRESS_OPACITY) * t ** 0.85;
+}
+
+/**
+ * CSS scaleY for the plot canvases: 1 -> PEAK_FLATTEN_SCALE on out, back to 1 on in.
+ * Pure pixel squash around pane midpoint — price ranges and tick positions never move.
+ */
+export function flattenScaleAt(state: { phase: 'out' | 'in'; eased: number }): number {
+  const t = Math.min(1, Math.max(0, state.eased));
+  return state.phase === 'out'
+    ? 1 - (1 - PEAK_FLATTEN_SCALE) * t
+    : PEAK_FLATTEN_SCALE + (1 - PEAK_FLATTEN_SCALE) * t;
+}
+
+/**
+ * Price-axis label opacity: never moves labels, only fades them. Disappears to 0
+ * early in the squash (by t=0.55 of eased out progress), holds at 0 across the
+ * swap, and fades back in during the second part of the expand once new candles
+ * are settling into their final positions.
+ */
+export function axisLabelOpacity(state: { phase: 'out' | 'in'; eased: number }): number {
+  const t = Math.min(1, Math.max(0, state.eased));
+  return state.phase === 'out'
+    ? Math.max(0, 1 - t / 0.55)
+    : Math.min(1, Math.max(0, (t - 0.2) / 0.8));
 }
 
 /** Linear blend of two price ranges at eased progress. */

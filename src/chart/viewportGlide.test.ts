@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easeInOutCubic, expandPriceRange, glidePriceRange, glideRange, PEAK_COMPRESS_OPACITY, planTimeframeSwap, restingBarCount, restingRange, swapCanvasOpacity, swapZoomStep, Y_COMPRESS_FACTOR } from './viewportGlide';
+import { axisLabelOpacity, easeInOutCubic, expandPriceRange, flattenScaleAt, glidePriceRange, glideRange, PEAK_COMPRESS_OPACITY, PEAK_FLATTEN_SCALE, planTimeframeSwap, restingBarCount, restingRange, swapCanvasOpacity, swapZoomStep, Y_COMPRESS_FACTOR } from './viewportGlide';
 import type { Candle } from '../types/market';
 
 function bars(count: number, stepSeconds: number, startTime = 1_700_000_000): Candle[] {
@@ -105,6 +105,31 @@ describe('swapCanvasOpacity', () => {
       expect(swapCanvasOpacity({ phase: 'out', eased: samples[i] })).toBeLessThan(swapCanvasOpacity({ phase: 'out', eased: samples[i - 1] }));
       expect(swapCanvasOpacity({ phase: 'in', eased: samples[i] })).toBeGreaterThan(swapCanvasOpacity({ phase: 'in', eased: samples[i - 1] }));
     }
+  });
+
+  it('fades deeper and faster than a linear fade (front-loaded drop, dramatic peak dim)', () => {
+    expect(PEAK_COMPRESS_OPACITY).toBeLessThanOrEqual(0.12);
+    expect(swapCanvasOpacity({ phase: 'out', eased: 0.4 })).toBeLessThan(1 - (1 - PEAK_COMPRESS_OPACITY) * 0.4);
+  });
+});
+
+describe('flattenScaleAt and axisLabelOpacity', () => {
+  it('squashes scaleY from 1 to a thin band and back continuously at the swap', () => {
+    expect(flattenScaleAt({ phase: 'out', eased: 0 })).toBe(1);
+    expect(flattenScaleAt({ phase: 'out', eased: 1 })).toBeCloseTo(PEAK_FLATTEN_SCALE, 10);
+    expect(flattenScaleAt({ phase: 'in', eased: 0 })).toBeCloseTo(PEAK_FLATTEN_SCALE, 10);
+    expect(flattenScaleAt({ phase: 'in', eased: 1 })).toBe(1);
+    expect(PEAK_FLATTEN_SCALE).toBeLessThan(0.06);
+  });
+
+  it('never moves axis labels — only fades them to 0 early and back to 1 late', () => {
+    expect(axisLabelOpacity({ phase: 'out', eased: 0 })).toBe(1);
+    expect(axisLabelOpacity({ phase: 'out', eased: 0.6 })).toBe(0);
+    expect(axisLabelOpacity({ phase: 'out', eased: 1 })).toBe(0);
+    expect(axisLabelOpacity({ phase: 'in', eased: 0 })).toBe(0);
+    expect(axisLabelOpacity({ phase: 'in', eased: 0.1 })).toBe(0);
+    expect(axisLabelOpacity({ phase: 'in', eased: 0.6 })).toBeCloseTo(0.5, 10);
+    expect(axisLabelOpacity({ phase: 'in', eased: 1 })).toBe(1);
   });
 });
 

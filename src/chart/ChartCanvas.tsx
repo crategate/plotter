@@ -11,7 +11,7 @@ import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
 import { PaneSurfaceFx } from './paneSurfaceFx';
 import { MOTION } from './motion';
-import { expandPriceRange, glidePriceRange, restingRange, swapCanvasOpacity, swapZoomStep, Y_COMPRESS_FACTOR, type PriceRange } from './viewportGlide';
+import { axisLabelOpacity, easeInOutCubic, flattenScaleAt, PEAK_COMPRESS_OPACITY, PEAK_FLATTEN_SCALE, restingRange, swapCanvasOpacity, swapZoomStep } from './viewportGlide';
 import type { ChartCommands } from '../hotkeys/useHotkeys';
 
 interface Props {
@@ -61,9 +61,66 @@ export function candleThemeOptions(palette: ChartPalette) {
   return { upColor: palette.up, downColor: palette.down, wickUpColor: palette.up, wickDownColor: palette.down, borderVisible: false };
 }
 
-/** Two-beat Y-only timeframe switch: squash Y into a line, swap, expand Y back out. */
-const Y_ZOOM_OUT_MS = 140;
-const Y_ZOOM_IN_MS = 200;
+/** Two-beat Y flatten switch: squash rendered candles into a line, swap, expand back out. */
+const FLATTEN_OUT_MS = 175;
+const FLATTEN_IN_MS = 260;
+
+interface GutterPlan {
+  scale: IPriceScaleApi;
+  originalMin: number;
+  startWidth: number;
+}
+
+/**
+ * Separates plot-body canvases from right-axis canvases. `pane.getHTMLElement()`
+ * is the whole `<tr>` — fading/transforming all its canvases together drags the
+ * axis labels and blows up the side gutter. Plot cells carry inline position:relative.
+ */
+function collectChartCanvases(chart: IChartApi): { plot: HTMLCanvasElement[]; axis: HTMLCanvasElement[] } {
+  const plot = new Set<HTMLCanvasElement>();
+  const axis = new Set<HTMLCanvasElement>();
+  for (const pane of chart.panes()) {
+    const row = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
+    if (row == null) continue;
+    const cells = Array.from(row.children).filter(
+      (cell): cell is HTMLElement => cell instanceof HTMLElement && cell.tagName === 'TD',
+    );
+    for (const cell of cells.filter((c) => c.style.position === 'relative')) {
+      cell.querySelectorAll('canvas').forEach((c) => plot.add(c));
+    }
+    const axisCell = cells.filter((c) => c.style.position !== 'relative').at(-1);
+    axisCell?.querySelectorAll('canvas').forEach((c) => axis.add(c));
+  }
+  return { plot: [...plot], axis: [...axis] };
+}
+
+function applyPlotFrame(canvases: Iterable<HTMLCanvasElement>, scaleY: number, alpha: number): void {
+  const transform = `scaleY(${scaleY.toFixed(4)})`;
+  const opacity = alpha.toFixed(3);
+  for (const canvas of canvases) {
+    canvas.style.transformOrigin = '50% 50%';
+    canvas.style.transform = transform;
+    canvas.style.opacity = opacity;
+    canvas.style.willChange = 'transform, opacity';
+  }
+}
+
+function applyAxisOpacity(canvases: Iterable<HTMLCanvasElement>, alpha: number): void {
+  const opacity = alpha.toFixed(3);
+  for (const canvas of canvases) {
+    canvas.style.opacity = opacity;
+    canvas.style.willChange = 'opacity';
+  }
+}
+
+function resetCanvasStyles(canvases: Iterable<HTMLCanvasElement>): void {
+  for (const canvas of canvases) {
+    canvas.style.transform = '';
+    canvas.style.transformOrigin = '';
+    canvas.style.opacity = '';
+    canvas.style.willChange = '';
+  }
+}
 /** Fallback frame step for environments without requestAnimationFrame. */
 const TICK_MS = 16;
 
@@ -87,9 +144,9 @@ export function ChartCanvas({ controllerRef }: Props) {
   const syncIndicatorsRef = useRef<() => void>(() => {});
   const barsRef = useRef<Candle[]>([]);
   const loadedRef = useRef<{ symbol: string; timeframe: Timeframe } | null>(null);
+  const settledOnceRef = useRef(false);
   const glideCancelRef = useRef<(() => void) | null>(null);
   const chartDisposedRef = useRef(false);
-  const canvasFadeTokenRef = useRef(0);
 
   // Chart instance, primitive, controller: created once per mount.
   useEffect(() => {
@@ -267,9 +324,14 @@ export function ChartCanvas({ controllerRef }: Props) {
     if (chart === null || series === null || container === null) return;
 
     let cancelled = false;
-    // Same-symbol timeframe switches run the Y-compress swap animation; symbol
-    // switches (and initial load) snap straight to the resting view.
-    const sameSymbolSwitch = loadedRef.current?.symbol === symbol && barsRef.current.length > 0;
+    // Two-beat flatten whenever candles are already on screen (timeframe or symbol
+    // switch); on initial load / new instance with an empty chart, bloom straight
+    // from the flattened peak so opening the app plays the same animation.
+    // Only run the two-beat squash-out once a resting view has actually settled.
+    // Before that (initial mount + async workspace hydration replacing the default
+    // symbol), every load blooms straight from the flattened peak so opening a new
+    // instance plays one clean bloom instead of squashing transient first-load bars.
+    const hasPriorBars = settledOnceRef.current;
     glideCancelRef.current?.();
     glideCancelRef.current = null;
     setLoading(true);
@@ -285,95 +347,95 @@ export function ChartCanvas({ controllerRef }: Props) {
         : subDollar
           ? { type: 'price' as const, precision: 4, minMove: 0.0001 }
           : { type: 'price' as const, precision: 2, minMove: 0.01 };
+      const targetLogical = restingRange(loadedBars, container.clientWidth);
       const swap = () => {
         series.applyOptions({ priceFormat });
         series.setData(loadedBars);
         interactionRef.current?.setBars(loadedBars);
         syncIndicatorsRef.current();
+        timeScale.setVisibleLogicalRange(targetLogical as never);
       };
-      const widthPx = container.clientWidth;
       const timeScale = chart.timeScale();
+      const flushDraw = () => { chart.takeScreenshot(false, true); };
       setLoading(false);
-      if (!sameSymbolSwitch) {
+
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduceMotion) {
         swap();
-        timeScale.setVisibleLogicalRange(restingRange(loadedBars, widthPx) as never);
+        flushDraw();
         return;
       }
 
-      // Y-only two-beat swap: squash old candles' price range around its
-      // midpoint into a thin band while X stays put, swap candles + indicators
-      // at peak squash onto the new resting X range, then expand the new
-      // candles from the same squash factor to their exact autoscale target.
-      // Scales with autoscale already off (Shift+wheel) are never touched.
-      // takeScreenshot(includeCrosshair: true) flushes queued time-scale and
-      // autoscale work synchronously via public API inside the same JS task,
-      // so intermediate states are never composited by the browser.
-      const flushDraw = () => { chart.takeScreenshot(false, true); };
-      const scales = chart.panes().map((_, paneIndex) => (paneIndex === 0 ? series.priceScale() : chart.priceScale('right', paneIndex)))
-        .filter((scale) => scale.options().autoScale);
-      const outPlans = scales.flatMap((scale) => {
-        const first = scale.getVisibleRange() as PriceRange | null;
-        if (first === null) return [];
-        scale.setAutoScale(false);
-        scale.setVisibleRange(first);
-        return [{ scale, start: first, peak: expandPriceRange(first, Y_COMPRESS_FACTOR) }];
-      });
-      const parkedScales = outPlans.map((p) => p.scale);
-      const targetLogical = restingRange(loadedBars, widthPx);
-      let inPlans: Array<{ scale: IPriceScaleApi; plan: { start: PriceRange; target: PriceRange } }> | null = null;
-
-      // Opacity trick on the series canvases (candles + overlays + indicators):
-      // dim into the squashed line, then brighten back to full on expansion.
-      // A CSS transition covers interruptions so even land() fades, never snaps.
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const seriesCanvases = chart.panes().flatMap((pane) => {
-        const el = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
-        return el !== null && el !== undefined ? Array.from(el.querySelectorAll('canvas')) : [];
-      });
-      for (const canvas of seriesCanvases) {
-        canvas.style.transition = reduceMotion ? 'none' : 'opacity 80ms linear';
-      }
-      canvasFadeTokenRef.current += 1;
-      const restoreCanvasOpacity = () => {
-        const token = ++canvasFadeTokenRef.current;
-        for (const canvas of seriesCanvases) canvas.style.opacity = '1';
-        setTimeout(() => {
-          if (chartDisposedRef.current || canvasFadeTokenRef.current !== token) return;
-          for (const canvas of seriesCanvases) {
-            canvas.style.transition = '';
-            canvas.style.opacity = '';
-          }
-        }, 180);
-      };
-
-      const performSwap = () => {
-        if (inPlans !== null) return;
-        swap();
-        timeScale.setVisibleLogicalRange(targetLogical as never);
-        for (const scale of parkedScales) scale.setAutoScale(true);
-        flushDraw();
-        const result: Array<{ scale: IPriceScaleApi; plan: { start: PriceRange; target: PriceRange } }> = [];
-        for (const scale of parkedScales) {
-          const targetPrice = scale.getVisibleRange() as PriceRange | null;
-          if (targetPrice === null) continue;
-          const peak = expandPriceRange(targetPrice, Y_COMPRESS_FACTOR);
-          scale.setAutoScale(false);
-          scale.setVisibleRange(peak);
-          result.push({ scale, plan: { start: peak, target: targetPrice } });
+      // Gutter width: pin minimumWidth at the pre-swap width during squash, then
+      // ease minimumWidth back down so max(naturalWidth, minWidth) glides instead
+      // of snapping narrower when the new timeframe's labels need less room.
+      const gutterPlans = new Map<IPriceScaleApi, GutterPlan>();
+      const captureGutters = (): GutterPlan[] => {
+        const result: GutterPlan[] = [];
+        for (let i = 0; i < chart.panes().length; i++) {
+          const scale = chart.priceScale('right', i);
+          result.push({ scale, originalMin: scale.options().minimumWidth, startWidth: scale.width() });
         }
-        inPlans = result;
+        return result;
+      };
+      const preSwapGutters = hasPriorBars ? captureGutters() : [];
+      for (const plan of preSwapGutters) {
+        gutterPlans.set(plan.scale, plan);
+        plan.scale.applyOptions({ minimumWidth: plan.startWidth });
+      }
+
+      const touchedPlot = new Set<HTMLCanvasElement>();
+      const touchedAxis = new Set<HTMLCanvasElement>();
+      const restoreGutters = () => {
+        for (const plan of gutterPlans.values()) plan.scale.applyOptions({ minimumWidth: plan.originalMin });
+      };
+
+      let swapped = false;
+      const performSwap = () => {
+        if (swapped) return;
+        swapped = true;
+        swap();
+        // Apply the flattened Invert styles to every plot/axis canvas (including
+        // newly created indicator panes) BEFORE flushing, inside this same JS task,
+        // so the browser never composites un-flattened Last candles or labels.
+        const sets = collectChartCanvases(chart);
+        sets.plot.forEach((c) => touchedPlot.add(c));
+        sets.axis.forEach((c) => touchedAxis.add(c));
+        applyPlotFrame(sets.plot, PEAK_FLATTEN_SCALE, PEAK_COMPRESS_OPACITY);
+        applyAxisOpacity(sets.axis, 0);
         flushDraw();
       };
+
+      const applyState = (state: { phase: 'out' | 'in'; eased: number }) => {
+        if (state.phase === 'in' && !swapped) performSwap();
+        const sets = collectChartCanvases(chart);
+        sets.plot.forEach((c) => touchedPlot.add(c));
+        sets.axis.forEach((c) => touchedAxis.add(c));
+        applyPlotFrame(sets.plot, flattenScaleAt(state), swapCanvasOpacity(state));
+        applyAxisOpacity(sets.axis, axisLabelOpacity(state));
+        if (state.phase === 'in') {
+          for (const plan of gutterPlans.values()) {
+            const eased = easeInOutCubic(state.eased);
+            plan.scale.applyOptions({ minimumWidth: plan.originalMin + (plan.startWidth - plan.originalMin) * (1 - eased) });
+          }
+        }
+      };
+
+      const clearRun = () => {
+        resetCanvasStyles(touchedPlot);
+        resetCanvasStyles(touchedAxis);
+        restoreGutters();
+      };
+      if (!hasPriorBars) {
+        // Initial mount: commit Last (data + autoscale + logical range) and put
+        // Invert on every canvas synchronously before this task yields to paint.
+        performSwap();
+        applyState({ phase: 'in', eased: 0 });
+      }
 
       let raf = 0;
       let timer: ReturnType<typeof setTimeout> | null = null;
       let listenersOn = false;
-      let autoScaleParked = parkedScales.length > 0;
-      const restoreAutoScale = () => {
-        if (!autoScaleParked) return;
-        autoScaleParked = false;
-        for (const scale of parkedScales) scale.setAutoScale(true);
-      };
       const cleanup = () => {
         if (raf !== 0) cancelAnimationFrame(raf);
         if (timer !== null) clearTimeout(timer);
@@ -381,54 +443,52 @@ export function ChartCanvas({ controllerRef }: Props) {
           container.removeEventListener('pointerdown', settle);
           container.removeEventListener('wheel', settle);
         }
-        if (!chartDisposedRef.current) restoreAutoScale();
         glideCancelRef.current = null;
       };
       const land = () => {
-        if (inPlans === null) performSwap();
+        settledOnceRef.current = true;
+        if (!swapped) {
+          performSwap();
+          flushDraw();
+        }
         timeScale.setVisibleLogicalRange(targetLogical as never);
-        for (const g of inPlans ?? []) g.scale.setVisibleRange(g.plan.target);
+        clearRun();
         cleanup();
         if (!chartDisposedRef.current) flushDraw();
-        restoreCanvasOpacity();
       };
-      // A user gesture mid-swap jumps straight to the new candles, expanded.
       const settle = () => land();
       // Effect supersession / unmount: stop the loop without forcing a stale
-      // data swap onto the next effect, but hand autoscale back so the next
-      // run's autoScale checks still see true.
+      // data swap, leaving canvases and gutter minimums clean for the next run.
       const cancel = () => {
-        if (raf !== 0) cancelAnimationFrame(raf);
-        if (timer !== null) clearTimeout(timer);
-        if (listenersOn) {
-          container.removeEventListener('pointerdown', settle);
-          container.removeEventListener('wheel', settle);
+        if (!settledOnceRef.current) {
+          // Pre-settle startup supersession: hold the flattened peak (never reveal
+          // un-flattened transient candles while the next symbol's bars load).
+          applyPlotFrame(touchedPlot, PEAK_FLATTEN_SCALE, PEAK_COMPRESS_OPACITY);
+          applyAxisOpacity(touchedAxis, 0);
+        } else {
+          clearRun();
         }
-        if (!chartDisposedRef.current) restoreAutoScale();
-        if (!chartDisposedRef.current) restoreCanvasOpacity();
-        glideCancelRef.current = null;
+        cleanup();
       };
       glideCancelRef.current = cancel;
       container.addEventListener('pointerdown', settle);
       container.addEventListener('wheel', settle);
       listenersOn = true;
+
+      const outMs = hasPriorBars ? FLATTEN_OUT_MS : 0;
       const startedAt = performance.now();
       const step = () => {
-        const state = swapZoomStep(performance.now() - startedAt, Y_ZOOM_OUT_MS, Y_ZOOM_IN_MS);
+        const now = performance.now() - startedAt;
+        const state = outMs === 0
+          ? (now >= FLATTEN_IN_MS
+            ? null
+            : { phase: 'in' as const, eased: easeInOutCubic(now / FLATTEN_IN_MS) })
+          : swapZoomStep(now, outMs, FLATTEN_IN_MS);
         if (state === null) {
           land();
           return;
         }
-        if (state.phase === 'out') {
-          for (const p of outPlans) p.scale.setVisibleRange(glidePriceRange({ start: p.start, target: p.peak }, state.eased));
-        } else {
-          if (inPlans === null) performSwap();
-          for (const g of inPlans ?? []) g.scale.setVisibleRange(glidePriceRange(g.plan, state.eased));
-        }
-        if (!reduceMotion) {
-          const alpha = swapCanvasOpacity(state).toFixed(3);
-          for (const canvas of seriesCanvases) canvas.style.opacity = alpha;
-        }
+        applyState(state);
         if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(step);
         else timer = setTimeout(step, TICK_MS);
       };
