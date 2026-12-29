@@ -24,12 +24,12 @@ describe('restingBarCount', () => {
 describe('restingRange', () => {
   it('shows the newest bars with right-edge whitespace for projections', () => {
     const range = restingRange(bars(300, 3600), 800);
-    expect(range).toEqual({ from: 200, to: 312 });
+    expect(range).toEqual({ from: 200, to: 305 });
   });
 
   it('clamps at zero when the bar count is smaller than the resting count', () => {
     const range = restingRange(bars(30, 3600), 800);
-    expect(range).toEqual({ from: 0, to: 42 });
+    expect(range).toEqual({ from: 0, to: 35 });
   });
 });
 

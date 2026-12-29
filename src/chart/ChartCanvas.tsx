@@ -127,7 +127,7 @@ export function ChartCanvas({ controllerRef }: Props) {
     const chart: IChartApi = createChart(container, {
       autoSize: true,
       ...chartThemeOptions(palette),
-      timeScale: { ...chartThemeOptions(palette).timeScale, timeVisible: true, secondsVisible: false, rightOffset: 8 },
+      timeScale: { ...chartThemeOptions(palette).timeScale, timeVisible: true, secondsVisible: false, rightOffset: 4 },
     });
     chartDisposedRef.current = false;
     const series: ISeriesApi<'Candlestick'> = chart.addSeries(CandlestickSeries, candleThemeOptions(palette));
@@ -137,6 +137,27 @@ export function ChartCanvas({ controllerRef }: Props) {
     const primitive = new DrawingsPrimitive();
     const indicators = new IndicatorManager(chart);
     indicatorsRef.current = indicators;
+    indicators.attachLegend(container);
+    // Pane hover feeds the mode-based UX: the pane under the mouse is the one
+    // bare-Ctrl settings target. Pane elements are reused across updates while
+    // their index can shift, so handlers are re-bound with fresh indexes each pass.
+    const hoverHandlers = new WeakMap<HTMLElement, { enter: () => void; leave: () => void }>();
+    const bindPaneHover = () => {
+      for (const [index, pane] of chart.panes().entries()) {
+        const element = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
+        if (element === null) continue;
+        const existing = hoverHandlers.get(element);
+        if (existing !== undefined) {
+          element.removeEventListener('pointerenter', existing.enter);
+          element.removeEventListener('pointerleave', existing.leave);
+        }
+        const enter = () => useWorkspaceStore.getState().setHoveredPane(index);
+        const leave = () => useWorkspaceStore.getState().setHoveredPane(null);
+        element.addEventListener('pointerenter', enter);
+        element.addEventListener('pointerleave', leave);
+        hoverHandlers.set(element, { enter, leave });
+      }
+    };
     series.attachPrimitive(primitive);
     const verticalZoom = new VerticalZoomController(container, chart);
     verticalZoom.attach();
@@ -172,10 +193,18 @@ export function ChartCanvas({ controllerRef }: Props) {
     };
     const syncIndicators = () => {
       indicators.update(useWorkspaceStore.getState().indicators, barsRef.current);
+      bindPaneHover();
       if (benchmarkTimerRef.current !== null) clearTimeout(benchmarkTimerRef.current);
       benchmarkTimerRef.current = setTimeout(loadBenchmarks, 250);
     };
     syncIndicatorsRef.current = syncIndicators;
+
+    // Keyboard pane focus (Ctrl+J/K) mirrors onto the legend's accent border.
+    const syncPaneFocus = () => {
+      const state = useWorkspaceStore.getState();
+      indicators.setFocusedPane(state.hoveredPaneIndex ?? state.focusedPaneIndex);
+    };
+    syncPaneFocus();
 
     // Chart -> canvas sync is a transient store subscription, not a React re-render.
     const syncDrawings = () => primitive.setDrawings(useWorkspaceStore.getState().drawings.filter((d) => d.symbol === useWorkspaceStore.getState().symbol));
@@ -187,6 +216,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       if (state.drawings !== prev.drawings) syncDrawings();
       if (state.selectedDrawingId !== prev.selectedDrawingId) syncSelection();
       if (state.indicators !== prev.indicators) syncIndicators();
+      if (state.focusedPaneIndex !== prev.focusedPaneIndex || state.hoveredPaneIndex !== prev.hoveredPaneIndex) syncPaneFocus();
       if (state.themeId !== prev.themeId) animateTheme(paletteFor(state.themeId));
       if (state.activeTool !== prev.activeTool) {
         if (state.activeTool === 'select') controller.cancel();
@@ -197,6 +227,7 @@ export function ChartCanvas({ controllerRef }: Props) {
     return () => {
       disposed = true;
       chartDisposedRef.current = true;
+      useWorkspaceStore.getState().setHoveredPane(null);
       if (themeRaf !== null) cancelAnimationFrame(themeRaf);
       if (benchmarkTimerRef.current !== null) clearTimeout(benchmarkTimerRef.current);
       unsubscribe();

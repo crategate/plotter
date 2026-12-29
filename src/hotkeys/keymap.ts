@@ -33,6 +33,8 @@ export type HotkeyAction =
   | 'timeframe_5'
   | 'timeframe_6'
   | 'theme_next'
+  | 'pane_focus_next'
+  | 'pane_focus_prev'
   | 'tool_select'
   | 'tool_horizontal_line'
   | 'tool_vertical_line'
@@ -83,6 +85,9 @@ export const DEFAULT_KEYMAP: Keymap = {
   timeframe_5: ['5'],
   timeframe_6: ['6'],
   theme_next: ['Shift+T', 'Alt+Shift+T'],
+  // Pane focus stepping for the mode-based UX (settings target the focused pane).
+  pane_focus_next: ['Ctrl+J'],
+  pane_focus_prev: ['Ctrl+K'],
   tool_select: ['V'],
   tool_horizontal_line: ['Alt+H'],
   tool_vertical_line: ['Alt+V'],
@@ -210,6 +215,7 @@ export type HotkeyStore = Pick<
   | 'togglePaneIndicator'
   | 'setTimeframe'
   | 'cycleTheme'
+  | 'cyclePaneFocus'
   | 'selectedDrawingId'
   | 'removeDrawing'
   | 'undo'
@@ -286,6 +292,12 @@ export function applyHotkey(
     }
     case 'theme_next':
       store.cycleTheme();
+      return true;
+    case 'pane_focus_next':
+      store.cyclePaneFocus(1);
+      return true;
+    case 'pane_focus_prev':
+      store.cyclePaneFocus(-1);
       return true;
     case 'delete_selected':
       if (store.selectedDrawingId === null) return false;

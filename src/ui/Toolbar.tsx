@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { datafeed } from '../data';
-import { ASSET_CLASS_NAMES, INSTRUMENTS } from '../data/instruments';
+import { ASSET_CLASS_NAMES } from '../data/instruments';
 import { hotkeyLabels, labelChord, type HotkeyAction } from '../hotkeys/keymap';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import type { ToolId } from '../types/drawing';
 import { IndicatorMenu } from './IndicatorMenu';
 import { SymbolLogo } from './SymbolLogo';
 import { ThemeMenu } from './ThemeMenu';
-import { TIMEFRAME_SLOTS, type AssetClass, type SymbolInfo } from '../types/market';
+import type { AssetClass, SymbolInfo } from '../types/market';
 
 interface ToolItem {
   id: ToolId;
@@ -28,7 +28,6 @@ const TOOLS: readonly ToolItem[] = [
   { id: 'harmonic_m', label: 'Harm M', action: 'tool_harmonic_m' },
 ];
 
-const TIMEFRAMES = TIMEFRAME_SLOTS;
 const GROUP_ORDER: readonly AssetClass[] = ['etf', 'stock', 'fx', 'crypto', 'bond'];
 
 /** Primary chord shown on the button face; the full list goes in the tooltip. */
@@ -68,8 +67,6 @@ function Hint() {
 
 export function Toolbar() {
   const symbol = useWorkspaceStore((state) => state.symbol);
-  const timeframe = useWorkspaceStore((state) => state.timeframe);
-  const isBond = INSTRUMENTS.find((instrument) => instrument.symbol === symbol)?.assetClass === 'bond';
   const activeTool = useWorkspaceStore((state) => state.activeTool);
   const magnetMode = useWorkspaceStore((state) => state.magnetMode);
   const watchlistOpen = useWorkspaceStore((state) => state.watchlistOpen);
@@ -120,26 +117,6 @@ export function Toolbar() {
           </optgroup>
         ))}
       </select>
-
-      <div className="flex overflow-hidden rounded border border-[var(--pl-border)]">
-        {TIMEFRAMES.map((candidate, slot) => {
-          const bondLocked = isBond && candidate !== '1D';
-          return (
-            <button
-              key={candidate}
-              type="button"
-              disabled={bondLocked}
-              title={bondLocked
-                ? 'FRED Treasury yields are published daily'
-                : `${candidate} chart (press ${slot + 1})`}
-              onClick={() => useWorkspaceStore.getState().setTimeframe(candidate)}
-              className={`px-2 py-1 disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'bg-[var(--pl-accent-soft)] text-[var(--pl-accent)]' : 'text-[var(--pl-muted)] hover:text-[var(--pl-text)]'}`}
-            >
-              {candidate}
-            </button>
-          );
-        })}
-      </div>
 
       <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />
 

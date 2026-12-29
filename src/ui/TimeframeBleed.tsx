@@ -14,8 +14,8 @@ import {
 } from './timeframeBleedPlan';
 
 function findTimeframeButton(timeframe: Timeframe): HTMLButtonElement | null {
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('header button')) {
-    if (btn.textContent?.trim() === timeframe) return btn;
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-tf]')) {
+    if (btn.dataset.tf === timeframe) return btn;
   }
   return null;
 }

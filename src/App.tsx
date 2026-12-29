@@ -7,6 +7,8 @@ import { createWorkspaceRepository } from './storage';
 import { bindWorkspacePersistence } from './storage/persistWorkspace';
 import { useWorkspaceStore } from './store/workspaceStore';
 import { SelectionBar } from './ui/SelectionBar';
+import { PaneSettingsOverlay } from './ui/PaneSettingsOverlay';
+import { TimeframeBar } from './ui/TimeframeBar';
 import { useSymbolFavicon } from './ui/SymbolLogo';
 import { TimeframeBleed } from './ui/TimeframeBleed';
 import { Toolbar } from './ui/Toolbar';
@@ -68,9 +70,13 @@ export default function App() {
       <Toolbar />
       <TimeframeBleed />
       <div className="flex min-h-0 flex-1">
-        <main className="relative min-h-0 min-w-0 flex-1">
-          <SelectionBar />
-          <ChartCanvas controllerRef={controllerRef} />
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <TimeframeBar />
+          <div className="relative min-h-0 min-w-0 flex-1">
+            <SelectionBar />
+            <ChartCanvas controllerRef={controllerRef} />
+            <PaneSettingsOverlay />
+          </div>
         </main>
         <Watchlist />
       </div>

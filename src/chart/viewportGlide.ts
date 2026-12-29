@@ -19,8 +19,8 @@ export interface LogicalRange {
 const RESTING_BAR_SPACING_PX = 8;
 const MIN_RESTING_BARS = 40;
 const MAX_RESTING_BARS = 220;
-/** Bars of empty space left of the right edge for projections. */
-export const RIGHT_OFFSET_BARS = 12;
+/** Bars of empty space left of the right edge for projections. The legend moved left, so the chart hugs the right edge. */
+export const RIGHT_OFFSET_BARS = 5;
 /** Price-range multiplier for the midpoint of a Y-compress swap (squashes candles into a thin band). */
 export const Y_COMPRESS_FACTOR = 9;
 

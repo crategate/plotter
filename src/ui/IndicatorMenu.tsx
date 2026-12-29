@@ -23,7 +23,7 @@ function NumberField({ label, value, onChange, step = 1 }: { label: string; valu
   );
 }
 
-function Parameters({ indicator, update }: { indicator: IndicatorConfig; update(indicator: IndicatorConfig): void }) {
+export function Parameters({ indicator, update }: { indicator: IndicatorConfig; update(indicator: IndicatorConfig): void }) {
   switch (indicator.kind) {
     case 'sma':
     case 'ema':

@@ -369,3 +369,29 @@ describe('hotkey actions', () => {
     expect(store.getState().drawings).toHaveLength(2);
   });
 });
+
+describe('pane focus stepping', () => {
+  it('resolves Ctrl+J / Ctrl+K and cycles within the existing panes, wrapping both ways', () => {
+    expect(resolveHotkey(press('Ctrl+J'))).toBe('pane_focus_next');
+    expect(resolveHotkey(press('Ctrl+K'))).toBe('pane_focus_prev');
+
+    const store = createStore<WorkspaceState>()(createWorkspaceState);
+    const state = () => store.getState();
+    // Defaults enable RSI + DMI: candles + 2 lower panes = 3 focus slots.
+    applyHotkey('pane_focus_next', state(), null);
+    expect(state().focusedPaneIndex).toBe(1);
+    applyHotkey('pane_focus_next', state(), null);
+    expect(state().focusedPaneIndex).toBe(2);
+    applyHotkey('pane_focus_next', state(), null);
+    expect(state().focusedPaneIndex).toBe(0); // wraps forward
+    applyHotkey('pane_focus_prev', state(), null);
+    expect(state().focusedPaneIndex).toBe(2); // wraps backward
+  });
+
+  it('stays on the candle pane when no lower pane is enabled', () => {
+    const store = createStore<WorkspaceState>()(createWorkspaceState);
+    store.setState({ indicators: store.getState().indicators.map((indicator) => ({ ...indicator, enabled: false })) });
+    applyHotkey('pane_focus_next', store.getState(), null);
+    expect(store.getState().focusedPaneIndex).toBe(0);
+  });
+});

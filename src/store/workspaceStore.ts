@@ -20,7 +20,7 @@ import {
 } from '../types/drawing';
 import { DEFAULT_WATCHLIST, INSTRUMENTS } from '../data/instruments';
 import { isWatchlistMode, type WatchlistMode } from '../data/watchlistModes';
-import { DEFAULT_INDICATORS, defaultBenchmarkFor, type IndicatorConfig, type PaneIndicatorKind } from '../types/indicator';
+import { DEFAULT_INDICATORS, defaultBenchmarkFor, PANE_INDICATORS, type IndicatorConfig, type PaneIndicatorKind } from '../types/indicator';
 import { isTimeframe, TIMEFRAME_SECONDS, type Timeframe } from '../types/market';
 import { DEFAULT_THEME_ID, nextThemeId, themeIdForDate } from '../theme/palettes';
 
@@ -84,6 +84,13 @@ export interface WorkspaceState {
   future: Drawing[][];
   clipboard: Clipboard | null;
   persistenceStatus: PersistenceStatus;
+  // Pane focus (mode-based UX): which pane keyboard actions target. Session only.
+  /** Keyboard focus: 0 = candles, then enabled lower panes in fixed order. Defaults to the main pane. */
+  focusedPaneIndex: number;
+  /** Pane under the mouse, overriding keyboard focus while hovering. */
+  hoveredPaneIndex: number | null;
+  /** Whether the focused pane's settings panel is open (bare Ctrl toggles it). */
+  paneSettingsOpen: boolean;
 
   setSymbol(symbol: string): void;
   setTimeframe(timeframe: Timeframe): void;
@@ -133,6 +140,12 @@ export interface WorkspaceState {
   /** Replaces everything that is persisted. Not an undoable change. */
   hydrateWorkspace(data: WorkspaceData): void;
   setPersistenceStatus(status: PersistenceStatus): void;
+  /** Moves keyboard pane focus to an absolute index. */
+  focusPane(index: number): void;
+  /** Steps keyboard pane focus by `direction`, wrapping across the existing panes. */
+  cyclePaneFocus(direction: 1 | -1): void;
+  setHoveredPane(index: number | null): void;
+  setPaneSettingsOpen(open: boolean): void;
 }
 
 const sameAnchors = (a: AnchorPair, b: AnchorPair): boolean =>
@@ -200,6 +213,9 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     future: [],
     clipboard: null,
     persistenceStatus: 'idle',
+    focusedPaneIndex: 0,
+    hoveredPaneIndex: null,
+    paneSettingsOpen: false,
 
     setSymbol: (symbol) => set((state) => {
       const previousClass = INSTRUMENTS.find((instrument) => instrument.symbol === state.symbol)?.assetClass;
@@ -482,6 +498,19 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     },
 
     setPersistenceStatus: (persistenceStatus) => set({ persistenceStatus }),
+
+    focusPane: (focusedPaneIndex) => set({ focusedPaneIndex: Math.max(0, focusedPaneIndex) }),
+
+    /** Chart pane count = candles + enabled lower panes in fixed PANE_INDICATORS order. */
+    cyclePaneFocus: (direction) => set((state) => {
+      const count = 1 + PANE_INDICATORS.filter(({ kind }) => state.indicators.some((config) => config.kind === kind && config.enabled)).length;
+      const next = (state.focusedPaneIndex + direction + count) % count;
+      return { focusedPaneIndex: next, paneSettingsOpen: false };
+    }),
+
+    setHoveredPane: (hoveredPaneIndex) => set({ hoveredPaneIndex }),
+
+    setPaneSettingsOpen: (paneSettingsOpen) => set({ paneSettingsOpen }),
   };
 };
 
