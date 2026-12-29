@@ -43,6 +43,8 @@ function mix(a: string, b: string, ratio: number): string {
 interface SurfaceLayers {
   surface: HTMLDivElement;
   clip: HTMLDivElement;
+  /** Lives over the right price-axis cell, so the tint covers exactly the numbers. */
+  tintHost: HTMLElement;
   tint: HTMLDivElement;
   wave: HTMLDivElement;
   glow: HTMLDivElement;
@@ -72,18 +74,17 @@ export class PaneSurfaceFx {
   sync(): void {
     const panes = this.chart.panes();
     const live = new Set<HTMLElement>();
-    for (const [index, pane] of panes.entries()) {
+    for (const pane of panes) {
       const host = this.hostForPane(pane);
       if (host === null) continue;
       live.add(host);
-      let entry = this.layers.get(host);
-      if (entry === undefined) entry = this.createLayers(host);
-      entry.tint.style.width = `${this.scaleWidth(index)}px`;
+      if (!this.layers.has(host)) this.createLayers(pane, host);
     }
     for (const [element, entry] of this.layers) {
       if (!live.has(element)) {
         entry.surface.remove();
         entry.clip.remove();
+        entry.tint.remove();
         this.layers.delete(element);
       }
     }
@@ -152,7 +153,7 @@ export class PaneSurfaceFx {
     this.layers.clear();
   }
 
-  private createLayers(element: HTMLElement): SurfaceLayers {
+  private createLayers(pane: unknown, host: HTMLElement): SurfaceLayers {
     const surface = document.createElement('div');
     Object.assign(surface.style, {
       position: 'absolute',
@@ -163,18 +164,22 @@ export class PaneSurfaceFx {
       backgroundImage: paneSurfaceGradient(this.palette),
     } satisfies Partial<CSSStyleDeclaration>);
 
+    // The tint goes over the price-axis cell, not the plot body — it must sit
+    // on the numbers, never bleed into the chart area.
+    const tintHost = this.axisHostForPane(pane);
     const tint = document.createElement('div');
     Object.assign(tint.style, {
       position: 'absolute',
-      top: '0',
-      right: '0',
-      bottom: '0',
-      width: '64px',
+      inset: '0',
       backgroundColor: this.tintRgba(TINT_ALPHA),
       opacity: '0',
       transition: `opacity 220ms ${MOTION.glide.css}`,
       pointerEvents: 'none',
     } satisfies Partial<CSSStyleDeclaration>);
+    if (tintHost !== null) {
+      if (getComputedStyle(tintHost).position === 'static') tintHost.style.position = 'relative';
+      tintHost.appendChild(tint);
+    }
 
     const wave = document.createElement('div');
     Object.assign(wave.style, {
@@ -207,18 +212,33 @@ export class PaneSurfaceFx {
       zIndex: '5',
       pointerEvents: 'none',
     } satisfies Partial<CSSStyleDeclaration>);
-    clip.appendChild(tint);
     clip.appendChild(wave);
     clip.appendChild(glow);
 
     // Background sits directly on the pane element at zIndex 0 (under canvases);
     // clip wrapper rides above at zIndex 5 with overflow hidden.
-    element.prepend(surface);
-    element.appendChild(clip);
-    const entry = { surface, clip, tint, wave, glow };
-    this.layers.set(element, entry);
+    host.prepend(surface);
+    host.appendChild(clip);
+    const entry = { surface, clip, tintHost: tintHost ?? host, tint, wave, glow };
+    this.layers.set(host, entry);
     this.setPalette(this.palette);
     return entry;
+  }
+
+  /** The right price-axis cell's canvas host — where the numbers live. */
+  private axisHostForPane(pane: unknown): HTMLElement | null {
+    if (pane === undefined || pane === null || typeof (pane as { getHTMLElement?: unknown }).getHTMLElement !== 'function') return null;
+    const row = (pane as { getHTMLElement(): HTMLElement | null }).getHTMLElement();
+    if (row === null) return null;
+    const cells = Array.from(row.children).filter(
+      (cell): cell is HTMLElement => cell instanceof HTMLElement && cell.tagName === 'TD',
+    );
+    const axisCell = cells.at(-1) ?? null;
+    if (axisCell === null) return null;
+    for (const child of Array.from(axisCell.children)) {
+      if (child instanceof HTMLElement && child.querySelector('canvas') !== null) return child;
+    }
+    return axisCell;
   }
 
   private paneElement(paneIndex: number): HTMLElement | null {
@@ -240,14 +260,6 @@ export class PaneSurfaceFx {
       }
     }
     return null;
-  }
-
-  private scaleWidth(paneIndex: number): number {
-    try {
-      return this.chart.priceScale('right', paneIndex).width() || 64;
-    } catch {
-      return 64;
-    }
   }
 
   private accentRgba(alpha: number): string {

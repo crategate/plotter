@@ -512,7 +512,9 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     cyclePaneFocus: (direction) => set((state) => {
       const count = 1 + PANE_INDICATORS.filter(({ kind }) => state.indicators.some((config) => config.kind === kind && config.enabled)).length;
       const next = (state.focusedPaneIndex + direction + count) % count;
-      return { focusedPaneIndex: next, paneSettingsOpen: false };
+      // Keyboard takes over: drop any mouse hover so the focus feedback lands
+      // on the pane the keys steered to, even with the cursor parked on the chart.
+      return { focusedPaneIndex: next, hoveredPaneIndex: null, paneSettingsOpen: false };
     }),
 
     setHoveredPane: (hoveredPaneIndex) => set({ hoveredPaneIndex }),
