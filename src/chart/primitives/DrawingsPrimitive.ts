@@ -40,7 +40,7 @@ const PENDING_SCOPE = { symbol: '', workspaceId: '', ownerId: '' };
 
 /** Animation durations in ms, mirrored in drawDrawing. */
 const PREVIEW_SLIDE_MS = 220;
-const RATIO_SWELL_MS = 500;
+const RATIO_FADE_MS = 600;
 const LOCK_FLOURISH_MS = 600;
 const CELEBRATE_MS = 750;
 const HIGHLIGHT_MS = 160;
@@ -225,7 +225,15 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       this.anim.lockKey = keys.join('|');
     }
     if (previewLogical !== null && previewLogical !== this.lastPendingSig?.previewLogical) {
-      this.anim.previewFromLogical = this.lastPendingSig?.previewLogical ?? previewLogical;
+      // Chase, don't jump-cut: when updates arrive faster than the slide settles,
+      // start from wherever the preview point currently is on screen.
+      let from = this.lastPendingSig?.previewLogical ?? previewLogical;
+      const age = now - this.anim.previewT0;
+      if (from !== null && this.anim.previewFromLogical !== null && this.anim.previewToLogical !== null && age < PREVIEW_SLIDE_MS) {
+        const t = 1 - (1 - Math.min(1, Math.max(0, age / PREVIEW_SLIDE_MS))) ** 3;
+        from = this.anim.previewFromLogical + (this.anim.previewToLogical - this.anim.previewFromLogical) * t;
+      }
+      this.anim.previewFromLogical = from;
       this.anim.previewToLogical = previewLogical;
       this.anim.previewT0 = now;
     }
@@ -268,7 +276,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     const previewAge = now - this.anim.previewT0;
     return (
       (this.anim.previewToLogical !== null && previewAge < PREVIEW_SLIDE_MS) ||
-      now - this.anim.ratioPulseT0 < RATIO_SWELL_MS ||
+      now - this.anim.ratioPulseT0 < RATIO_FADE_MS ||
       now - this.anim.lockT0 < LOCK_FLOURISH_MS ||
       now - this.celebrateT0 < CELEBRATE_MS ||
       now - this.highlightT0 < HIGHLIGHT_MS

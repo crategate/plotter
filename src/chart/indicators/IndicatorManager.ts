@@ -402,7 +402,7 @@ export class IndicatorManager {
     paneIndex: number,
     data: IndicatorLineData[],
     color: string,
-    lineWidth: LineWidth = 2,
+    lineWidth: LineWidth = 1,
   ): ISeriesApi<'Line'> {
     // No series title: values live on the left-edge legend instead.
     const series = this.chart.addSeries(LineSeries, { ...BASE_OPTIONS, color, lineWidth }, paneIndex);

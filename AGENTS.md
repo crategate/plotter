@@ -16,6 +16,7 @@ Web-first financial charting & drawing app (Vite + React 19 + TypeScript + Tailw
 5. **Verify Library APIs**: Before using a `lightweight-charts` member not already used here, grep `node_modules/lightweight-charts/dist/typings.d.ts`. Do not trust recall of this API.
 6. **Interaction Changes Ship With a Test**: Behaviour under `src/chart/` is tested in Node against the fakes in `src/test/chartFakes.ts`. `pnpm test` stays green.
 7. **License Attribution**: `lightweight-charts` is Apache-2.0 and requires TradingView attribution. The in-chart attribution logo is disabled; the required notice is the small link at the bottom of the Watchlist. Never remove it without putting attribution somewhere else in the UI.
+8. **Nothing Snaps**: every visible value change fades — colors, sizes, opacities, positions animate to their new value, however quickly the timing demands. A change that clicks from one value to another is a bug. Honor `prefers-reduced-motion`.
 
 ## Progressive Disclosure — Read ONLY What Matches Your Task
 | Task Area | File to Read |

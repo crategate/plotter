@@ -5,6 +5,7 @@ import { useWorkspaceStore } from '../store/workspaceStore';
 import { mixPalettes, paneSeparatorFor, paneSeparatorHoverFor, paletteFor, type ChartPalette } from '../theme/palettes';
 import { type Candle, type Timeframe } from '../types/market';
 import { ChartInteractionController } from './interactionController';
+import { PlacementFx } from './placementFx';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { VerticalZoomController } from './verticalZoom';
@@ -110,6 +111,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       primitive.setTheme(next);
       indicators.setTheme(next);
       indicators.update(useWorkspaceStore.getState().indicators, barsRef.current);
+      placementFx.setAccent(next.accent);
     };
     const animateTheme = (target: ChartPalette) => {
       if (themeRaf !== null) cancelAnimationFrame(themeRaf);
@@ -167,6 +169,13 @@ export function ChartCanvas({ controllerRef }: Props) {
     controller.setBars(barsRef.current);
     interactionRef.current = controller;
     controllerRef.current = controller;
+    // The lock-in reward: a subtle background breath on every point the user locks.
+    const placementFx = new PlacementFx(container);
+    const onPlacementPulse = (event: Event): void => {
+      const detail = (event as CustomEvent<{ final?: boolean }>).detail;
+      placementFx.pulse(detail?.final === true);
+    };
+    interactionElement.addEventListener('plotter:placement-pulse', onPlacementPulse);
 
     let disposed = false;
     const benchmarkIsCurrent = (benchmark: string) => useWorkspaceStore.getState().indicators.some((config) =>
@@ -231,6 +240,8 @@ export function ChartCanvas({ controllerRef }: Props) {
       if (themeRaf !== null) cancelAnimationFrame(themeRaf);
       if (benchmarkTimerRef.current !== null) clearTimeout(benchmarkTimerRef.current);
       unsubscribe();
+      interactionElement.removeEventListener('plotter:placement-pulse', onPlacementPulse);
+      placementFx.dispose();
       controller.dispose();
       verticalZoom.dispose();
       indicators.dispose();

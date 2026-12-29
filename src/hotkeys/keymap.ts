@@ -103,7 +103,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   harmonic_right: ['L', 'ArrowRight'],
   harmonic_jump_left: ['Shift+H'],
   harmonic_jump_right: ['Shift+L'],
-  harmonic_commit: [' '],
+  harmonic_commit: ['Space'],
 };
 
 export const TOOL_ACTION_PREFIX = 'tool_';

@@ -20,6 +20,7 @@ import {
 import { barIntervalSeconds, type Candle } from '../types/market';
 import type { WorkspaceState } from '../store/workspaceStore';
 import { shiftAnchors, shiftHarmonicAnchors, type ChartPosition } from './anchors';
+import { dispatchPlacementPulse } from './placementFx';
 import type { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { snapAnglePoint, toPoint, type Point } from './render/geometry';
 
@@ -203,6 +204,7 @@ export class ChartInteractionController {
       this.placement = { kind: state.activeTool, anchors: [first, first] };
       this.lockChart();
       this.primitive.setPending(state.activeTool, this.placement.anchors);
+      dispatchPlacementPulse(this.container, false);
       return;
     }
 
@@ -366,6 +368,7 @@ export class ChartInteractionController {
     this.unlockChart();
     const store = this.store.getState();
     const id = store.addTwoAnchorDrawing(placement.kind, placement.anchors);
+    dispatchPlacementPulse(this.container, true);
     // TradingView workflow: return to select and select the new drawing so it can be adjusted right away.
     store.setActiveTool('select');
     store.selectDrawing(id);
@@ -417,6 +420,7 @@ export class ChartInteractionController {
     const side = harmonicWickSide(placement.kind, placement.placed.length);
     const price = side === 'high' ? bar.high : bar.low;
     placement.placed.push({ time: bar.time, price });
+    dispatchPlacementPulse(this.container, placement.placed.length >= HARMONIC_POINTS.length);
     if (placement.placed.length >= HARMONIC_POINTS.length) {
       const anchors: HarmonicAnchors = {};
       for (const [index, point] of HARMONIC_POINTS.entries()) anchors[point] = placement.placed[index];

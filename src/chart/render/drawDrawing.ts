@@ -21,7 +21,7 @@ const HANDLE_RADIUS = 5;
 const LABEL_FONT = 'ui-sans-serif, system-ui, sans-serif';
 /** Durations for the harmonic placement animations, in ms. Mirrored in DrawingsPrimitive. */
 const PREVIEW_SLIDE_MS = 220;
-const RATIO_SWELL_MS = 500;
+const RATIO_FADE_MS = 600;
 const LOCK_FLOURISH_MS = 600;
 const CELEBRATE_MS = 750;
 
@@ -138,7 +138,9 @@ interface LabelOptions {
   fontSize?: number;
   /** Overrides the label background color for flourishes. */
   background?: string;
-  /** Text opacity multiplier, for pulses. */
+  /** Background opacity (default 0.88), for translucent flourish chips. */
+  bgAlpha?: number;
+  /** Text opacity multiplier. */
   alpha?: number;
   /** Extra letter spacing in CSS pixels, for flourishes. */
   letterSpacing?: number;
@@ -153,10 +155,9 @@ function drawLabel(frame: Frame, text: string, x: number, y: number, align: Canv
   const height = fontSize * 1.36 * scale;
   const width = ctx.measureText(text).width + padX * 2;
   const left = align === 'right' ? x - width : align === 'center' ? x - width / 2 : x;
-  ctx.globalAlpha = 0.88;
+  ctx.globalAlpha = (options.bgAlpha ?? 0.88);
   ctx.fillStyle = options.background ?? frame.colors.labelBackground;
   ctx.fillRect(left, y - height / 2, width, height);
-  ctx.globalAlpha = 1;
   ctx.globalAlpha = options.alpha ?? 1;
   ctx.fillStyle = textColor;
   ctx.textAlign = 'left';
@@ -166,11 +167,30 @@ function drawLabel(frame: Frame, text: string, x: number, y: number, align: Canv
   ctx.globalAlpha = 1;
 }
 
+/** Mixes two hex colors; falls back to `b` when either side is not #rgb/#rrggbb. */
+function mixHex(a: string, b: string, t: number): string {
+  const parse = (hex: string): [number, number, number] | null => {
+    const match = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.exec(hex);
+    if (match === null) return null;
+    const digits = match[1]!;
+    const full = digits.length === 3 ? digits.split('').map((c) => c + c).join('') : digits;
+    return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16)];
+  };
+  const from = parse(a);
+  const to = parse(b);
+  if (from === null || to === null) return b;
+  const channel = (index: number): string =>
+    Math.round(from[index]! + (to[index]! - from[index]!) * t)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${channel(0)}${channel(1)}${channel(2)}`;
+}
+
 function drawAxisLine(drawing: AxisLineDrawing, projected: Projected, frame: Frame): void {
   if (frame.phase !== 'geometry') return;
   const coordinate = drawing.kind === 'horizontal_line' ? projected.y : projected.x;
   if (coordinate === null) return;
-  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.5);
+  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
   stroke(frame, color, width);
   frame.ctx.beginPath();
   if (drawing.kind === 'horizontal_line') {
@@ -188,7 +208,7 @@ function drawTrendline(drawing: TrendlineDrawing, pa: Projected, pb: Projected, 
   const to = toPoint(pb);
   if (frame.phase !== 'geometry' || from === null || to === null) return;
   const [start, end] = lineEndpoints(from, to, drawing.extendLeft, drawing.extendRight, frame.width, frame.height);
-  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.5);
+  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
   stroke(frame, color, width);
   frame.ctx.beginPath();
   frame.ctx.moveTo(start.x, start.y);
@@ -199,7 +219,7 @@ function drawTrendline(drawing: TrendlineDrawing, pa: Projected, pb: Projected, 
 function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: Projected, frame: Frame): void {
   if (pa.y === null || pb.y === null) return;
   const left = Math.max(0, Math.min(pa.x ?? 0, pb.x ?? 0));
-  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.5);
+  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
   if (frame.phase === 'geometry' && pa.x !== null && pb.x !== null) {
     // Band fills default OFF — a translucent wash across the chart reads as fog.
     // Picking a Fill color in the style editor enables them (8% until the slider says otherwise).
@@ -246,7 +266,7 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
 }
 
 function drawFibTimezone(drawing: FibTimezoneDrawing, pa: Projected, pb: Projected, frame: Frame): void {
-  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.25);
+  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
   const textColor = drawing.style?.text ?? frame.colors.label;
   // TradingView baseline connecting anchor 0 and anchor 1 so handles are visibly tied to the interval.
   if (frame.phase === 'geometry' && pa.x !== null && pa.y !== null && pb.x !== null && pb.y !== null) {
@@ -347,7 +367,7 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
   }
 
   const assist = assistHarmonic(drawing.anchors);
-  const { color: strokeColor, width: legWidth } = strokeOf(frame, drawing, frame.colors.harmonic, 1.5);
+  const { color: strokeColor, width: legWidth } = strokeOf(frame, drawing, frame.colors.harmonic, 1);
   const fill = fillOf(drawing, frame.colors.harmonicFill, 0.24);
   const textColor = drawing.style?.text ?? frame.colors.label;
   const anim = frame.preview === true ? frame.anim : undefined;
@@ -461,19 +481,20 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
     const key = `${fromKey}${toKey}`;
     const isLive = placingPoint !== null && (fromKey === placingPoint || toKey === placingPoint);
     const now = anim?.now ?? Number.POSITIVE_INFINITY;
-    // Lock-in boop: the label springs out big, letter-spaced, in the PRZ color on a PRZ chip,
+    // Lock-in boop: the label springs out big, letter-spaced, in the PRZ color on a soft PRZ chip,
     // then eases back with a slight overshoot into its small locked style.
     const lockAge = anim?.lockT0 !== undefined ? now - anim.lockT0 : Number.POSITIVE_INFINITY;
     const locking = anim?.lockKey?.split('|').includes(key) === true && lockAge < LOCK_FLOURISH_MS;
     const lockT = locking ? Math.min(1, Math.max(0, lockAge / LOCK_FLOURISH_MS)) : 1;
     const settled = easeOutBack(lockT);
-    // Live value change: one smooth size swell, no flashing.
-    const swellAge = anim?.ratioPulseT0 !== undefined ? now - anim.ratioPulseT0 : Number.POSITIVE_INFINITY;
-    const swellT = isLive && swellAge < RATIO_SWELL_MS ? swellAge / RATIO_SWELL_MS : 0;
-    drawLabel(frame, value.toFixed(3), (a.x + b.x) / 2, (a.y + b.y) / 2, 'center', locking && lockT < 0.45 ? frame.colors.prz : isLive ? frame.colors.prz : textColor, {
-      fontSize: locking ? Math.max(8, 26 - 13 * settled) : (isLive ? 19 : 13) + 3 * Math.sin(Math.PI * swellT),
+    // Live value change: the color eases from the label color to the PRZ color and back. Size never changes here.
+    const fadeAge = anim?.ratioPulseT0 !== undefined ? now - anim.ratioPulseT0 : Number.POSITIVE_INFINITY;
+    const fadeT = isLive && fadeAge < RATIO_FADE_MS ? easeOutCubic(1 - Math.abs(1 - (2 * fadeAge) / RATIO_FADE_MS)) : 1;
+    drawLabel(frame, value.toFixed(3), (a.x + b.x) / 2, (a.y + b.y) / 2, 'center', locking && lockT < 0.45 ? frame.colors.prz : isLive ? mixHex(textColor, frame.colors.prz, fadeT) : textColor, {
+      fontSize: locking ? Math.max(8, 26 - 13 * settled) : isLive ? 19 : 13,
       letterSpacing: locking ? 5 * (1 - lockT) : undefined,
-      background: locking && lockT < 0.45 ? frame.colors.prz : undefined,
+      background: locking ? frame.colors.prz : undefined,
+      bgAlpha: locking ? 0.3 * (1 - lockT) : undefined,
     });
   }
 
@@ -503,7 +524,7 @@ export function drawDrawing(drawing: Drawing, frame: Frame): void {
     const projected = frame.project.anchor(drawing.anchor);
     drawAxisLine(drawing, projected, frame);
     if (frame.phase === 'geometry' && (frame.selected || frame.hovered === true)) {
-      const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.5);
+      const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
       drawHandles([projected], frame, color, width);
     }
     return;
@@ -529,7 +550,7 @@ export function drawDrawing(drawing: Drawing, frame: Frame): void {
       break;
   }
   if (frame.phase === 'geometry' && (frame.selected || frame.hovered === true)) {
-    const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1.5);
+    const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
     drawHandles([pa, pb], frame, color, width);
   }
 }
