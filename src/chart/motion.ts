@@ -68,16 +68,6 @@ export const MOTION = {
   poise: cubicBezier(0.22, 0.72, 0.32, 1),
 } as const;
 
-/** Publishes the exact curves as CSS custom properties so CSS and JS never drift apart. */
-export function applyMotionVars(target: HTMLElement): void {
-  const vars: Record<string, string> = {
-    '--m-snap': MOTION.snap.css,
-    '--m-snap-soft': MOTION.snapSoft.css,
-    '--m-surge': MOTION.surge.css,
-    '--m-surge-park': MOTION.surgePark.css,
-    '--m-glide': MOTION.glide.css,
-    '--m-drift': MOTION.drift.css,
-    '--m-poise': MOTION.poise.css,
-  };
-  for (const [name, value] of Object.entries(vars)) target.style.setProperty(name, value);
-}
+// CSS `--m-*` custom properties are owned by src/styles/tokens.css (linear()
+// spring tokens with @supports fallbacks). This module owns JS rAF/WAAPI curves
+// for canvas and viewport tweens only — never write inline --m-* overrides.

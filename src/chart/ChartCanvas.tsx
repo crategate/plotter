@@ -2,7 +2,7 @@ import { CandlestickSeries, ColorType, createChart, PriceScaleMode, type IChartA
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { datafeed } from '../data';
 import { useWorkspaceStore } from '../store/workspaceStore';
-import { mixPalettes, paneSeparatorFor, paneSeparatorHoverFor, paletteFor, type ChartPalette } from '../theme/palettes';
+import { applyChromeVars, mixPalettes, paneSeparatorFor, paneSeparatorHoverFor, paletteFor, type ChartPalette } from '../theme/palettes';
 import { type Candle, type Timeframe } from '../types/market';
 import { ChartInteractionController } from './interactionController';
 import type { PlacementPulseDetail } from './interactionController';
@@ -105,6 +105,8 @@ export function ChartCanvas({ controllerRef }: Props) {
     const applyTheme = (next: ChartPalette) => {
       appliedTheme = next;
       container.style.background = next.bg;
+      // DOM chrome shares the exact same tweened palette clock as the canvas.
+      applyChromeVars(document.documentElement, next);
       chart.applyOptions(chartThemeOptions(next));
       series.applyOptions(candleThemeOptions(next));
       primitive.setTheme(next);
@@ -152,8 +154,10 @@ export function ChartCanvas({ controllerRef }: Props) {
     // Pane hover feeds the mode-based UX: the pane under the mouse is the one
     // Ctrl+, settings target. Pane elements are reused across updates while
     // their index can shift, so handlers are re-bound with fresh indexes each pass.
-    // Separator crossings fire a pane's enter too; the Y dead zone makes them a
-    // no-op instead of a false hover on the top pane.
+    // Separator crossings fire a pane's enter AND leave: the Y dead zone skips
+    // the enter, and there is deliberately NO per-pane leave — clearing hover
+    // there would fall back to keyboard focus (pane 0) mid-crossing and fire its
+    // wave. Hover only clears when the pointer leaves the whole chart.
     const SEPARATOR_DEAD_ZONE_PX = 3;
     const paneIndexAtY = (clientY: number): number => {
       const containerTop = container.getBoundingClientRect().top;
@@ -173,26 +177,23 @@ export function ChartCanvas({ controllerRef }: Props) {
       }
       return bestDist <= SEPARATOR_DEAD_ZONE_PX ? -1 : best;
     };
-    const hoverHandlers = new WeakMap<HTMLElement, { enter: (event: PointerEvent) => void; leave: () => void }>();
+    const hoverHandlers = new WeakMap<HTMLElement, (event: PointerEvent) => void>();
     const bindPaneHover = () => {
       surfaces.sync();
       for (const [index, pane] of chart.panes().entries()) {
         const element = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
         if (element === null) continue;
         const existing = hoverHandlers.get(element);
-        if (existing !== undefined) {
-          element.removeEventListener('pointerenter', existing.enter);
-          element.removeEventListener('pointerleave', existing.leave);
-        }
+        if (existing !== undefined) element.removeEventListener('pointerenter', existing);
         const enter = (event: PointerEvent): void => {
           if (paneIndexAtY(event.clientY) >= 0) useWorkspaceStore.getState().setHoveredPane(index);
         };
-        const leave = (): void => useWorkspaceStore.getState().setHoveredPane(null);
         element.addEventListener('pointerenter', enter);
-        element.addEventListener('pointerleave', leave);
-        hoverHandlers.set(element, { enter, leave });
+        hoverHandlers.set(element, enter);
       }
     };
+    const clearHover = (): void => useWorkspaceStore.getState().setHoveredPane(null);
+    container.addEventListener('pointerleave', clearHover);
     series.attachPrimitive(primitive);
     const verticalZoom = new VerticalZoomController(container, chart);
     verticalZoom.attach();
@@ -252,6 +253,7 @@ export function ChartCanvas({ controllerRef }: Props) {
       useWorkspaceStore.getState().setHoveredPane(null);
       if (themeRaf !== null) cancelAnimationFrame(themeRaf);
       unsubscribe();
+      container.removeEventListener('pointerleave', clearHover);
       interactionElement.removeEventListener('plotter:placement-pulse', onPlacementPulse);
       controller.dispose();
       verticalZoom.dispose();

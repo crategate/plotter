@@ -686,9 +686,9 @@ export function drawingColorsFor(palette: ChartPalette): DrawingColors {
 }
 
 /**
- * The app chrome (toolbar, watchlist, menus) is fixed neutral dark on purpose:
- * palettes theme the chart content — background, grid, candles, indicators and
- * drawings — not the web UI.
+ * Legacy reference neutral palette (matches tv-dark). Chrome no longer uses a
+ * fixed palette: `--pl-*` vars follow the active ChartPalette via applyChromeVars
+ * so buttons, toolbars, panels and menus theme alongside the chart.
  */
 export const CHROME = {
   bg: '#131722',
@@ -702,23 +702,31 @@ export const CHROME = {
   down: '#ef5350',
 } as const;
 
-/** Writes the fixed chrome `--pl-*` variables once, at boot. */
-export function applyChromeVars(target: HTMLElement | null): void {
+/**
+ * Writes the DOM chrome `--pl-*` variables from a ChartPalette (also accepts an
+ * interpolated mixPalettes() result during the 350ms theme tween, so canvas and
+ * UI chrome advance on one clock). Also sets `color-scheme` so native controls
+ * (checkboxes, scrollbars) follow dark vs light palettes.
+ */
+export function applyChromeVars(target: HTMLElement | null, palette: ChartPalette): void {
   if (target === null) return;
   const style = target.style;
-  style.setProperty('--pl-bg', CHROME.bg);
-  style.setProperty('--pl-panel', CHROME.panel);
-  style.setProperty('--pl-panel-hover', CHROME.panelHover);
-  style.setProperty('--pl-border', CHROME.border);
-  style.setProperty('--pl-text', CHROME.text);
-  style.setProperty('--pl-muted', CHROME.muted);
-  style.setProperty('--pl-accent', CHROME.accent);
-  style.setProperty('--pl-accent-soft', `color-mix(in srgb, ${CHROME.accent} 16%, transparent)`);
-  style.setProperty('--pl-accent-border', `color-mix(in srgb, ${CHROME.accent} 45%, transparent)`);
-  style.setProperty('--pl-up', CHROME.up);
-  style.setProperty('--pl-up-soft', `color-mix(in srgb, ${CHROME.up} 16%, transparent)`);
-  style.setProperty('--pl-down', CHROME.down);
-  style.setProperty('--pl-down-soft', `color-mix(in srgb, ${CHROME.down} 16%, transparent)`);
+  const accent2 = palette.accent2 ?? palette.accent;
+  style.setProperty('color-scheme', palette.kind);
+  style.setProperty('--pl-bg', palette.bg);
+  style.setProperty('--pl-panel', palette.panel);
+  style.setProperty('--pl-panel-hover', palette.panelHover);
+  style.setProperty('--pl-border', palette.border);
+  style.setProperty('--pl-text', palette.text);
+  style.setProperty('--pl-muted', palette.muted);
+  style.setProperty('--pl-accent', palette.accent);
+  style.setProperty('--pl-accent-2', accent2);
+  style.setProperty('--pl-accent-soft', `color-mix(in oklab, ${palette.accent} 16%, transparent)`);
+  style.setProperty('--pl-accent-border', `color-mix(in oklab, ${palette.accent} 45%, transparent)`);
+  style.setProperty('--pl-up', palette.up);
+  style.setProperty('--pl-up-soft', `color-mix(in oklab, ${palette.up} 16%, transparent)`);
+  style.setProperty('--pl-down', palette.down);
+  style.setProperty('--pl-down-soft', `color-mix(in oklab, ${palette.down} 16%, transparent)`);
 }
 
 /** Canvas drawing colors used before any theme has been applied (also the test default). */

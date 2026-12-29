@@ -4,6 +4,7 @@
  * leak into the stylesheet as unused utility classes.
  */
 @import "tailwindcss" source(".");
+@import "./styles/tokens.css";
 @source "../index.html";
 @source not "./test";
 @source not "./**/*.test.ts";
@@ -28,10 +29,10 @@ body {
 /*
  * ============================================================================
  * HOLISTIC MOTION & MICRO-SURFACE LAYER
- * Curves come from applyMotionVars() (src/chart/motion.ts) — CSS and WAAPI share
- * the exact same cubic-beziers. Key idea: CSS transitions read their timing from
- * the rule matching AFTER a state change, so base rules carry the calm EXIT
- * timing while :hover rules carry the blazing LOG-START entrance timing.
+ * Curves come from src/styles/tokens.css (--m-* linear() spring/feather tokens).
+ * Key idea: CSS transitions read their timing from the rule matching AFTER a
+ * state change, so base rules carry the calm EXIT timing while :hover rules
+ * carry the brisk entrance timing. See DESIGN.md before adding or tuning these.
  * ============================================================================
  */
 
