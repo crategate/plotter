@@ -19,6 +19,12 @@ import type { Projector } from './projector';
 
 const HANDLE_RADIUS = 5;
 const LABEL_FONT = 'ui-sans-serif, system-ui, sans-serif';
+/** Durations for the harmonic placement animations, in ms. */
+const PREVIEW_SLIDE_MS = 130;
+const RATIO_PULSE_MS = 450;
+const LOCK_FLOURISH_MS = 320;
+
+const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
 
 const HARMONIC_LEGS: readonly [HarmonicPoint, HarmonicPoint][] = [
   ['X', 'A'],
@@ -49,8 +55,24 @@ export interface Frame {
   colors: DrawingColors;
   /** True when the cursor hovers this drawing, lighting up its anchor handles like TradingView. */
   hovered?: boolean;
-  /** True while the drawing is still being placed, enabling live PRZ candidate bands for harmonics. */
+  /** True while the drawing is still being placed. */
   preview?: boolean;
+  /** Animation state for the pending harmonic; absent for committed drawings and other kinds. */
+  anim?: HarmonicAnim;
+}
+
+/** Frame-driven harmonic placement animations. Times are `performance.now()` ms. */
+export interface HarmonicAnim {
+  now: number;
+  /** The point being placed slides from the previous candle to the cursor candle. */
+  previewFromLogical?: number;
+  previewToLogical?: number;
+  previewT0?: number;
+  /** The live ratio label pulses whenever its value changes. */
+  ratioPulseT0?: number;
+  /** The freshly locked label flourishes (big, letter-spaced, PRZ color) then settles into its locked style. */
+  lockT0?: number;
+  lockKey?: string;
 }
 
 export function formatPrice(price: number): string {
@@ -101,29 +123,37 @@ function fillOf(drawing: Drawing, kindColor: string, kindAlpha: number): { color
   return { color: style?.fill ?? kindColor, alpha: style?.fillOpacity ?? kindAlpha };
 }
 
-function drawLabel(
-  frame: Frame,
-  text: string,
-  x: number,
-  y: number,
-  align: CanvasTextAlign = 'left',
-  textColor: string = frame.colors.label,
-  fontSize = 11,
-): void {
+interface LabelOptions {
+  /** Font size in CSS pixels (before frame scale). */
+  fontSize?: number;
+  /** Overrides the label background color for flourishes. */
+  background?: string;
+  /** Text opacity multiplier, for pulses. */
+  alpha?: number;
+  /** Extra letter spacing in CSS pixels, for flourishes. */
+  letterSpacing?: number;
+}
+
+function drawLabel(frame: Frame, text: string, x: number, y: number, align: CanvasTextAlign = 'left', textColor: string = frame.colors.label, options: LabelOptions = {}): void {
   const { ctx, scale } = frame;
+  const fontSize = options.fontSize ?? 11;
   ctx.font = `${fontSize * scale}px ${LABEL_FONT}`;
+  if (options.letterSpacing !== undefined && 'letterSpacing' in ctx) ctx.letterSpacing = `${options.letterSpacing * scale}px`;
   const padX = 4 * scale;
   const height = fontSize * 1.36 * scale;
   const width = ctx.measureText(text).width + padX * 2;
   const left = align === 'right' ? x - width : align === 'center' ? x - width / 2 : x;
   ctx.globalAlpha = 0.88;
-  ctx.fillStyle = frame.colors.labelBackground;
+  ctx.fillStyle = options.background ?? frame.colors.labelBackground;
   ctx.fillRect(left, y - height / 2, width, height);
   ctx.globalAlpha = 1;
+  ctx.globalAlpha = options.alpha ?? 1;
   ctx.fillStyle = textColor;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, left + padX, y);
+  if (options.letterSpacing !== undefined && 'letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  ctx.globalAlpha = 1;
 }
 
 function drawAxisLine(drawing: AxisLineDrawing, projected: Projected, frame: Frame): void {
@@ -308,14 +338,30 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
 
   const assist = assistHarmonic(drawing.anchors);
   const { color: strokeColor, width: legWidth } = strokeOf(frame, drawing, frame.colors.harmonic, 1.5);
-  const fill = fillOf(drawing, frame.colors.harmonicFill, 0.16);
+  const fill = fillOf(drawing, frame.colors.harmonicFill, 0.24);
   const textColor = drawing.style?.text ?? frame.colors.label;
+  const anim = frame.preview === true ? frame.anim : undefined;
+  const placingPoint = frame.preview === true ? lastPlacedPoint(drawing.anchors) : null;
   const diagonals: [HarmonicPoint, HarmonicPoint, number | null][] = [
     ['X', 'B', assist.ratios.ab],
     ['A', 'C', assist.ratios.bc],
     ['B', 'D', assist.ratios.cd],
     ['X', 'D', assist.ratios.ad],
   ];
+
+  // The point being placed slides from the previous candle to the cursor candle instead of teleporting.
+  if (
+    placingPoint !== null &&
+    anim?.previewFromLogical !== undefined &&
+    anim.previewToLogical !== undefined &&
+    anim.previewT0 !== undefined &&
+    pts[placingPoint] !== undefined
+  ) {
+    const t = Math.min(1, Math.max(0, (anim.now - anim.previewT0) / PREVIEW_SLIDE_MS));
+    const logical = anim.previewFromLogical + (anim.previewToLogical - anim.previewFromLogical) * easeOutCubic(t);
+    const x = frame.project.xOfLogical(logical);
+    if (x !== null) pts[placingPoint] = { x, y: pts[placingPoint]!.y };
+  }
 
   if (frame.phase === 'geometry') {
     // Shaded XAB and BCD triangles (TradingView XABCD signature fill).
@@ -337,7 +383,7 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
 
     // Dashed ratio diagonals (XB, AC, BD, XD).
     frame.ctx.setLineDash([4 * frame.scale, 4 * frame.scale]);
-    frame.ctx.globalAlpha = 0.75;
+    frame.ctx.globalAlpha = 0.95;
     stroke(frame, strokeColor, Math.min(legWidth, 1));
     for (const [fromKey, toKey] of diagonals) {
       const a = pts[fromKey];
@@ -363,34 +409,6 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
       frame.ctx.stroke();
     }
 
-    // Live PRZ target zones while placing so the trader sees where candidate patterns complete.
-    if (frame.preview === true && pts.X !== undefined && pts.A !== undefined) {
-      const zoneLeft = Math.max(0, pts.C?.x ?? pts.B?.x ?? pts.A.x);
-      for (const candidate of assist.candidates) {
-        if (candidate.prz === null) continue;
-        const yMin = frame.project.yOf(candidate.prz.max);
-        const yMax = frame.project.yOf(candidate.prz.min);
-        if (yMin === null || yMax === null) continue;
-        const top = Math.min(yMin, yMax);
-        const bandHeight = Math.abs(yMax - yMin);
-        if (bandHeight > 2 * frame.scale) {
-          frame.ctx.globalAlpha = 0.1;
-          frame.ctx.fillStyle = frame.colors.prz;
-          frame.ctx.fillRect(zoneLeft, top, frame.width - zoneLeft, bandHeight);
-          frame.ctx.globalAlpha = 1;
-        }
-        frame.ctx.setLineDash([3 * frame.scale, 4 * frame.scale]);
-        frame.ctx.globalAlpha = 0.65;
-        stroke(frame, frame.colors.prz, 1);
-        frame.ctx.beginPath();
-        frame.ctx.moveTo(zoneLeft, (yMin + yMax) / 2);
-        frame.ctx.lineTo(frame.width, (yMin + yMax) / 2);
-        frame.ctx.stroke();
-        frame.ctx.setLineDash([]);
-        frame.ctx.globalAlpha = 1;
-      }
-    }
-
     if (frame.selected || frame.hovered === true) drawHandles(projectedList, frame, strokeColor, legWidth);
     return;
   }
@@ -403,22 +421,28 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
   }
 
   // While placing, the ratio that involves the point being placed is the live one: big and highlighted.
-  // Ratios already locked keep rendering smaller and dimmed so the eye stays on the changing number.
-  const placingPoint = frame.preview === true ? lastPlacedPoint(drawing.anchors) : null;
+  // Ratios already locked render smaller and dimmed so the eye stays on the changing number.
   for (const [fromKey, toKey, value] of diagonals) {
     const a = pts[fromKey];
     const b = pts[toKey];
     if (a === undefined || b === undefined || value === null) continue;
+    const key = `${fromKey}${toKey}`;
     const isLive = placingPoint !== null && (fromKey === placingPoint || toKey === placingPoint);
-    drawLabel(
-      frame,
-      value.toFixed(3),
-      (a.x + b.x) / 2,
-      (a.y + b.y) / 2,
-      'center',
-      isLive ? frame.colors.prz : textColor,
-      isLive ? 15 : 11,
-    );
+    const elapsed = anim?.now !== undefined && anim.lockT0 !== undefined ? anim.now - anim.lockT0 : Number.POSITIVE_INFINITY;
+    const locking = anim !== undefined && anim.lockKey === key && elapsed < LOCK_FLOURISH_MS;
+    // The freshly locked label starts big, letter-spaced and in the PRZ color, then eases into its locked style.
+    const t = locking ? easeOutCubic(elapsed / LOCK_FLOURISH_MS) : 1;
+    const pulse =
+      isLive && anim?.ratioPulseT0 !== undefined
+        ? Math.max(0, 1 - (anim.now - anim.ratioPulseT0) / RATIO_PULSE_MS)
+        : 0;
+    const pulseAlpha = pulse > 0 ? 1 - 0.45 * Math.abs(Math.sin(pulse * Math.PI * 3)) * pulse : 1;
+    drawLabel(frame, value.toFixed(3), (a.x + b.x) / 2, (a.y + b.y) / 2, 'center', locking && t < 0.5 ? frame.colors.prz : isLive ? frame.colors.prz : textColor, {
+      fontSize: locking ? 24 - 11 * t : isLive ? 19 : 13,
+      alpha: pulseAlpha,
+      letterSpacing: locking ? 4 * (1 - t) : undefined,
+      background: locking && t < 0.5 ? frame.colors.prz : undefined,
+    });
   }
 
   // Matched harmonic pattern badge near D once complete.
@@ -426,20 +450,6 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
   if (matched.length > 0 && pts.D !== undefined) {
     const offset = vertexLabelOffsetY('D', pts, frame.scale);
     drawLabel(frame, matched.join(' / '), pts.D.x, pts.D.y + offset * 2.1, 'center', frame.colors.prz);
-  } else if (frame.preview === true && pts.X !== undefined && pts.A !== undefined) {
-    // While plotting, label candidate PRZ lines on the right edge.
-    const labeledYs: number[] = [];
-    for (const candidate of assist.candidates) {
-      if (candidate.prz === null) continue;
-      const yMin = frame.project.yOf(candidate.prz.max);
-      const yMax = frame.project.yOf(candidate.prz.min);
-      if (yMin === null || yMax === null) continue;
-      const midY = (yMin + yMax) / 2;
-      if (midY < 10 || midY > frame.height - 10) continue;
-      if (labeledYs.some((used) => Math.abs(used - midY) < 15 * frame.scale)) continue;
-      labeledYs.push(midY);
-      drawLabel(frame, `${candidate.name} PRZ`, frame.width - 6 * frame.scale, midY, 'right', frame.colors.prz);
-    }
   }
 }
 

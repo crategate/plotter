@@ -6,6 +6,7 @@ import type {
   PrimitivePaneViewZOrder,
   SeriesAttachedParameter,
   Time,
+  UTCTimestamp,
 } from 'lightweight-charts';
 import {
   createAxisLineDrawing,
@@ -22,17 +23,31 @@ import {
   type HarmonicAnchors,
   type TwoAnchorKind,
 } from '../../types/drawing';
-import { drawDrawing, type Frame } from '../render/drawDrawing';
+import { drawDrawing, type Frame, type HarmonicAnim } from '../render/drawDrawing';
 import { DEFAULT_DRAW_COLORS, drawingColorsFor, type ChartPalette, type DrawingColors } from '../../theme/palettes';
+import type { Candle } from '../../types/market';
 import type { Viewport } from '../render/hitTest';
 import { hitTestDrawing, type HitResult } from '../render/hitTest';
 import { createProjector, scaleProjector, type Projector, type SeriesMeta } from '../render/projector';
+import { computeLegRatios } from '../../drawings/harmonics';
+import { HARMONIC_POINTS } from '../../types/drawing';
 
 /** Canvas target type, derived from the renderer signature so fancy-canvas types never need to be a direct dependency. */
 export type RenderTarget = Parameters<IPrimitivePaneRenderer['draw']>[0];
 
 const PENDING_ID = '__pending__';
 const PENDING_SCOPE = { symbol: '', workspaceId: '', ownerId: '' };
+
+/** Animation durations in ms, mirrored in drawDrawing. */
+const PREVIEW_SLIDE_MS = 130;
+const RATIO_PULSE_MS = 450;
+const LOCK_FLOURISH_MS = 320;
+
+/** The candle the harmonic cursor is on: drawn enlarged and recolored over the real bar. */
+export interface CandleHighlight {
+  index: number;
+  bar: Candle;
+}
 
 /**
  * Renders every drawing on the chart and answers "what is under the cursor".
@@ -47,8 +62,20 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private hoveredId: string | null = null;
   private overrides = new Map<string, AnchorPair | HarmonicAnchors | ChartAnchor>();
   private pending: Drawing | null = null;
-  /** Bar index whose candle is highlighted during harmonic placement, or null. */
-  private highlightBar: number | null = null;
+  /** Candle highlighted during harmonic placement, or null. */
+  private highlight: CandleHighlight | null = null;
+  /** Harmonic placement animation state, updated on every pending change. */
+  private anim = {
+    previewFromLogical: null as number | null,
+    previewToLogical: null as number | null,
+    previewT0: Number.NEGATIVE_INFINITY,
+    ratioPulseT0: Number.NEGATIVE_INFINITY,
+    lockT0: Number.NEGATIVE_INFINITY,
+    lockKey: '',
+  };
+  /** Signature of the last pending harmonic, so setPending can detect what changed. */
+  private lastPendingSig: { placedCount: number; previewLogical: number | null; ratios: string } | null = null;
+  private rafId: number | null = null;
   private meta: SeriesMeta = { barSeconds: 0, lastTime: null, count: 0 };
   private viewport: Viewport = { width: 0, height: 0 };
   private colors: DrawingColors = DEFAULT_DRAW_COLORS;
@@ -71,6 +98,11 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   detached(): void {
     this.requestUpdate = null;
     this.projector = null;
+    this.lastPendingSig = null;
+    this.anim.previewFromLogical = null;
+    this.anim.previewToLogical = null;
+    if (this.rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.rafId);
+    this.rafId = null;
   }
 
   paneViews(): readonly IPrimitivePaneView[] {
@@ -137,11 +169,83 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     this.invalidate();
   }
 
-  /** Highlights one candle (bar index) during harmonic placement; null clears it. */
-  setCandleHighlight(index: number | null): void {
-    if (this.highlightBar === index) return;
-    this.highlightBar = index;
+  /** Highlights one candle (bar index + its OHLC) during harmonic placement; null clears it. */
+  setCandleHighlight(highlight: CandleHighlight | null): void {
+    const same = this.highlight !== null && highlight !== null && this.highlight.index === highlight.index;
+    if (same || (this.highlight === null && highlight === null)) return;
+    this.highlight = highlight;
     this.invalidate();
+  }
+
+  /**
+   * Records what changed in the pending harmonic and drives the frame animations:
+   * the preview point slides to the cursor candle, the live ratio pulses on change,
+   * and a freshly locked point flourishes before settling.
+   */
+  private noteHarmonicAnim(anchors: HarmonicAnchors): void {
+    const now = typeof performance === 'undefined' ? 0 : performance.now();
+    const placedCount = HARMONIC_POINTS.filter((point) => anchors[point] !== undefined).length;
+    const placing = placedCount < HARMONIC_POINTS.length ? HARMONIC_POINTS[placedCount] : undefined;
+    const previewAnchor = placing !== undefined ? anchors[placing] : undefined;
+    const previewLogical = previewAnchor !== undefined ? this.logicalOf(previewAnchor.time) : null;
+
+    if (placedCount > (this.lastPendingSig?.placedCount ?? 0)) {
+      this.anim.lockT0 = now;
+      this.anim.lockKey = HARMONIC_POINTS[placedCount - 1] ?? '';
+    }
+    if (previewLogical !== null && previewLogical !== this.lastPendingSig?.previewLogical) {
+      this.anim.previewFromLogical = this.lastPendingSig?.previewLogical ?? previewLogical;
+      this.anim.previewToLogical = previewLogical;
+      this.anim.previewT0 = now;
+    }
+    const ratios = computeLegRatios(anchors);
+    const ratiosSig = [ratios.ab, ratios.bc, ratios.cd, ratios.ad]
+      .map((value) => (value === null ? '' : value.toFixed(4)))
+      .join('|');
+    if (this.lastPendingSig !== null && ratiosSig !== this.lastPendingSig.ratios) this.anim.ratioPulseT0 = now;
+    this.lastPendingSig = { placedCount, previewLogical, ratios: ratiosSig };
+    this.drive();
+  }
+
+  /** Logical (bar index, fractional) position of a bar time from the series metadata. */
+  private logicalOf(time: UTCTimestamp): number | null {
+    const { barSeconds, lastTime, count } = this.meta;
+    if (barSeconds <= 0 || lastTime === null) return null;
+    return count - 1 - (Number(lastTime) - Number(time)) / barSeconds;
+  }
+
+  /** Keeps requestUpdate firing once per frame until every animation has settled. */
+  private drive(): void {
+    if (this.rafId !== null || typeof requestAnimationFrame !== 'function') return;
+    const tick = (): void => {
+      this.rafId = null;
+      if (!this.animActive()) return;
+      this.invalidate();
+      this.drive();
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  private animActive(): boolean {
+    const now = typeof performance === 'undefined' ? 0 : performance.now();
+    const previewAge = now - this.anim.previewT0;
+    return (
+      (this.anim.previewToLogical !== null && previewAge < PREVIEW_SLIDE_MS) ||
+      now - this.anim.ratioPulseT0 < RATIO_PULSE_MS ||
+      now - this.anim.lockT0 < LOCK_FLOURISH_MS
+    );
+  }
+
+  private harmonicAnim(): HarmonicAnim {
+    return {
+      now: typeof performance === 'undefined' ? Number.POSITIVE_INFINITY : performance.now(),
+      previewFromLogical: this.anim.previewFromLogical ?? undefined,
+      previewToLogical: this.anim.previewToLogical ?? undefined,
+      previewT0: this.anim.previewT0,
+      ratioPulseT0: this.anim.ratioPulseT0,
+      lockT0: this.anim.lockT0,
+      lockKey: this.anim.lockKey,
+    };
   }
 
   /** Swaps a committed drawing's anchors for the duration of a drag. The commit goes through the store. */
@@ -162,6 +266,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   setPending(kind: DrawingKind | null, anchors?: AnchorPair | HarmonicAnchors | ChartAnchor): void {
     if (kind === null || anchors === undefined) {
       this.pending = null;
+      this.lastPendingSig = null;
     } else if (kind === 'harmonic_xabcd' && !Array.isArray(anchors) && !('time' in anchors)) {
       this.pending = { ...createHarmonicDrawing(anchors, PENDING_SCOPE), id: PENDING_ID };
     } else if ((kind === 'horizontal_line' || kind === 'vertical_line') && !Array.isArray(anchors) && 'time' in anchors) {
@@ -175,7 +280,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       this.pending = { ...createTwoAnchorDrawing(kind, anchors, PENDING_SCOPE), id: PENDING_ID };
     } else {
       this.pending = null;
+      this.lastPendingSig = null;
     }
+    if (this.pending !== null && isHarmonic(this.pending)) this.noteHarmonicAnim(this.pending.anchors);
     this.invalidate();
   }
 
@@ -211,30 +318,40 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
         selected: false,
         colors: this.colors,
       };
+      this.drawHighlight(frame);
       this.drawAll(list, frame);
     });
+    this.drive();
   }
 
-  /** Translucent band over the candle the harmonic cursor is on, so the placement target is obvious. */
+  /**
+   * The selected candle drawn enlarged and recolored over the real bar: same
+   * OHLC (so the same height), thicker wick and body, in the theme's PRZ color.
+   */
   private drawHighlight(frame: Frame): void {
-    if (this.highlightBar === null) return;
-    const x = frame.project.xOfLogical(this.highlightBar);
+    const highlight = this.highlight;
+    if (highlight === null) return;
+    const x = frame.project.xOfLogical(highlight.index);
     if (x === null) return;
-    const barWidth = Math.max(frame.project.barWidth(), 2);
-    const left = x - barWidth / 2;
+    const yOf = (price: number): number | null => frame.project.yOf(price);
+    const yHigh = yOf(highlight.bar.high);
+    const yLow = yOf(highlight.bar.low);
+    const yOpen = yOf(highlight.bar.open);
+    const yClose = yOf(highlight.bar.close);
+    if (yHigh === null || yLow === null || yOpen === null || yClose === null) return;
+    const bodyWidth = Math.max(frame.project.barWidth() * 1.5, 5 * frame.scale);
     frame.ctx.save();
-    frame.ctx.globalAlpha = 0.16;
-    frame.ctx.fillStyle = this.colors.harmonic;
-    frame.ctx.fillRect(left, 0, barWidth, frame.height);
-    frame.ctx.globalAlpha = 0.55;
-    frame.ctx.strokeStyle = this.colors.harmonic;
-    frame.ctx.lineWidth = frame.scale;
-    for (const edge of [left, left + barWidth]) {
-      frame.ctx.beginPath();
-      frame.ctx.moveTo(edge, 0);
-      frame.ctx.lineTo(edge, frame.height);
-      frame.ctx.stroke();
-    }
+    frame.ctx.globalAlpha = 0.95;
+    frame.ctx.fillStyle = this.colors.prz;
+    frame.ctx.strokeStyle = this.colors.prz;
+    frame.ctx.lineWidth = 2.5 * frame.scale;
+    frame.ctx.beginPath();
+    frame.ctx.moveTo(x, yHigh);
+    frame.ctx.lineTo(x, yLow);
+    frame.ctx.stroke();
+    const top = Math.min(yOpen, yClose);
+    const bodyHeight = Math.max(Math.abs(yClose - yOpen), frame.scale);
+    frame.ctx.fillRect(x - bodyWidth / 2, top, bodyWidth, bodyHeight);
     frame.ctx.restore();
   }
 
@@ -246,6 +363,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       frame.selected = drawing.id === this.selectedId || isPending;
       frame.hovered = drawing.id === this.hoveredId;
       frame.preview = isPending;
+      frame.anim = isPending && isHarmonic(drawing) && this.animActive() ? this.harmonicAnim() : undefined;
       drawDrawing(drawing, frame);
       frame.ctx.restore();
     }

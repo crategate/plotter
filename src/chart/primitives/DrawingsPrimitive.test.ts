@@ -1,7 +1,7 @@
 import type { UTCTimestamp } from 'lightweight-charts';
 import { describe, expect, it } from 'vitest';
 import { createAxisLineDrawing, createTwoAnchorDrawing, type AnchorPair, type Drawing } from '../../types/drawing';
-import { attachToFakeChart, fakeRenderTarget } from '../../test/chartFakes';
+import { attachToFakeChart, fakeBars, fakeRenderTarget } from '../../test/chartFakes';
 import { DrawingsPrimitive } from './DrawingsPrimitive';
 
 const pair = (t1: number, p1: number, t2: number, p2: number): AnchorPair => [
@@ -24,14 +24,14 @@ function armed(): DrawingsPrimitive {
 describe('DrawingsPrimitive', () => {
   it('renders a candle highlight and clears it without affecting hit tests', () => {
     const primitive = armed();
-    primitive.setCandleHighlight(10);
+    primitive.setCandleHighlight({ index: 10, bar: fakeBars[10] });
     primitive.draw(fakeRenderTarget(1000, 600));
     expect(primitive.hitTestAt(100, 300)).toBeNull();
     primitive.setCandleHighlight(null);
     primitive.draw(fakeRenderTarget(1000, 600));
     // Setting the same index again is a no-op, not a repaint request loop.
-    primitive.setCandleHighlight(5);
-    primitive.setCandleHighlight(5);
+    primitive.setCandleHighlight({ index: 5, bar: fakeBars[5] });
+    primitive.setCandleHighlight({ index: 5, bar: fakeBars[5] });
   });
 
   it('lets an endpoint handle win over another drawing that overlaps it', () => {

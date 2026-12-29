@@ -443,9 +443,15 @@ export class ChartInteractionController {
     const index = this.candleIndexAt(at.x);
     this.harmonicHover = index;
     if (placement !== null) placement.cursor = index;
-    this.primitive.setCandleHighlight(index);
+    this.setCandleHighlightAt(index);
     if (placement !== null) this.refreshHarmonicPreview(placement);
     this.container.style.cursor = 'crosshair';
+  }
+
+  /** Pushes the highlighted candle with its OHLC so the primitive can redraw it enlarged. */
+  private setCandleHighlightAt(index: number | null): void {
+    const bar = index === null ? undefined : this.bars[index];
+    this.primitive.setCandleHighlight(index !== null && bar !== undefined ? { index, bar } : null);
   }
 
   /** Builds the pending XABCD anchors from the placed points plus a preview point at the cursor candle. */
@@ -465,7 +471,7 @@ export class ChartInteractionController {
       break;
     }
     this.primitive.setPending('harmonic_xabcd', anchors);
-    this.primitive.setCandleHighlight(placement.cursor);
+    this.setCandleHighlightAt(placement.cursor);
   }
 
   /** Bar index under an x position, clamped to real bars so wick prices always resolve. */
