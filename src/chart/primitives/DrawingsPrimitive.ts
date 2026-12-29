@@ -47,6 +47,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private hoveredId: string | null = null;
   private overrides = new Map<string, AnchorPair | HarmonicAnchors | ChartAnchor>();
   private pending: Drawing | null = null;
+  /** Bar index whose candle is highlighted during harmonic placement, or null. */
+  private highlightBar: number | null = null;
   private meta: SeriesMeta = { barSeconds: 0, lastTime: null, count: 0 };
   private viewport: Viewport = { width: 0, height: 0 };
   private colors: DrawingColors = DEFAULT_DRAW_COLORS;
@@ -135,6 +137,13 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     this.invalidate();
   }
 
+  /** Highlights one candle (bar index) during harmonic placement; null clears it. */
+  setCandleHighlight(index: number | null): void {
+    if (this.highlightBar === index) return;
+    this.highlightBar = index;
+    this.invalidate();
+  }
+
   /** Swaps a committed drawing's anchors for the duration of a drag. The commit goes through the store. */
   setOverride(id: string, anchors: AnchorPair | HarmonicAnchors | ChartAnchor): void {
     this.overrides.set(id, anchors);
@@ -187,6 +196,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
         selected: false,
         colors: this.colors,
       };
+      this.drawHighlight(frame);
       this.drawAll(list, frame);
     });
 
@@ -203,6 +213,29 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       };
       this.drawAll(list, frame);
     });
+  }
+
+  /** Translucent band over the candle the harmonic cursor is on, so the placement target is obvious. */
+  private drawHighlight(frame: Frame): void {
+    if (this.highlightBar === null) return;
+    const x = frame.project.xOfLogical(this.highlightBar);
+    if (x === null) return;
+    const barWidth = Math.max(frame.project.barWidth(), 2);
+    const left = x - barWidth / 2;
+    frame.ctx.save();
+    frame.ctx.globalAlpha = 0.16;
+    frame.ctx.fillStyle = this.colors.harmonic;
+    frame.ctx.fillRect(left, 0, barWidth, frame.height);
+    frame.ctx.globalAlpha = 0.55;
+    frame.ctx.strokeStyle = this.colors.harmonic;
+    frame.ctx.lineWidth = frame.scale;
+    for (const edge of [left, left + barWidth]) {
+      frame.ctx.beginPath();
+      frame.ctx.moveTo(edge, 0);
+      frame.ctx.lineTo(edge, frame.height);
+      frame.ctx.stroke();
+    }
+    frame.ctx.restore();
   }
 
   private drawAll(list: readonly Drawing[], frame: Frame): void {

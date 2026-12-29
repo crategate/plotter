@@ -40,7 +40,13 @@ export type HotkeyAction =
   | 'tool_fib_retracement'
   | 'tool_fib_timezone'
   | 'tool_measure'
-  | 'tool_harmonic_xabcd';
+  | 'tool_harmonic_w'
+  | 'tool_harmonic_m'
+  | 'harmonic_left'
+  | 'harmonic_right'
+  | 'harmonic_jump_left'
+  | 'harmonic_jump_right'
+  | 'harmonic_commit';
 
 /** Every chord of an action triggers it. The first is the one the UI shows. */
 export type Keymap = Readonly<Record<HotkeyAction, readonly string[]>>;
@@ -63,7 +69,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   cancel: ['Escape'],
   delete_selected: ['Delete', 'Backspace'],
   toggle_magnet: ['Alt+G', 'G'],
-  toggle_watchlist: ['Mod+L', 'W'],
+  toggle_watchlist: ['Mod+L'],
   // Panes are numbered: 1 = candles (always shown), 2 = RSI, 3 = DMI/ADX, 4 = MACD.
   toggle_pane_1: ['Alt+1'],
   toggle_pane_2: ['Alt+2'],
@@ -80,11 +86,19 @@ export const DEFAULT_KEYMAP: Keymap = {
   tool_select: ['V'],
   tool_horizontal_line: ['Alt+H'],
   tool_vertical_line: ['Alt+V'],
-  tool_trendline: ['Alt+T'],
+  // Bare letters arm drawing tools; H and L are reserved for harmonic candle motion.
+  tool_trendline: ['T', 'Alt+T'],
   tool_fib_retracement: ['Alt+F'],
   tool_fib_timezone: ['Alt+Shift+F'],
   tool_measure: ['Alt+M'],
-  tool_harmonic_xabcd: ['Alt+X'],
+  tool_harmonic_w: ['W'],
+  tool_harmonic_m: ['M'],
+  // Only active while a harmonic is being placed (the controller says when).
+  harmonic_left: ['H', 'ArrowLeft'],
+  harmonic_right: ['L', 'ArrowRight'],
+  harmonic_jump_left: ['Shift+H'],
+  harmonic_jump_right: ['Shift+L'],
+  harmonic_commit: [' '],
 };
 
 export const TOOL_ACTION_PREFIX = 'tool_';
@@ -210,7 +224,11 @@ export type HotkeyStore = Pick<
  * Runs an action. Returns false when there was nothing to do, which leaves the
  * key to the browser, for example to copy text.
  */
-export function applyHotkey(action: HotkeyAction, store: HotkeyStore, cancel: (() => void) | null): boolean {
+export function applyHotkey(
+  action: HotkeyAction,
+  store: HotkeyStore,
+  chart: { cancel(): void; harmonicStep(delta: number): boolean; harmonicCommit(): boolean } | null,
+): boolean {
   switch (action) {
     case 'tool_select':
     case 'tool_horizontal_line':
@@ -219,11 +237,23 @@ export function applyHotkey(action: HotkeyAction, store: HotkeyStore, cancel: ((
     case 'tool_fib_retracement':
     case 'tool_fib_timezone':
     case 'tool_measure':
-    case 'tool_harmonic_xabcd':
+    case 'tool_harmonic_w':
+    case 'tool_harmonic_m':
       store.setActiveTool(action.slice(TOOL_ACTION_PREFIX.length) as ToolId);
       return true;
+    // Harmonic motion keys are no-ops outside harmonic placement, so they stay with the browser.
+    case 'harmonic_left':
+      return chart?.harmonicStep(-1) ?? false;
+    case 'harmonic_right':
+      return chart?.harmonicStep(1) ?? false;
+    case 'harmonic_jump_left':
+      return chart?.harmonicStep(-5) ?? false;
+    case 'harmonic_jump_right':
+      return chart?.harmonicStep(5) ?? false;
+    case 'harmonic_commit':
+      return chart?.harmonicCommit() ?? false;
     case 'cancel':
-      cancel?.();
+      chart?.cancel();
       store.setActiveTool('select');
       return true;
     case 'toggle_magnet':

@@ -58,14 +58,17 @@ describe('hotkey chords', () => {
     expect(resolveHotkey(key('f', { altKey: true }))).toBe('tool_fib_retracement');
     expect(resolveHotkey(key('f', { altKey: true, shiftKey: true }))).toBe('tool_fib_timezone');
     expect(resolveHotkey(key('m', { altKey: true }))).toBe('tool_measure');
-    expect(resolveHotkey(key('x', { altKey: true }))).toBe('tool_harmonic_xabcd');
-    // Bare keys do not accidentally arm chart-marking tools.
-    expect(resolveHotkey(key('t'))).toBeNull();
-    expect(resolveHotkey(key('h'))).toBeNull();
+    expect(resolveHotkey(key('x', { altKey: true }))).toBeNull();
+    // Bare W and M arm the two harmonic shapes; T arms the trendline.
+    expect(resolveHotkey(key('w'))).toBe('tool_harmonic_w');
+    expect(resolveHotkey(key('m'))).toBe('tool_harmonic_m');
+    // Bare T arms the trendline too; bare H/L are harmonic motion keys.
+    expect(resolveHotkey(key('t'))).toBe('tool_trendline');
+    expect(resolveHotkey(key('h'))).toBe('harmonic_left');
+    expect(resolveHotkey(key('l'))).toBe('harmonic_right');
     // Bare V remains the select tool; only Alt+V arms a vertical line.
     expect(resolveHotkey(key('v'))).toBe('tool_select');
     expect(resolveHotkey(key('f'))).toBeNull();
-    expect(resolveHotkey(key('m'))).toBeNull();
     expect(resolveHotkey(key('x'))).toBeNull();
   });
 
@@ -73,7 +76,7 @@ describe('hotkey chords', () => {
     expect(resolveHotkey(key('v'))).toBe('tool_select');
     expect(resolveHotkey(key('g'))).toBe('toggle_magnet');
     expect(resolveHotkey(key('g', { altKey: true }))).toBe('toggle_magnet');
-    expect(resolveHotkey(key('w'))).toBe('toggle_watchlist');
+    expect(resolveHotkey(key('w', { altKey: true }))).toBeNull();
     expect(resolveHotkey(key('t', { shiftKey: true }))).toBe('theme_next');
     expect(resolveHotkey(key('t', { shiftKey: true, altKey: true, code: 'KeyT' }))).toBe('theme_next');
     expect(resolveHotkey(key('d', { shiftKey: true }))).toBe('duplicate_selected');
@@ -107,8 +110,10 @@ describe('hotkey chords', () => {
     expect(resolveHotkey(key('˙', { altKey: true, code: 'KeyH' }))).toBe('tool_horizontal_line');
     expect(resolveHotkey(key('√', { altKey: true, code: 'KeyV' }))).toBe('tool_vertical_line');
     expect(resolveHotkey(key('ƒ', { altKey: true, code: 'KeyF' }))).toBe('tool_fib_retracement');
-    expect(resolveHotkey(key('≈', { altKey: true, code: 'KeyX' }))).toBe('tool_harmonic_xabcd');
+    expect(resolveHotkey(key('≈', { altKey: true, code: 'KeyX' }))).toBeNull();
     expect(resolveHotkey(key('µ', { altKey: true, code: 'KeyM' }))).toBe('tool_measure');
+    expect(resolveHotkey(key('Ω', { altKey: true, code: 'KeyW' }))).toBeNull();
+    expect(resolveHotkey(key('â', { altKey: true, code: 'KeyG' }))).toBe('toggle_magnet');
   });
 
   it('matches edit chords by physical key on non-Latin layouts', () => {
@@ -136,14 +141,15 @@ describe('hotkey chords', () => {
   });
 
   it('formats platform labels for tooltips', () => {
-    expect(hotkeyLabels('tool_trendline')).toEqual(['Alt+T']);
+    expect(hotkeyLabels('tool_trendline')).toEqual(['T', 'Alt+T']);
     expect(hotkeyLabels('tool_horizontal_line')).toEqual(['Alt+H']);
     expect(hotkeyLabels('tool_vertical_line')).toEqual(['Alt+V']);
     expect(hotkeyLabels('tool_fib_retracement')).toEqual(['Alt+F']);
     expect(hotkeyLabels('tool_fib_timezone')).toEqual(['Alt+Shift+F']);
     expect(hotkeyLabels('tool_measure')).toEqual(['Alt+M']);
-    expect(hotkeyLabels('tool_harmonic_xabcd')).toEqual(['Alt+X']);
-    expect(hotkeyLabels('toggle_watchlist')).toEqual(['Ctrl+L', 'W']);
+    expect(hotkeyLabels('tool_harmonic_w')).toEqual(['W']);
+    expect(hotkeyLabels('tool_harmonic_m')).toEqual(['M']);
+    expect(hotkeyLabels('toggle_watchlist')).toEqual(['Ctrl+L']);
     expect(labelChord('Mod+Z', 'Ctrl')).toBe('Ctrl+Z');
     expect(labelChord('Mod+Shift+Z', 'Cmd')).toBe('Cmd+Shift+Z');
   });
@@ -164,13 +170,48 @@ describe('hotkey actions', () => {
     expect(store.getState().activeTool).toBe('horizontal_line');
     expect(applyHotkey('tool_vertical_line', store.getState(), null)).toBe(true);
     expect(store.getState().activeTool).toBe('vertical_line');
-    expect(applyHotkey('tool_harmonic_xabcd', store.getState(), null)).toBe(true);
-    expect(store.getState().activeTool).toBe('harmonic_xabcd');
-    expect(applyHotkey('cancel', store.getState(), () => (cancelled += 1))).toBe(true);
+    expect(applyHotkey('tool_harmonic_w', store.getState(), null)).toBe(true);
+    expect(store.getState().activeTool).toBe('harmonic_w');
+    expect(applyHotkey('tool_harmonic_m', store.getState(), null)).toBe(true);
+    expect(store.getState().activeTool).toBe('harmonic_m');
+    expect(applyHotkey('cancel', store.getState(), { cancel: () => (cancelled += 1), harmonicStep: () => false, harmonicCommit: () => false })).toBe(true);
     expect(cancelled).toBe(1);
     expect(store.getState().activeTool).toBe('select');
   });
 
+  it('harmonic motion keys report unhandled outside harmonic tools and route to the chart inside them', () => {
+    const store = newStore();
+    const steps: number[] = [];
+    let commits = 0;
+    // Stand-in for the controller: it reports false while no harmonic tool is armed.
+    const chart = {
+      cancel: () => undefined,
+      harmonicStep: (delta: number) => {
+        if (store.getState().activeTool !== 'harmonic_m' && store.getState().activeTool !== 'harmonic_w') return false;
+        steps.push(delta);
+        return true;
+      },
+      harmonicCommit: () => {
+        if (store.getState().activeTool !== 'harmonic_m' && store.getState().activeTool !== 'harmonic_w') return false;
+        commits += 1;
+        return true;
+      },
+    };
+
+    store.getState().setActiveTool('trendline');
+    // With another tool armed the controller reports false, so the key stays with the browser.
+    expect(applyHotkey('harmonic_left', store.getState(), chart)).toBe(false);
+    expect(steps).toEqual([]);
+    expect(applyHotkey('harmonic_commit', store.getState(), chart)).toBe(false);
+    expect(commits).toBe(0);
+
+    store.getState().setActiveTool('harmonic_m');
+    expect(applyHotkey('harmonic_left', store.getState(), chart)).toBe(true);
+    expect(applyHotkey('harmonic_jump_right', store.getState(), chart)).toBe(true);
+    expect(applyHotkey('harmonic_commit', store.getState(), chart)).toBe(true);
+    expect(steps).toEqual([-1, 5]);
+    expect(commits).toBe(1);
+  });
   it('toggles the watchlist panel', () => {
     const store = newStore();
     expect(store.getState().watchlistOpen).toBe(false);

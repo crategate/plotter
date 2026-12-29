@@ -24,7 +24,8 @@ const TOOLS: readonly ToolItem[] = [
   { id: 'fib_retracement', label: 'Fib', action: 'tool_fib_retracement' },
   { id: 'fib_timezone', label: 'Fib TZ', action: 'tool_fib_timezone' },
   { id: 'measure', label: 'Measure', action: 'tool_measure' },
-  { id: 'harmonic_xabcd', label: 'Harm XABCD', action: 'tool_harmonic_xabcd' },
+  { id: 'harmonic_w', label: 'Harm W', action: 'tool_harmonic_w' },
+  { id: 'harmonic_m', label: 'Harm M', action: 'tool_harmonic_m' },
 ];
 
 const TIMEFRAMES = TIMEFRAME_SLOTS;
@@ -43,7 +44,13 @@ function tooltipFor(label: string, action: HotkeyAction): string {
 function Hint() {
   const activeTool = useWorkspaceStore((state) => state.activeTool);
   const selectedId = useWorkspaceStore((state) => state.selectedDrawingId);
-  if (activeTool === 'harmonic_xabcd') return <span>Click X, A, B, C, D to plot harmonic. Esc cancels.</span>;
+  if (activeTool === 'harmonic_w' || activeTool === 'harmonic_m') {
+    return (
+      <span>
+        Pick candles: click or H/L (hold to speed up, Shift jumps), Space locks each point. Esc cancels.
+      </span>
+    );
+  }
   if (activeTool === 'horizontal_line' || activeTool === 'vertical_line') {
     return <span>Click once to place the line. Esc cancels.</span>;
   }

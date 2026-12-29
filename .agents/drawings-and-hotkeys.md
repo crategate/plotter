@@ -1,7 +1,8 @@
 # Drawings, Harmonic Validator & Hotkeys
 
 ## Status (2026-12-16)
-- **Built and covered by tests**: `horizontal_line`, `vertical_line`, `trendline` (with Shift 0°/45°/90° angle lock + Extend Left/Right controls), `fib_retracement` (shaded bands between levels), `fib_timezone` (0-based sequence with baseline and signed direction), `measure`, and `harmonic_xabcd` (full 5-click interactive placement, live legs/ratios/PRZ candidate zones, shaded XAB/BCD triangles, matched pattern labels, draggable X/A/B/C/D vertices + body drag).
+- **Built and covered by tests**: `horizontal_line`, `vertical_line`, `trendline` (with Shift 0°/45°/90° angle lock + Extend Left/Right controls), `fib_retracement` (shaded bands between levels), `fib_timezone` (0-based sequence with baseline and signed direction), `measure`, and `harmonic_xabcd` (candle-snapped interactive placement, live legs/ratios/PRZ candidate zones, shaded XAB/BCD triangles, matched pattern labels, draggable X/A/B/C/D vertices + body drag).
+- **Candle-snapped harmonic placement (2026-12-28)**: two tools, `harmonic_w` (X on bar high, wick sides alternate) and `harmonic_m` (X on bar low). Both drive the same stored `harmonic_xabcd` drawing. Placement is candle-index based, never free-price: the hovered/keyboard-selected candle is highlighted by `DrawingsPrimitive.setCandleHighlight`, and each point locks to that bar's high or low wick. Mouse clicks or `harmonicStep`/`harmonicCommit` (H/L, Shift+H/L = 5 bars, Space) place points; H/L held in `useHotkeys` accelerates (~180ms ramping to ~60ms per step). Works fully keyboard-only: press M or W, move, Space — the placement auto-starts when the tool arms. Ratio labels emphasize the live leg: the ratio touching the point being placed renders larger in the PRZ color; locked ratios shrink and dim (placing D shows CD/BC and AD/XA live together). Replaced the old Alt+X free-price placement.
 - **Theming**: drawings default to the active palette's derived colors. The SelectionBar exposes TradingView-style overrides — Line/Fill/Text swatches (fixed palette + "A" = follow theme), fill opacity, line width, Reset. Overrides live on `Drawing.style`, are undoable, persisted, and re-validated by `parseDrawingStyle`.
 - Axis lines use one-click placement, one handle, and axis-locked body drag: horizontal changes price only; vertical changes time only.
 - **TradingView placement workflow**: finishing any drawing automatically selects it and returns to `select` mode so it can be moved immediately. Hovering any drawing lights up its anchor handles. Capture-phase `pointerdown` ensures drawing clicks beat Lightweight Charts' drag handler.
@@ -39,15 +40,19 @@ Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit comma
 | :--- | :--- |
 | `Alt+H` | Horizontal line |
 | `Alt+V` | Vertical line |
-| `Alt+T` | Trendline |
+| `T` / `Alt+T` | Trendline |
 | `Alt+F` | Fib retracement |
 | `Alt+Shift+F` | Fib time zone |
 | `Alt+M` | Measure |
-| `Alt+X` | Harmonic XABCD |
+| `W` | Harmonic XABCD — W shape (X on bar high) |
+| `M` | Harmonic XABCD — M shape (X on bar low) |
+| `H` / `L` / `←` / `→` | Harmonic mode: move candle cursor (hold to accelerate) |
+| `Shift+H` / `Shift+L` | Harmonic mode: jump 5 candles |
+| `Space` | Harmonic mode: lock the point at the cursor candle |
 | `V` | Select tool |
 | `Esc` | Cancel placement/drag, back to select |
 | `Alt+G` / `G` | Toggle magnet |
-| `Mod+L` / `W` | Toggle watchlist |
+| `Mod+L` | Toggle watchlist |
 | `1`–`6` | Timeframe slot (1m, 5m, 15m, 1h, 4h, 1D — toolbar order; bonds stay on 1D) |
 | `Shift+T` | Next color theme |
 | `Mod+Z` | Undo |
@@ -59,6 +64,7 @@ Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit comma
 - One window-level listener (`useHotkeys.ts`). Bindings are data in `DEFAULT_KEYMAP`.
 - Lower indicator panes animate by one motion, one speed (see the `web-motion` skill): `IndicatorManager` reuses pane elements across updates, so a toggle tweens only the toggled pane's stretch factor (0.01 ↔ 0.65, ~200ms ease-in-out via rAF) while siblings ride along in step. New panes are `moveTo`-ordered after their series attach; the first render places panes at full size with no animation; re-toggling mid-collapse restores and re-expands the same pane; honors `prefers-reduced-motion`.
 - **lightweight-charts gotcha: empty panes are silently PRUNED on every relayout** unless created via `addPane(true)` (preserveEmptyPane). Series recreation transiently empties reused panes — without the flag the library deletes them and cached `IPaneApi` references go stale (`paneIndex()` returns -1, later `addSeries`/`moveTo` assert). Also: `moveTo` asserts against the widget list, so move panes only after their series exist.
-- `Alt` chords match by physical `event.code` (`KeyT`, `KeyF`, `KeyX`, `KeyM`) so macOS `Option` symbols work identically.
+- `Alt` chords match by physical `event.code` (`KeyT`, `KeyF`, `KeyM`) so macOS `Option` symbols work identically.
+- Bare `W`/`M`/`T` arm harmonic/trend tools; bare `H`/`L` are harmonic candle motion (inert outside harmonic placement, so they never shadow other uses).
 - Keys typed into inputs, textareas, selects, and contenteditable elements are ignored. Edit commands with nothing to do (no selection / empty clipboard) or active text selection leave the event to the browser.
 - Sizes: magnet snap radius 8px (`SNAP_RADIUS_PX`), handle grab radius 12px, line tolerance 6px (`HIT_TOLERANCE_PX`).

@@ -5,13 +5,16 @@ import {
   isAxisLine,
   isAxisLineTool,
   isHarmonic,
+  isHarmonicTool,
   isTwoAnchor,
   isTwoAnchorTool,
+  harmonicWickSide,
   type AnchorPair,
   type AxisLineKind,
   type ChartAnchor,
   type HarmonicAnchors,
   type HarmonicPoint,
+  type HarmonicToolKind,
   type TwoAnchorKind,
 } from '../types/drawing';
 import { barIntervalSeconds, type Candle } from '../types/market';
@@ -54,7 +57,13 @@ type DragState = TwoAnchorDrag | AxisLineDrag | HarmonicDrag;
 
 type Placement =
   | { kind: TwoAnchorKind; anchors: AnchorPair }
-  | { kind: 'harmonic_xabcd'; anchors: HarmonicAnchors; placedCount: number };
+  | {
+      kind: HarmonicToolKind;
+      /** Points locked so far, in XABCD order. */
+      placed: ChartAnchor[];
+      /** Bar index the mouse or H/L keys currently select. */
+      cursor: number | null;
+    };
 
 /** With magnet mode on, a click snaps to the nearest of the bar's open, high, low, close within this radius. */
 const SNAP_RADIUS_PX = 8;
@@ -77,6 +86,8 @@ export class ChartInteractionController {
   private bars: Candle[] = [];
   private drag: DragState | null = null;
   private placement: Placement | null = null;
+  /** Candle the cursor selects while a harmonic tool is armed but no point is placed yet. */
+  private harmonicHover: number | null = null;
   private chartLocked = false;
   private lastPoint: Point | null = null;
 
@@ -120,6 +131,8 @@ export class ChartInteractionController {
     const drag = this.drag;
     this.placement = null;
     this.drag = null;
+    this.harmonicHover = null;
+    this.primitive.setCandleHighlight(null);
     if (placement !== null) this.primitive.setPending(null);
     if (drag !== null) this.primitive.clearOverride(drag.drawingId);
     if (placement !== null || drag !== null) this.unlockChart();
@@ -128,7 +141,13 @@ export class ChartInteractionController {
 
   /** Re-evaluates the cursor after the active tool changes without a pointer move (hotkeys, toolbar). */
   syncCursor = (): void => {
-    if (this.toolArmed()) this.primitive.setHovered(null);
+    if (this.toolArmed()) {
+      this.primitive.setHovered(null);
+    } else {
+      // Leaving harmonic mode drops its candle highlight and preview.
+      this.harmonicHover = null;
+      if (this.placement === null) this.primitive.setCandleHighlight(null);
+    }
     if (this.lastPoint === null) {
       this.container.style.cursor = this.toolArmed() ? 'crosshair' : '';
       return;
@@ -138,7 +157,7 @@ export class ChartInteractionController {
 
   private toolArmed(): boolean {
     const tool = this.store.getState().activeTool;
-    return isTwoAnchorTool(tool) || isAxisLineTool(tool) || tool === 'harmonic_xabcd';
+    return isTwoAnchorTool(tool) || isAxisLineTool(tool) || isHarmonicTool(tool);
   }
 
   private onPointerDown = (event: PointerEvent): void => {
@@ -147,13 +166,17 @@ export class ChartInteractionController {
     const state = this.store.getState();
 
     // Continuing an in-flight placement.
-    if (this.placement !== null) {
+    const placement = this.placement;
+    if (placement !== null) {
       event.preventDefault();
       event.stopPropagation();
-      if (this.placement.kind === 'harmonic_xabcd') {
-        this.advanceHarmonicPlacement(this.placement, at);
+      if ('placed' in placement) {
+        // The click's candle wins over wherever the pointer last hovered.
+        const index = this.candleIndexAt(at.x);
+        if (index !== null) placement.cursor = index;
+        this.commitHarmonicPoint();
       } else {
-        this.finishTwoAnchorPlacement(this.placement, at, event.shiftKey);
+        this.finishTwoAnchorPlacement(placement, at, event.shiftKey);
       }
       return;
     }
@@ -183,15 +206,19 @@ export class ChartInteractionController {
       return;
     }
 
-    if (state.activeTool === 'harmonic_xabcd') {
-      const first = this.snap(at);
-      if (first === null) return;
+    // Harmonic tools: the first click locks X at the hovered candle's wick, further clicks lock the next points.
+    if (isHarmonicTool(state.activeTool)) {
+      const index = this.candleIndexAt(at.x);
+      if (index === null) return;
       event.preventDefault();
       event.stopPropagation();
-      const anchors: HarmonicAnchors = { X: first, A: first };
-      this.placement = { kind: 'harmonic_xabcd', anchors, placedCount: 1 };
-      this.lockChart();
-      this.primitive.setPending('harmonic_xabcd', anchors);
+      if (this.placement === null) {
+        this.placement = { kind: state.activeTool, placed: [], cursor: index };
+        this.lockChart();
+      } else if ('placed' in this.placement) {
+        this.placement.cursor = index;
+      }
+      this.commitHarmonicPoint();
       return;
     }
 
@@ -250,18 +277,18 @@ export class ChartInteractionController {
 
     const placement = this.placement;
     if (placement !== null) {
-      if (placement.kind === 'harmonic_xabcd') {
-        const nextPoint = HARMONIC_POINTS[placement.placedCount];
-        const snapped = this.snap(at);
-        if (nextPoint !== undefined && snapped !== null) {
-          placement.anchors[nextPoint] = snapped;
-          this.primitive.setPending('harmonic_xabcd', placement.anchors);
-        }
-      } else {
+      if (placement.kind === 'harmonic_w' || placement.kind === 'harmonic_m') {
+        this.updateHarmonicHover(placement, at);
+      } else if ('anchors' in placement) {
         const snapped = this.snapEndpoint(at, placement.kind, placement.anchors[0], event.shiftKey);
         if (snapped !== null) placement.anchors[1] = snapped;
         this.primitive.setPending(placement.kind, placement.anchors);
       }
+      return;
+    }
+
+    if (isHarmonicTool(this.store.getState().activeTool)) {
+      this.updateHarmonicHover(null, at);
       return;
     }
 
@@ -345,35 +372,108 @@ export class ChartInteractionController {
     this.syncCursor();
   }
 
-  private advanceHarmonicPlacement(
-    placement: { kind: 'harmonic_xabcd'; anchors: HarmonicAnchors; placedCount: number },
-    at: Point,
-  ): void {
-    const currentPoint = HARMONIC_POINTS[placement.placedCount];
-    if (currentPoint === undefined) return;
-    const prevPoint = HARMONIC_POINTS[placement.placedCount - 1];
-    const resolved = this.snap(at) ?? placement.anchors[currentPoint] ?? placement.anchors[prevPoint];
-    if (resolved !== undefined) placement.anchors[currentPoint] = resolved;
-    placement.placedCount += 1;
+  /** Harmonic candle motion from the keyboard (H/L, arrows, Space). False outside harmonic tools. */
+  harmonicStep = (delta: number): boolean => {
+    const placement = this.harmonicPlacement();
+    if (placement === null || this.bars.length === 0) return false;
+    const base = placement.cursor ?? 0;
+    placement.cursor = Math.max(0, Math.min(this.bars.length - 1, base + delta));
+    this.refreshHarmonicPreview(placement);
+    return true;
+  };
 
-    if (placement.placedCount >= HARMONIC_POINTS.length) {
-      const finished = cloneHarmonicAnchors(placement.anchors);
+  /** Space: locks the point at the cursor's candle. False outside harmonic tools. */
+  harmonicCommit = (): boolean => {
+    const placement = this.harmonicPlacement();
+    if (placement === null || placement.cursor === null) return false;
+    this.commitHarmonicPoint();
+    return true;
+  };
+
+  /**
+   * The active harmonic placement, starting one when a harmonic tool is armed.
+   * This is what lets a harmonic be plotted entirely from the keyboard: press
+   * M or W, move with H/L, lock points with Space — no click required.
+   */
+  private harmonicPlacement(): Extract<Placement, { kind: HarmonicToolKind }> | null {
+    if (this.placement !== null) {
+      return this.placement.kind === 'harmonic_w' || this.placement.kind === 'harmonic_m' ? this.placement : null;
+    }
+    const tool = this.store.getState().activeTool;
+    if (!isHarmonicTool(tool) || this.bars.length === 0) return null;
+    const placement: Extract<Placement, { kind: HarmonicToolKind }> = { kind: tool, placed: [], cursor: this.harmonicHover ?? 0 };
+    this.placement = placement;
+    this.lockChart();
+    this.refreshHarmonicPreview(placement);
+    return placement;
+  }
+
+  /** Locks the point for the current cursor candle, finishing the drawing on the fifth point. */
+  private commitHarmonicPoint(): void {
+    const placement = this.placement;
+    if (placement === null || !('placed' in placement) || placement.cursor === null) return;
+    const bar = this.bars[placement.cursor];
+    if (bar === undefined) return;
+    const side = harmonicWickSide(placement.kind, placement.placed.length);
+    const price = side === 'high' ? bar.high : bar.low;
+    placement.placed.push({ time: bar.time, price });
+    if (placement.placed.length >= HARMONIC_POINTS.length) {
+      const anchors: HarmonicAnchors = {};
+      for (const [index, point] of HARMONIC_POINTS.entries()) anchors[point] = placement.placed[index];
+      const finished = cloneHarmonicAnchors(anchors);
       this.placement = null;
+      this.harmonicHover = null;
       this.primitive.setPending(null);
+      this.primitive.setCandleHighlight(null);
       this.unlockChart();
       const store = this.store.getState();
       const id = store.addHarmonicDrawing(finished);
+      // TradingView workflow: return to select and select the new drawing so it can be adjusted right away.
       store.setActiveTool('select');
       store.selectDrawing(id);
       this.syncCursor();
       return;
     }
+    placement.cursor = this.harmonicHover ?? placement.cursor;
+    this.refreshHarmonicPreview(placement);
+  }
 
-    const nextPoint = HARMONIC_POINTS[placement.placedCount];
-    if (nextPoint !== undefined && resolved !== undefined) {
-      placement.anchors[nextPoint] = resolved;
+  /** Tracks the candle under the pointer and refreshes the highlight and live preview. */
+  private updateHarmonicHover(placement: Extract<Placement, { kind: HarmonicToolKind }> | null, at: Point): void {
+    const index = this.candleIndexAt(at.x);
+    this.harmonicHover = index;
+    if (placement !== null) placement.cursor = index;
+    this.primitive.setCandleHighlight(index);
+    if (placement !== null) this.refreshHarmonicPreview(placement);
+    this.container.style.cursor = 'crosshair';
+  }
+
+  /** Builds the pending XABCD anchors from the placed points plus a preview point at the cursor candle. */
+  private refreshHarmonicPreview(placement: Extract<Placement, { kind: HarmonicToolKind }>): void {
+    const anchors: HarmonicAnchors = {};
+    for (const [index, point] of HARMONIC_POINTS.entries()) {
+      const anchor = placement.placed[index];
+      if (anchor !== undefined) {
+        anchors[point] = anchor;
+        continue;
+      }
+      const bar = placement.cursor === null ? undefined : this.bars[placement.cursor];
+      if (bar !== undefined) {
+        const side = harmonicWickSide(placement.kind, index);
+        anchors[point] = { time: bar.time, price: side === 'high' ? bar.high : bar.low };
+      }
+      break;
     }
-    this.primitive.setPending('harmonic_xabcd', placement.anchors);
+    this.primitive.setPending('harmonic_xabcd', anchors);
+    this.primitive.setCandleHighlight(placement.cursor);
+  }
+
+  /** Bar index under an x position, clamped to real bars so wick prices always resolve. */
+  private candleIndexAt(x: number): number | null {
+    if (this.bars.length === 0) return null;
+    const logical = this.chart.timeScale().coordinateToLogical(x);
+    if (logical === null) return null;
+    return Math.max(0, Math.min(this.bars.length - 1, Math.round(logical)));
   }
 
   /** Resolves an endpoint, applying TradingView's Shift 0°/45°/90° angle lock on trendlines. */

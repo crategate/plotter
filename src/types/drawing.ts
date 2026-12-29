@@ -19,8 +19,13 @@ export const HARMONIC_POINTS: readonly HarmonicPoint[] = ['X', 'A', 'B', 'C', 'D
 export type TwoAnchorKind = 'trendline' | 'fib_retracement' | 'fib_timezone' | 'measure';
 export type AxisLineKind = 'horizontal_line' | 'vertical_line';
 export type DrawingKind = TwoAnchorKind | AxisLineKind | 'harmonic_xabcd';
-/** `select` is the cursor tool. Every other id is a drawing tool. */
-export type ToolId = 'select' | DrawingKind;
+/**
+ * Harmonic tools pick a shape: `harmonic_w` starts X on a bar high and
+ * alternates wick sides (the W profile), `harmonic_m` starts on a bar low.
+ * Both produce the same stored `harmonic_xabcd` drawing.
+ */
+export type HarmonicToolKind = 'harmonic_w' | 'harmonic_m';
+export type ToolId = 'select' | TwoAnchorKind | AxisLineKind | HarmonicToolKind;
 
 interface DrawingBase {
   id: string;
@@ -151,6 +156,22 @@ export function isAxisLine(drawing: Drawing): drawing is AxisLineDrawing {
 
 export function isHarmonic(drawing: Drawing): drawing is HarmonicDrawing {
   return drawing.kind === 'harmonic_xabcd';
+}
+
+export function isHarmonicTool(tool: ToolId): tool is HarmonicToolKind {
+  return tool === 'harmonic_w' || tool === 'harmonic_m';
+}
+
+/** Which end of the bar each point anchors to, per shape: W alternates from the high, M from the low. */
+const WICK_SIDES: Record<HarmonicToolKind, readonly ('high' | 'low')[]> = {
+  harmonic_w: ['high', 'low', 'high', 'low', 'high'],
+  harmonic_m: ['low', 'high', 'low', 'high', 'low'],
+};
+
+/** The wick side (bar high or low) the point at `index` anchors to for `shape`. */
+export function harmonicWickSide(shape: HarmonicToolKind, index: number): 'high' | 'low' {
+  const sides = WICK_SIDES[shape];
+  return sides[Math.max(0, Math.min(index, sides.length - 1))];
 }
 
 interface DrawingScope {

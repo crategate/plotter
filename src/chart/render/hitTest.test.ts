@@ -8,6 +8,7 @@ import type { Projector } from './projector';
 const project: Projector = {
   anchor: (anchor) => ({ x: Number(anchor.time), y: 100 - anchor.price }),
   xOf: (time) => Number(time),
+  xOfLogical: (logical) => logical * 10,
   yOf: (price) => 100 - price,
   barWidth: () => 10,
   barSeconds: () => 60,

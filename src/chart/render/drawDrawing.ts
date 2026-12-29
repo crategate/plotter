@@ -7,6 +7,7 @@ import {
   type FibRetracementDrawing,
   type FibTimezoneDrawing,
   type HarmonicDrawing,
+  type HarmonicAnchors,
   type HarmonicPoint,
   type MeasureDrawing,
   type TrendlineDrawing,
@@ -107,11 +108,12 @@ function drawLabel(
   y: number,
   align: CanvasTextAlign = 'left',
   textColor: string = frame.colors.label,
+  fontSize = 11,
 ): void {
   const { ctx, scale } = frame;
-  ctx.font = `${11 * scale}px ${LABEL_FONT}`;
+  ctx.font = `${fontSize * scale}px ${LABEL_FONT}`;
   const padX = 4 * scale;
-  const height = 15 * scale;
+  const height = fontSize * 1.36 * scale;
   const width = ctx.measureText(text).width + padX * 2;
   const left = align === 'right' ? x - width : align === 'center' ? x - width / 2 : x;
   ctx.globalAlpha = 0.88;
@@ -283,6 +285,15 @@ function vertexLabelOffsetY(point: HarmonicPoint, pts: Partial<Record<HarmonicPo
   return current.y <= avgNeighborY ? -14 * scale : 14 * scale;
 }
 
+/** While placing, the newest point in XABCD order is the one the cursor is choosing; its ratios render live. */
+function lastPlacedPoint(anchors: HarmonicAnchors): HarmonicPoint | null {
+  for (let index = HARMONIC_POINTS.length - 1; index >= 0; index--) {
+    const point = HARMONIC_POINTS[index];
+    if (point !== undefined && anchors[point] !== undefined) return point;
+  }
+  return null;
+}
+
 function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
   const projectedList: Projected[] = [];
   const pts: Partial<Record<HarmonicPoint, Point>> = {};
@@ -391,11 +402,23 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
     drawLabel(frame, name, pt.x, pt.y + vertexLabelOffsetY(name, pts, frame.scale), 'center', strokeColor);
   }
 
+  // While placing, the ratio that involves the point being placed is the live one: big and highlighted.
+  // Ratios already locked keep rendering smaller and dimmed so the eye stays on the changing number.
+  const placingPoint = frame.preview === true ? lastPlacedPoint(drawing.anchors) : null;
   for (const [fromKey, toKey, value] of diagonals) {
     const a = pts[fromKey];
     const b = pts[toKey];
     if (a === undefined || b === undefined || value === null) continue;
-    drawLabel(frame, value.toFixed(3), (a.x + b.x) / 2, (a.y + b.y) / 2, 'center', textColor);
+    const isLive = placingPoint !== null && (fromKey === placingPoint || toKey === placingPoint);
+    drawLabel(
+      frame,
+      value.toFixed(3),
+      (a.x + b.x) / 2,
+      (a.y + b.y) / 2,
+      'center',
+      isLive ? frame.colors.prz : textColor,
+      isLive ? 15 : 11,
+    );
   }
 
   // Matched harmonic pattern badge near D once complete.

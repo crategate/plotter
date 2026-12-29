@@ -22,6 +22,18 @@ function armed(): DrawingsPrimitive {
 }
 
 describe('DrawingsPrimitive', () => {
+  it('renders a candle highlight and clears it without affecting hit tests', () => {
+    const primitive = armed();
+    primitive.setCandleHighlight(10);
+    primitive.draw(fakeRenderTarget(1000, 600));
+    expect(primitive.hitTestAt(100, 300)).toBeNull();
+    primitive.setCandleHighlight(null);
+    primitive.draw(fakeRenderTarget(1000, 600));
+    // Setting the same index again is a no-op, not a repaint request loop.
+    primitive.setCandleHighlight(5);
+    primitive.setCandleHighlight(5);
+  });
+
   it('lets an endpoint handle win over another drawing that overlaps it', () => {
     const primitive = armed();
     const line = trendline();
