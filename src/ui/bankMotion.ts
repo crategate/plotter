@@ -28,29 +28,48 @@ export function parseTranslateY(transform: string | null | undefined): number {
   return direct !== null ? Number.parseFloat(direct[1]!) : 0;
 }
 
-export function bankInFrames(startY: number, startTrackPx: number, tune: ButtonTuning): Keyframe[] {
+/** Uniform-scale extraction from a CSS matrix (1 for identity/none). */
+export function parseScale(transform: string | null | undefined): number {
+  if (!transform || transform === 'none') return 1;
+  const m = /^matrix(?:3d)?\(([^)]+)\)$/.exec(transform);
+  if (m !== null) {
+    const parts = m[1]!.split(',').map((s) => Number.parseFloat(s.trim()));
+    return Number.isFinite(parts[0]) && parts[0]! > 0 ? parts[0]! : 1;
+  }
+  return 1;
+}
+
+/**
+ * Click-IN: presses into a slightly SMALLER state (further from the eye), pops
+ * back up with letter-spacing bloom inside a FIXED-WIDTH key, then parks on the
+ * exact CSS resting transform `translateY(-liftPx) scale(activeScale)`.
+ */
+export function bankInFrames(startY: number, startScale: number, startTrackPx: number, tune: ButtonTuning): Keyframe[] {
+  const pressScale = Math.min(0.995, tune.activeScale - 0.015);
   return [
-    { transform: `translateY(${startY.toFixed(2)}px)`, letterSpacing: `${startTrackPx.toFixed(2)}px`, offset: 0 },
-    { transform: 'translateY(1.15px)', letterSpacing: `${(startTrackPx * 0.5).toFixed(2)}px`, offset: 0.22 },
+    { transform: `translateY(${startY.toFixed(2)}px) scale(${startScale.toFixed(4)})`, letterSpacing: `${startTrackPx.toFixed(2)}px`, offset: 0 },
+    { transform: `translateY(1.15px) scale(${pressScale.toFixed(4)})`, letterSpacing: `${(startTrackPx * 0.5).toFixed(2)}px`, offset: 0.22 },
     {
-      transform: `translateY(${(-(tune.liftPx + 0.65)).toFixed(2)}px)`,
+      transform: `translateY(${(-(tune.liftPx + 0.65)).toFixed(2)}px) scale(1)`,
       letterSpacing: `${(tune.trackPx).toFixed(2)}px`,
       offset: 0.62,
     },
-    { transform: `translateY(${(-tune.liftPx).toFixed(2)}px)`, letterSpacing: '0px', offset: 1 },
+    { transform: `translateY(${(-tune.liftPx).toFixed(2)}px) scale(${tune.activeScale.toFixed(4)})`, letterSpacing: '0px', offset: 1 },
   ];
 }
 
-export function bankOutFrames(startY: number, startTrackPx: number, tune: ButtonTuning): Keyframe[] {
+export function bankOutFrames(startY: number, startScale: number, startTrackPx: number, tune: ButtonTuning): Keyframe[] {
+  const pressScale = Math.min(0.995, tune.activeScale - 0.015);
   return [
-    { transform: `translateY(${startY.toFixed(2)}px)`, letterSpacing: `${startTrackPx.toFixed(2)}px`, offset: 0 },
-    { transform: 'translateY(0.55px)', letterSpacing: `${(tune.trackPx * 0.35).toFixed(2)}px`, offset: 0.5 },
-    { transform: 'translateY(0px)', letterSpacing: '0px', offset: 1 },
+    { transform: `translateY(${startY.toFixed(2)}px) scale(${startScale.toFixed(4)})`, letterSpacing: `${startTrackPx.toFixed(2)}px`, offset: 0 },
+    { transform: `translateY(0.55px) scale(${pressScale.toFixed(4)})`, letterSpacing: `${(tune.trackPx * 0.35).toFixed(2)}px`, offset: 0.5 },
+    { transform: 'translateY(0px) scale(1)', letterSpacing: '0px', offset: 1 },
   ];
 }
 
 export function applyBankTuningVars(bank: HTMLElement, tune: ButtonTuning): void {
   bank.style.setProperty('--_bank-lift', `${tune.liftPx}px`);
+  bank.style.setProperty('--_bank-active-scale', String(tune.activeScale));
   bank.style.setProperty('--_bank-glow-alpha', String(tune.glowAlpha));
   bank.style.setProperty('--_bank-glow-blur', `${tune.glowBlurPx}px`);
   bank.style.setProperty('--_bank-glow-color', tune.glowColor);
@@ -58,10 +77,10 @@ export function applyBankTuningVars(bank: HTMLElement, tune: ButtonTuning): void
 
 const liveSwitch = new WeakMap<HTMLElement, Animation[]>();
 
-function currentVisual(key: HTMLElement): { y: number; track: number } {
+function currentVisual(key: HTMLElement): { y: number; scale: number; track: number } {
   const cs = getComputedStyle(key);
   const track = Number.parseFloat(cs.letterSpacing);
-  return { y: parseTranslateY(cs.transform), track: Number.isFinite(track) ? track : 0 };
+  return { y: parseTranslateY(cs.transform), scale: parseScale(cs.transform), track: Number.isFinite(track) ? track : 0 };
 }
 
 function reduceMotion(): boolean {
@@ -90,10 +109,10 @@ export function animateBankSwitch(inKey: HTMLElement, outKey: HTMLElement | null
   const tune = readButtonTuning();
   if (bank !== undefined) applyBankTuningVars(bank, tune);
   const inCur = currentVisual(inKey);
-  playSwitchAnim(inKey, bankInFrames(inCur.y, inCur.track, tune), tune.inMs);
+  playSwitchAnim(inKey, bankInFrames(inCur.y, inCur.scale, inCur.track, tune), tune.inMs);
   if (outKey !== null && outKey !== inKey) {
     const outCur = currentVisual(outKey);
-    playSwitchAnim(outKey, bankOutFrames(outCur.y, outCur.track, tune), tune.outMs);
+    playSwitchAnim(outKey, bankOutFrames(outCur.y, outCur.scale, outCur.track, tune), tune.outMs);
   }
 }
 

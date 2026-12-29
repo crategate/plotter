@@ -75,13 +75,14 @@ interface GutterPlan {
 }
 
 /**
- * Separates plot-body canvases from the right-axis label HOST wrapper. We fade/blur
- * the stable host <div> (never the <canvas>) so lightweight-charts repainting or
- * resizing its internal canvas mid-fade can NEVER flash full-opacity labels.
+ * Separates plot-body canvases from right-axis LABEL canvases. Never touch the
+ * axis host <div> itself: PaneSurfaceFx mounts the active-focus `tint` background
+ * inside that host, so fading the host also faded the focused gutter background.
+ * Targeting only axis <canvas> elements leaves the active focus tint untouched.
  */
-function collectChartCanvases(chart: IChartApi): { plot: HTMLCanvasElement[]; axisHosts: HTMLElement[] } {
+function collectChartCanvases(chart: IChartApi): { plot: HTMLCanvasElement[]; axis: HTMLCanvasElement[] } {
   const plot = new Set<HTMLCanvasElement>();
-  const axisHosts = new Set<HTMLElement>();
+  const axis = new Set<HTMLCanvasElement>();
   for (const pane of chart.panes()) {
     const row = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
     if (row == null) continue;
@@ -92,14 +93,9 @@ function collectChartCanvases(chart: IChartApi): { plot: HTMLCanvasElement[]; ax
       cell.querySelectorAll('canvas').forEach((c) => plot.add(c));
     }
     const axisCell = cells.filter((c) => c.style.position !== 'relative').at(-1);
-    if (axisCell !== undefined) {
-      const wrapper = Array.from(axisCell.children).find(
-        (el): el is HTMLElement => el instanceof HTMLElement && el.querySelector('canvas') !== null,
-      );
-      axisHosts.add(wrapper ?? axisCell);
-    }
+    axisCell?.querySelectorAll('canvas').forEach((c) => axis.add(c));
   }
-  return { plot: [...plot], axisHosts: [...axisHosts] };
+  return { plot: [...plot], axis: [...axis] };
 }
 
 function applyPlotFrame(
@@ -123,21 +119,21 @@ function applyPlotFrame(
   }
 }
 
-function applyAxisFrame(hosts: Iterable<HTMLElement>, state: { opacity: number; blurPx: number }): void {
+function applyAxisFrame(canvases: Iterable<HTMLCanvasElement>, state: { opacity: number; blurPx: number }): void {
   const opacity = state.opacity.toFixed(3);
   const filter = state.blurPx > 0.05 ? `blur(${state.blurPx.toFixed(2)}px)` : '';
-  for (const host of hosts) {
-    host.style.opacity = opacity;
-    host.style.filter = filter;
-    host.style.willChange = 'opacity, filter';
+  for (const canvas of canvases) {
+    canvas.style.opacity = opacity;
+    canvas.style.filter = filter;
+    canvas.style.willChange = 'opacity, filter';
   }
 }
 
-function resetAxisStyles(hosts: Iterable<HTMLElement>): void {
-  for (const host of hosts) {
-    host.style.opacity = '';
-    host.style.filter = '';
-    host.style.willChange = '';
+function resetAxisStyles(canvases: Iterable<HTMLCanvasElement>): void {
+  for (const canvas of canvases) {
+    canvas.style.opacity = '';
+    canvas.style.filter = '';
+    canvas.style.willChange = '';
   }
 }
 
@@ -159,7 +155,7 @@ interface FlattenRunHandle {
 /**
  * Reusable two-beat (or initial bloom-only) flatten run driven purely on the
  * compositor: CSS scaleY + opacity + grayscale/blur on plot canvases, opacity+blur
- * on axis label host wrappers, and minimumWidth relaxation on the right scales. Never calls
+ * on axis label canvases only (leaves focus tint intact), and minimumWidth relaxation on the right scales. Never calls
  * priceScale.setVisibleRange, so axis numbers never move or inflate tick values.
  * Parameters come from Kev's locked-in values (`LOCKED_FLATTEN`).
  */
@@ -196,7 +192,7 @@ function startFlattenRun(args: {
   }
 
   const touchedPlot = new Set<HTMLCanvasElement>();
-  const touchedAxis = new Set<HTMLElement>();
+  const touchedAxis = new Set<HTMLCanvasElement>();
   const restoreGutters = () => {
     for (const plan of gutterPlans.values()) {
       plan.scale.applyOptions({ minimumWidth: plan.originalMin });
@@ -211,9 +207,9 @@ function startFlattenRun(args: {
     swap();
     const sets = collectChartCanvases(chart);
     sets.plot.forEach((c) => touchedPlot.add(c));
-    sets.axisHosts.forEach((c) => touchedAxis.add(c));
+    sets.axis.forEach((c) => touchedAxis.add(c));
     applyPlotFrame(sets.plot, { scaleY: tune.peakScale, opacity: tune.peakOpacity });
-    applyAxisFrame(sets.axisHosts, axisLabelState({ phase: 'in', eased: 0 }, tune.blur));
+    applyAxisFrame(sets.axis, axisLabelState({ phase: 'in', eased: 0 }, tune.blur));
     flushDraw();
   };
 
@@ -222,7 +218,7 @@ function startFlattenRun(args: {
     if (state.phase === 'in' && !swapped) performSwap(tune);
     const sets = collectChartCanvases(chart);
     sets.plot.forEach((c) => touchedPlot.add(c));
-    sets.axisHosts.forEach((c) => touchedAxis.add(c));
+    sets.axis.forEach((c) => touchedAxis.add(c));
     const fxMix = state.phase === 'out' ? state.eased : 1 - state.eased;
     applyPlotFrame(sets.plot, {
       scaleY: flattenScaleAt(state, tune.peakScale),
@@ -230,7 +226,7 @@ function startFlattenRun(args: {
       grayscale: tune.grayscale * fxMix,
       blurPx: tune.blur * fxMix,
     });
-    applyAxisFrame(sets.axisHosts, axisLabelState(state, tune.blur));
+    applyAxisFrame(sets.axis, axisLabelState(state, tune.blur));
     if (state.phase === 'in') {
       for (const plan of gutterPlans.values()) {
         const relax = easeInOutCubic(Math.min(1, state.eased / tune.gutterRelax));

@@ -52,7 +52,7 @@ export function TimeframeBar() {
                 ? 'FRED Treasury yields are published daily'
                 : `${candidate} chart (press ${slot + 1})`}
               onClick={() => useWorkspaceStore.getState().setTimeframe(candidate)}
-              className={`pl-key px-2 py-0.5 disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'font-semibold' : ''}`}
+              className={`pl-key w-11 min-w-0 justify-center px-1 py-0.5 disabled:cursor-not-allowed disabled:opacity-30 ${candidate === timeframe ? 'font-semibold' : ''}`}
             >
               {candidate}
             </button>

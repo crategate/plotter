@@ -153,7 +153,7 @@ export function Toolbar() {
             data-on={tool.id === activeTool}
             aria-pressed={tool.id === activeTool}
             onClick={() => useWorkspaceStore.getState().setActiveTool(tool.id)}
-            className="pl-key flex flex-col px-1.5 py-0.5 leading-tight disabled:opacity-40"
+            className="pl-key flex w-20 min-w-0 flex-col items-center px-1 py-0.5 leading-tight disabled:opacity-40"
           >
             <span className="flex items-center gap-1"><ToolIcon id={tool.id} />{tool.label}</span>
             {tool.action !== undefined && <kbd>{badgeFor(tool.action)}</kbd>}

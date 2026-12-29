@@ -38,6 +38,7 @@ export interface BleedParams {
 
 export interface ButtonTuning {
   liftPx: number;
+  activeScale: number;
   trackPx: number;
   inMs: number;
   outMs: number;
@@ -48,6 +49,7 @@ export interface ButtonTuning {
 
 export const BUTTON_DEFAULTS: ButtonTuning = {
   liftPx: 1.75,
+  activeScale: 0.975,
   trackPx: 0.9,
   inMs: 260,
   outMs: 200,
@@ -89,6 +91,7 @@ export function readButtonTuning(): ButtonTuning {
   const d = BUTTON_DEFAULTS;
   return {
     liftPx: readNumber(v, 'btnLiftPx', d.liftPx, 0, 10),
+    activeScale: readNumber(v, 'btnScale', d.activeScale, 0.85, 1),
     trackPx: readNumber(v, 'btnTrackPx', d.trackPx, 0, 8),
     inMs: readNumber(v, 'btnInMs', d.inMs, 40, 1000),
     outMs: readNumber(v, 'btnOutMs', d.outMs, 40, 1000),
@@ -124,6 +127,7 @@ export const BLEED_BUTTON_SPEC: DevPanelSpec = {
     { kind: 'color', key: 'bleedTextColor', label: 'Label color', default: defaultBleedColor(), group: 'Label · colors' },
     { kind: 'color', key: 'bleedGlowColor', label: 'Glow / shadow color', default: defaultBleedColor(), group: 'Label · colors' },
     { kind: 'slider', key: 'btnLiftPx', label: 'Selected lift UP', min: 0, max: 6, step: 0.25, default: BUTTON_DEFAULTS.liftPx, unit: 'px', group: 'Buttons · raised selection & tracking' },
+    { kind: 'slider', key: 'btnScale', label: 'Active key size (scale)', min: 0.9, max: 1, step: 0.005, default: BUTTON_DEFAULTS.activeScale, group: 'Buttons · raised selection & tracking' },
     { kind: 'slider', key: 'btnTrackPx', label: 'Letter-spacing bloom', min: 0, max: 4, step: 0.05, default: BUTTON_DEFAULTS.trackPx, unit: 'px', group: 'Buttons · raised selection & tracking' },
     { kind: 'slider', key: 'btnInMs', label: 'Click-IN duration', min: 80, max: 600, step: 10, default: BUTTON_DEFAULTS.inMs, unit: 'ms', group: 'Buttons · click in/out & light glow' },
     { kind: 'slider', key: 'btnOutMs', label: 'Click-OUT duration', min: 60, max: 500, step: 10, default: BUTTON_DEFAULTS.outMs, unit: 'ms', group: 'Buttons · click in/out & light glow' },

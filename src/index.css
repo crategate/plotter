@@ -190,7 +190,7 @@ body {
     --_lens var(--d-feather) var(--m-feather);
 }
 .pl-key-bank[data-interlock] > .pl-key[data-on='true'] {
-  transform: translateY(calc(-1 * var(--_bank-lift)));
+  transform: translateY(calc(-1 * var(--_bank-lift))) scale(var(--_bank-active-scale, 0.975));
   letter-spacing: 0px;
   box-shadow:
     0 0 var(--_bank-glow-blur) color-mix(in oklab, var(--_bank-glow-color) calc(var(--_bank-glow-alpha) * 60%), transparent),
