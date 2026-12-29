@@ -66,6 +66,9 @@
   --d-press: 120ms;
   --d-recoil: 190ms;
   --d-theme: 350ms;
+  /* Ambient lens-glare full loop period (.pl-glare): sweep runs over the first
+   * 28% of the cycle (~2.8s at 10s), sheen parks off-card for the other 72%. */
+  --t-glare-cycle: 10s;
 
   /* Back-compat aliases used by index.css hover micro-surfaces — all linear(). */
   --m-snap: var(--m-feather);
@@ -618,11 +621,69 @@
     linear-gradient(90deg, var(--meter-color) 0 var(--meter-pct), color-mix(in srgb, var(--surface-0) 90%, var(--line)) var(--meter-pct) 100%);
 }
 
+/* Opt-in glass/lens specular glare (.pl-glare) — narrow [M4] carve-out for small
+ * status/notification tiles ONLY (never toolbars, buttons, or lamps at rest).
+ * Pseudo-element sheen sweeps via compositor transform ONLY: zero geometry,
+ * width, or scale change on the host card. Specular bands are white light mixes
+ * (reflected light, independent of light/dark --ink polarity). Host gets
+ * position:relative + overflow:hidden (does not touch flex/width sizing). */
+.pl-glare {
+  position: relative;
+  overflow: hidden;
+}
+.pl-glare::after {
+  content: '';
+  position: absolute;
+  top: -25%;
+  bottom: -25%;
+  left: 0;
+  width: 70%;
+  z-index: 1;
+  pointer-events: none;
+  background-image: linear-gradient(
+    115deg,
+    transparent 0%,
+    transparent 18%,
+    color-mix(in srgb, white 12%, transparent) 20%,
+    color-mix(in srgb, white 12%, transparent) 24%,
+    transparent 26%,
+    transparent 34%,
+    color-mix(in srgb, white 34%, transparent) 36%,
+    color-mix(in srgb, white 34%, transparent) 38.5%,
+    transparent 40%,
+    transparent 46%,
+    color-mix(in srgb, white 20%, transparent) 48%,
+    color-mix(in srgb, white 20%, transparent) 58%,
+    transparent 60%,
+    transparent 68%,
+    color-mix(in srgb, white 28%, transparent) 70%,
+    color-mix(in srgb, white 28%, transparent) 72%,
+    transparent 74%,
+    transparent 100%
+  );
+  transform: translateX(-140%);
+  animation: pl-glare-sweep var(--t-glare-cycle) var(--m-calm) infinite;
+}
+@keyframes pl-glare-sweep {
+  0% {
+    transform: translateX(-140%);
+  }
+  28%,
+  100% {
+    transform: translateX(240%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pl-key,
   .pl-key:hover:not(:disabled):not([data-on='true']),
   .pl-key:active:not(:disabled),
   .pl-key[data-on='true'] {
     transform: none;
+  }
+
+  /* Base transform parks the band off-card, so animation:none hides it cleanly. */
+  .pl-glare::after {
+    animation: none;
   }
 }

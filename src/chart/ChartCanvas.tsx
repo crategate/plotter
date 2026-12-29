@@ -154,30 +154,10 @@ export function ChartCanvas({ controllerRef }: Props) {
     // Pane hover feeds the mode-based UX: the pane under the mouse is the one
     // Ctrl+, settings target. Pane elements are reused across updates while
     // their index can shift, so handlers are re-bound with fresh indexes each pass.
-    // Separator crossings fire a pane's enter AND leave: the Y dead zone skips
-    // the enter, and there is deliberately NO per-pane leave — clearing hover
-    // there would fall back to keyboard focus (pane 0) mid-crossing and fire its
-    // wave. Hover only clears when the pointer leaves the whole chart.
-    const SEPARATOR_DEAD_ZONE_PX = 3;
-    const paneIndexAtY = (clientY: number): number => {
-      const containerTop = container.getBoundingClientRect().top;
-      const y = clientY - containerTop;
-      let best = -1;
-      let bestDist = Number.POSITIVE_INFINITY;
-      for (const [index, pane] of chart.panes().entries()) {
-        const element = typeof pane.getHTMLElement === 'function' ? pane.getHTMLElement() : null;
-        if (element === null) continue;
-        const rect = element.getBoundingClientRect();
-        if (y >= rect.top && y <= rect.bottom) return index;
-        const dist = y < rect.top ? rect.top - y : y - rect.bottom;
-        if (dist < bestDist) {
-          bestDist = dist;
-          best = index;
-        }
-      }
-      return bestDist <= SEPARATOR_DEAD_ZONE_PX ? -1 : best;
-    };
-    const hoverHandlers = new WeakMap<HTMLElement, (event: PointerEvent) => void>();
+    // Separator rows are NOT pane rows, so pointerenter cannot fire for them;
+    // the wave guard lives in syncPaneFocus (entry/keyboard-move only). No
+    // per-pane leave: clearing hover mid-crossing would pulse the focused pane.
+    const hoverHandlers = new WeakMap<HTMLElement, () => void>();
     const bindPaneHover = () => {
       surfaces.sync();
       for (const [index, pane] of chart.panes().entries()) {
@@ -185,9 +165,7 @@ export function ChartCanvas({ controllerRef }: Props) {
         if (element === null) continue;
         const existing = hoverHandlers.get(element);
         if (existing !== undefined) element.removeEventListener('pointerenter', existing);
-        const enter = (event: PointerEvent): void => {
-          if (paneIndexAtY(event.clientY) >= 0) useWorkspaceStore.getState().setHoveredPane(index);
-        };
+        const enter = (): void => useWorkspaceStore.getState().setHoveredPane(index);
         element.addEventListener('pointerenter', enter);
         hoverHandlers.set(element, enter);
       }

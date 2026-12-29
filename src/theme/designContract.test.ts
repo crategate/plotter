@@ -76,4 +76,18 @@ describe('DESIGN.md Tailwind ban guard', () => {
     expect(css).toContain('prefers-reduced-motion');
     expect(css).toContain('--color-*: initial');
   });
+
+  it('.pl-glare stays transform-only, token-eased, and disabled under reduced motion', () => {
+    const css = readFileSync(join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+    expect(css).toContain('--t-glare-cycle:');
+    expect(css).toContain('.pl-glare::after');
+    expect(css).toContain('animation: pl-glare-sweep var(--t-glare-cycle) var(--m-calm) infinite;');
+    const kf = css.slice(css.indexOf('@keyframes pl-glare-sweep'));
+    const body = kf.slice(0, kf.indexOf('\n}'));
+    expect(body).toContain('translateX(');
+    expect(body).not.toMatch(/\b(scale|width|height)\s*\(/);
+    const rm = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+    expect(rm).toContain('.pl-glare::after');
+    expect(rm).toContain('animation: none;');
+  });
 });
