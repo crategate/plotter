@@ -21,10 +21,8 @@ const MIN_RESTING_BARS = 40;
 const MAX_RESTING_BARS = 220;
 /** Bars of empty space left of the right edge for projections. */
 export const RIGHT_OFFSET_BARS = 12;
-/** Extra vertical price-span multiplier at glide start per octave of timeframe distance. */
-const Y_ZOOM_OUT_PER_OCTAVE = 0.06;
-/** Cap on start vertical price-span multiplier so candles never flatten into a line. */
-const MAX_Y_ZOOM_OUT_FACTOR = 1.45;
+/** Price-range multiplier for the midpoint of a Y-compress swap (squashes candles into a thin band). */
+export const Y_COMPRESS_FACTOR = 9;
 
 /** Bar count for the resting view: fills the pane at RESTING_BAR_SPACING_PX, clamped. */
 export function restingBarCount(widthPx: number): number {
@@ -95,22 +93,26 @@ export interface PriceRange {
   to: number;
 }
 
-/**
- * Vertical price-range zoom-out factor for the start of a timeframe glide,
- * scaled by timeframe distance in octaves and capped. Bigger moves (1m -> 1D)
- * start further out on Y than small ones (1m -> 15m), never enough to flatten.
- */
-export function priceZoomOutFactor(oldSeconds: number, newSeconds: number): number {
-  if (!(oldSeconds > 0) || !(newSeconds > 0)) return 1.15;
-  const octaves = Math.abs(Math.log2(newSeconds / oldSeconds));
-  return Math.min(MAX_Y_ZOOM_OUT_FACTOR, 1 + Y_ZOOM_OUT_PER_OCTAVE * octaves);
-}
-
 /** Expand a price range symmetrically around its midpoint by `factor`. */
 export function expandPriceRange(range: PriceRange, factor: number): PriceRange {
   const mid = (range.from + range.to) / 2;
   const half = ((range.to - range.from) / 2) * factor;
   return { from: mid - half, to: mid + half };
+}
+
+/**
+ * Timeline for a two-beat vertical swap (zoom out old Y -> swap -> zoom in new Y).
+ * Returns null once `outMs + inMs` has elapsed. Pure: callers feed elapsed ms.
+ */
+export function swapZoomStep(
+  elapsedMs: number,
+  outMs: number,
+  inMs: number,
+): { phase: 'out' | 'in'; eased: number } | null {
+  if (outMs <= 0 || inMs <= 0) return null;
+  if (elapsedMs >= outMs + inMs) return null;
+  if (elapsedMs < outMs) return { phase: 'out', eased: easeInOutCubic(Math.min(1, Math.max(0, elapsedMs / outMs))) };
+  return { phase: 'in', eased: easeInOutCubic(Math.min(1, Math.max(0, (elapsedMs - outMs) / inMs))) };
 }
 
 /** Linear blend of two price ranges at eased progress. */

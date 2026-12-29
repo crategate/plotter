@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easeInOutCubic, expandPriceRange, glidePriceRange, glideRange, planTimeframeSwap, priceZoomOutFactor, restingBarCount, restingRange } from './viewportGlide';
+import { easeInOutCubic, expandPriceRange, glidePriceRange, glideRange, planTimeframeSwap, restingBarCount, restingRange, swapZoomStep, Y_COMPRESS_FACTOR } from './viewportGlide';
 import type { Candle } from '../types/market';
 
 function bars(count: number, stepSeconds: number, startTime = 1_700_000_000): Candle[] {
@@ -33,19 +33,9 @@ describe('restingRange', () => {
   });
 });
 
-describe('priceZoomOutFactor and expandPriceRange', () => {
-  const cases = [
-    { name: 'same timeframe has baseline 1', oldSeconds: 300, newSeconds: 300, expected: 1 },
-    { name: '1m to 15m starts gently zoomed out on Y', oldSeconds: 60, newSeconds: 900, expected: 1 + 0.06 * Math.log2(15) },
-    { name: '1m to 1D is capped so candles never flatten', oldSeconds: 60, newSeconds: 86_400, expected: 1.45 },
-  ];
-  for (const c of cases) {
-    it(c.name, () => expect(priceZoomOutFactor(c.oldSeconds, c.newSeconds)).toBeCloseTo(c.expected, 10));
-  }
-
-  it('makes 1m->1D start further out on Y than 1m->15m, always >= 1', () => {
-    expect(priceZoomOutFactor(60, 86_400)).toBeGreaterThan(priceZoomOutFactor(60, 900));
-    for (const r of [1, 1.2, 12, 1440]) expect(priceZoomOutFactor(60, 60 * r)).toBeGreaterThanOrEqual(1);
+describe('expandPriceRange and Y_COMPRESS_FACTOR', () => {
+  it('uses a strong compression factor that flattens candles to ~11% pane height', () => {
+    expect(Y_COMPRESS_FACTOR).toBeGreaterThanOrEqual(8);
   });
 
   it('expands a price range around its midpoint symmetrically', () => {
@@ -80,6 +70,27 @@ describe('planTimeframeSwap', () => {
     expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: NaN, to: 10 }, oldSeconds: 3600, newBars: fresh })).toBeNull();
     expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 5, to: 5 }, oldSeconds: 3600, newBars: fresh })).toBeNull();
     expect(planTimeframeSwap({ widthPx: 800, oldBars: old, oldRange: { from: 0, to: 10 }, oldSeconds: 3600, newBars: [] })).toBeNull();
+  });
+});
+
+describe('swapZoomStep', () => {
+  const cases = [
+    { elapsed: 0, phase: 'out', eased: 0 },
+    { elapsed: 70, phase: 'out', eased: 0.5 },
+    { elapsed: 140, phase: 'in', eased: 0 },
+    { elapsed: 240, phase: 'in', eased: 0.5 },
+  ];
+  for (const c of cases) {
+    it(`t=${c.elapsed}ms is phase ${c.phase} at eased ${c.eased}`, () => {
+      const step = swapZoomStep(c.elapsed, 140, 200);
+      expect(step?.phase).toBe(c.phase);
+      expect(step?.eased).toBeCloseTo(c.eased, 10);
+    });
+  }
+
+  it('ends at out+in total duration', () => {
+    expect(swapZoomStep(339.9, 140, 200)).not.toBeNull();
+    expect(swapZoomStep(340, 140, 200)).toBeNull();
   });
 });
 
