@@ -5,6 +5,7 @@ import { hotkeyLabels, labelChord, type HotkeyAction } from '../hotkeys/keymap';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import type { ToolId } from '../types/drawing';
 import { IndicatorMenu } from './IndicatorMenu';
+import { SymbolLogo } from './SymbolLogo';
 import { ThemeMenu } from './ThemeMenu';
 import { TIMEFRAME_SLOTS, type AssetClass, type SymbolInfo } from '../types/market';
 
@@ -197,6 +198,8 @@ export function Toolbar() {
           Redo
         </button>
       </div>
+
+      <SymbolLogo symbol={symbol} className="h-8 w-8" />
 
       <span className="ml-auto hidden text-xs text-[var(--pl-muted)] xl:inline">
         <Hint />

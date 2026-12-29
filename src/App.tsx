@@ -7,6 +7,7 @@ import { createWorkspaceRepository } from './storage';
 import { bindWorkspacePersistence } from './storage/persistWorkspace';
 import { useWorkspaceStore } from './store/workspaceStore';
 import { SelectionBar } from './ui/SelectionBar';
+import { useSymbolFavicon } from './ui/SymbolLogo';
 import { Toolbar } from './ui/Toolbar';
 import { Watchlist } from './ui/Watchlist';
 
@@ -28,6 +29,8 @@ export default function App() {
   useEffect(() => {
     document.title = chartTitle(symbol, timeframe);
   }, [symbol, timeframe]);
+
+  useSymbolFavicon(symbol);
 
   // Daily rotation ticks over at 03:00 local time. The chart itself re-themes via ChartCanvas.
   useEffect(() => {
