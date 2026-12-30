@@ -9,6 +9,7 @@ import {
   BLEED_TRAVEL_RATIO,
 } from './timeframeBleedPlan';
 import { PALETTES } from '../theme/palettes';
+import { lockedBleedParams, LOCKED_BLEED_PARAMS, LOCKED_BUTTON_PARAMS } from '../devtools/bleedButtonTuning';
 
 describe('timeframe bleed plan', () => {
   it('travels 15% of window height and has a human-visible pop duration', () => {
@@ -70,5 +71,23 @@ describe('parameterized bleed curve & trails tuning', () => {
     const frames = bleedKeyframes(1000, curve, 0.2, 0.5);
     expect(String(frames.at(-1)?.transform)).toContain('translateY(200.00px)');
     expect(frames[0]?.opacity).toBeCloseTo(0.4, 5);
+  });
+});
+
+describe('locked bleed params & theme-matched label colors', () => {
+  it('label color stays in the theme accent hue family (not complementary pop) and changes per theme', () => {
+    const blue = lockedBleedParams({ accent: '#2962ff', text: '#d1d4dc' });
+    const gold = lockedBleedParams({ accent: '#f0b90b', text: '#e0e0e0' });
+    const blueRgb = [1, 3, 5].map((i) => parseInt(blue.textColor.slice(i, i + 2), 16));
+    expect(blueRgb[2]).toBeGreaterThan(blueRgb[0]); // blue accent -> blue-dominant, not yellow complement
+    const goldRgb = [1, 3, 5].map((i) => parseInt(gold.textColor.slice(i, i + 2), 16));
+    expect(goldRgb[0]).toBeGreaterThan(goldRgb[2]); // gold accent -> warm, not blue complement
+    expect(blue.textColor).not.toBe(gold.textColor);
+    expect(blue.glowColor).toBe('#2962ff');
+  });
+
+  it('locks Kev dialed numeric values for subtle label pop and bank timing', () => {
+    expect(LOCKED_BLEED_PARAMS).toMatchObject({ durationMs: 600, travelRatio: 0.05, popScale: 1.7, endScale: 2.3, startOpacity: 0.49, trailCount: 3 });
+    expect(LOCKED_BUTTON_PARAMS).toMatchObject({ liftPx: 1.75, activeScale: 0.9, trackPx: 2.75, inMs: 400, outMs: 480, glowAlpha: 1, glowBlurPx: 29 });
   });
 });

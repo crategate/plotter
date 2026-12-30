@@ -86,6 +86,8 @@ export const useDevPanelStore = create<DevPanelState>((set, get) => ({
   values: {},
   loadSpec: (spec) => {
     if (spec === null) {
+      const cur = get();
+      if (cur.spec === null && !cur.open) return;
       set({ spec: null, open: false, values: {} });
       return;
     }

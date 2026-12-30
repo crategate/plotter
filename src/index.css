@@ -175,11 +175,18 @@ body {
 /* ---------- Interlock bank switch: raised latch, light glow shadow (Kev 2026-12-29) ---------- */
 .pl-key-bank[data-interlock] {
   --_bank-lift: 1.75px;
-  --_bank-glow-alpha: 0.5;
-  --_bank-glow-blur: 14px;
-  --_bank-glow-color: var(--accent);
+  --_bank-active-scale: 0.9;
+  --_bank-glow-alpha: 1;
+  --_bank-glow-blur: 29px;
+  --_bank-glow-color: #f8e45c;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden; /* contain glow strictly inside the bank container */
 }
 .pl-key-bank[data-interlock] > .pl-key {
+  /* Siblings sit above a latched key's outer glow (and have opaque faces) so the
+     glow never washes over the left/right neighbor buttons. */
+  z-index: 2;
   letter-spacing: 0px;
   transition:
     transform var(--d-press) var(--m-cam),
@@ -190,13 +197,15 @@ body {
     --_lens var(--d-feather) var(--m-feather);
 }
 .pl-key-bank[data-interlock] > .pl-key[data-on='true'] {
+  z-index: 1; /* its outer glow renders beneath neighbor keycap faces */
   transform: translateY(calc(-1 * var(--_bank-lift))) scale(var(--_bank-active-scale, 0.975));
   letter-spacing: 0px;
   box-shadow:
     0 0 var(--_bank-glow-blur) color-mix(in oklab, var(--_bank-glow-color) calc(var(--_bank-glow-alpha) * 60%), transparent),
     0 3px 9px -2px color-mix(in oklab, var(--_bank-glow-color) calc(var(--_bank-glow-alpha) * 45%), transparent),
     0 0 0 1px color-mix(in oklab, var(--_bank-glow-color) calc(var(--_bank-glow-alpha) * 38%), transparent),
-    inset 0 1px 0 color-mix(in oklab, var(--_bank-glow-color) calc(var(--_bank-glow-alpha) * 30%), transparent);
+    inset 0 1px 0 color-mix(in oklab, var(--_bank-glow-color) calc(var(--_bank-glow-alpha) * 30%), transparent),
+    inset 0 0 calc(var(--_bank-glow-blur) * 0.65) color-mix(in oklab, var(--_bank-glow-color) calc(var(--_bank-glow-alpha) * 22%), transparent);
   color: color-mix(in oklab, var(--accent) 86%, var(--ink));
   text-shadow: 0 0 9px color-mix(in oklab, var(--accent) 62%, transparent);
 }

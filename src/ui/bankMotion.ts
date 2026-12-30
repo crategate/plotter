@@ -1,5 +1,5 @@
 import { MOTION } from '../chart/motion';
-import { readButtonTuning, type ButtonTuning } from '../devtools/bleedButtonTuning';
+import { LOCKED_BUTTON_PARAMS, type ButtonTuning } from '../devtools/bleedButtonTuning';
 
 /**
  * Interlock-bank switch motion (Kev 2026-12-29):
@@ -106,7 +106,7 @@ function playSwitchAnim(key: HTMLElement, frames: Keyframe[], duration: number):
 /** Plays click-IN on `inKey` and click-OUT on `outKey` (when it differs and is still in the bank). */
 export function animateBankSwitch(inKey: HTMLElement, outKey: HTMLElement | null, bank?: HTMLElement): void {
   if (reduceMotion()) return;
-  const tune = readButtonTuning();
+  const tune = LOCKED_BUTTON_PARAMS;
   if (bank !== undefined) applyBankTuningVars(bank, tune);
   const inCur = currentVisual(inKey);
   playSwitchAnim(inKey, bankInFrames(inCur.y, inCur.scale, inCur.track, tune), tune.inMs);
@@ -118,7 +118,7 @@ export function animateBankSwitch(inKey: HTMLElement, outKey: HTMLElement | null
 
 /** Dev-panel "Replay buttons" demo: runs IN on the latched key and OUT-style motion on a neighbor without changing state. */
 export function previewBankSwitch(bank: HTMLElement): void {
-  applyBankTuningVars(bank, readButtonTuning());
+  applyBankTuningVars(bank, LOCKED_BUTTON_PARAMS);
   const keys = Array.from(bank.querySelectorAll<HTMLElement>(':scope > .pl-key'));
   const inKey = keys.find((k) => k.getAttribute('data-on') === 'true') ?? keys[0];
   if (inKey === undefined) return;

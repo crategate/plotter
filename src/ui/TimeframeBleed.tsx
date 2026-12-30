@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { paletteFor } from '../theme/palettes';
 import { registerDevAction } from '../devtools/devPanelStore';
-import { readBleedTuning } from '../devtools/bleedButtonTuning';
+import { lockedBleedParams } from '../devtools/bleedButtonTuning';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { TIMEFRAME_SLOTS, type Timeframe } from '../types/market';
 import {
@@ -56,7 +56,7 @@ export function TimeframeBleed() {
     const centerY = rect !== undefined ? rect.top + rect.height / 2 : 32;
     const fontSizePx = computed !== null ? parseFloat(computed.fontSize) || 14 : 14;
     const palette = paletteFor(useWorkspaceStore.getState().themeId);
-    const tune = readBleedTuning();
+    const tune = lockedBleedParams(palette);
     const curve = { popShare: tune.popShare, popScale: tune.popScale, endScale: tune.endScale, startOpacity: tune.startOpacity };
     const glowAlphaPct = Math.round(tune.glowStrength * 100);
     const textShadowCss = `0 0 ${tune.glowBlurPx}px color-mix(in srgb, ${tune.glowColor} ${glowAlphaPct}%, transparent), 0 ${tune.shadowOffsetY}px ${tune.shadowBlurPx}px color-mix(in srgb, ${palette.bg} 60%, transparent)`;

@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
-import { useDevPanelStore } from '../devtools/devPanelStore';
-import { readButtonTuning } from '../devtools/bleedButtonTuning';
+import { LOCKED_BUTTON_PARAMS } from '../devtools/bleedButtonTuning';
 import { animateBankSwitch, applyBankTuningVars } from './bankMotion';
 
 /**
@@ -98,13 +97,8 @@ export function useInterlockBank(ref: RefObject<HTMLElement | null>, value: unkn
   // Keep raised-lift + glow CSS custom properties in sync with dev-panel sliders
   // before paint on mount and on slider input (4 style.setProperty calls, no React state).
   useLayoutEffect(() => {
-    const apply = () => {
-      const bank = ref.current;
-      if (bank !== null) applyBankTuningVars(bank, readButtonTuning());
-    };
-    apply();
-    const unsub = useDevPanelStore.subscribe(apply);
-    return unsub;
+    const bank = ref.current;
+    if (bank !== null) applyBankTuningVars(bank, LOCKED_BUTTON_PARAMS);
   }, [ref]);
 
   useEffect(() => {
@@ -119,7 +113,7 @@ export function useInterlockBank(ref: RefObject<HTMLElement | null>, value: unkn
     const prevLatched = prevKeyRef.current !== null && bank.contains(prevKeyRef.current) ? prevKeyRef.current : null;
     prevKeyRef.current = latched;
     if (latched === null) return;
-    applyBankTuningVars(bank, readButtonTuning());
+    applyBankTuningVars(bank, LOCKED_BUTTON_PARAMS);
     animateBankSwitch(latched, prevLatched, bank);
     const exclude = prevLatched !== null ? new Set([prevLatched]) : undefined;
     recoilBank(bank, latched, exclude);

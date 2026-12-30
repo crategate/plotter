@@ -1,5 +1,4 @@
 import type { DevPanelSpec } from './devPanelStore';
-import { BLEED_BUTTON_SPEC } from './bleedButtonTuning';
 
 /**
  * The single active developer tuning panel. Per Kev's rule this is ONLY non-null
@@ -8,4 +7,4 @@ import { BLEED_BUTTON_SPEC } from './bleedButtonTuning';
  * target rAF/WAAPI/CSS reader), point this export at it, and register any action
  * handlers via `registerDevAction`. Set back to `null` when no panel is requested.
  */
-export const ACTIVE_DEV_PANEL: DevPanelSpec | null = BLEED_BUTTON_SPEC;
+export const ACTIVE_DEV_PANEL: DevPanelSpec | null = null;
