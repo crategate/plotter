@@ -21,6 +21,7 @@ export interface WorkspaceSnapshot {
   timeframe?: Timeframe;
   watchlist?: string[];
   watchlistMode?: WatchlistMode;
+  customWatchlist?: string[];
   indicators?: IndicatorConfig[];
   /** Look and feel. Snapshots from before theming existed load with the default palette. */
   themeId?: string;
@@ -62,6 +63,11 @@ export function isDrawing(value: unknown): value is Drawing {
       const anchor = anchors[point];
       return anchor === undefined || isAnchor(anchor);
     });
+  }
+  if (value.kind === 'fib_channel') {
+    return Array.isArray(value.anchors) && value.anchors.length === 3 && value.anchors.every(isAnchor) &&
+      Array.isArray(value.levels) && value.levels.every(isFiniteNumber) &&
+      typeof value.extendLeft === 'boolean' && typeof value.extendRight === 'boolean';
   }
   if (!(TWO_ANCHOR_KINDS as readonly string[]).includes(value.kind) && value.kind !== 'horizontal_line' && value.kind !== 'vertical_line') return false;
   if (value.kind === 'horizontal_line' || value.kind === 'vertical_line') return isAnchor(value.anchor);
@@ -135,6 +141,7 @@ export function parseSnapshot(value: unknown): WorkspaceSnapshot | null {
     ...(isTimeframe(value.timeframe) ? { timeframe: value.timeframe } : {}),
     ...(Array.isArray(value.watchlist) ? { watchlist: value.watchlist.filter(isString) } : {}),
     ...(isWatchlistMode(value.watchlistMode) ? { watchlistMode: value.watchlistMode } : {}),
+    ...(Array.isArray(value.customWatchlist) ? { customWatchlist: value.customWatchlist.filter(isString) } : {}),
     indicators,
     ...(isString(value.themeId) ? { themeId: value.themeId } : {}),
     ...(typeof value.themeRotation === 'boolean' ? { themeRotation: value.themeRotation } : {}),

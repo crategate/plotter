@@ -4,6 +4,7 @@ import {
   HARMONIC_POINTS,
   type Drawing,
   type AxisLineDrawing,
+  type FibChannelDrawing,
   type FibRetracementDrawing,
   type FibTimezoneDrawing,
   type HarmonicDrawing,
@@ -13,7 +14,7 @@ import {
   type TrendlineDrawing,
 } from '../../types/drawing';
 import type { DrawingColors } from '../../theme/palettes';
-import { lineEndpoints, toPoint, type Point, type Projected } from './geometry';
+import { channelLevelLine, lineEndpoints, toPoint, type Point, type Projected } from './geometry';
 import { timezoneXs } from './hitTest';
 import type { Projector } from './projector';
 
@@ -64,6 +65,8 @@ export interface Frame {
   hovered?: boolean;
   /** True while the drawing is still being placed. */
   preview?: boolean;
+  /** Overall drawing opacity multiplier (0..1, default 1). */
+  opacity?: number;
   /** Animation state for the pending harmonic; absent for committed drawings and other kinds. */
   anim?: HarmonicAnim;
 }
@@ -159,16 +162,17 @@ function drawLabel(frame: Frame, text: string, x: number, y: number, align: Canv
   const height = fontSize * 1.36 * scale;
   const width = ctx.measureText(text).width + padX * 2;
   const left = align === 'right' ? x - width : align === 'center' ? x - width / 2 : x;
-  ctx.globalAlpha = (options.bgAlpha ?? 0.88);
+  const op = frame.opacity ?? 1;
+  ctx.globalAlpha = (options.bgAlpha ?? 0.88) * op;
   ctx.fillStyle = options.background ?? frame.colors.labelBackground;
   ctx.fillRect(left, y - height / 2, width, height);
-  ctx.globalAlpha = options.alpha ?? 1;
+  ctx.globalAlpha = (options.alpha ?? 1) * op;
   ctx.fillStyle = textColor;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, left + padX, y);
   if (options.letterSpacing !== undefined && 'letterSpacing' in ctx) ctx.letterSpacing = '0px';
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = op;
 }
 
 /** Mixes two hex colors; falls back to `b` when either side is not #rgb/#rrggbb. */
@@ -195,6 +199,7 @@ function drawAxisLine(drawing: AxisLineDrawing, projected: Projected, frame: Fra
   const coordinate = drawing.kind === 'horizontal_line' ? projected.y : projected.x;
   if (coordinate === null) return;
   const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
+  frame.ctx.globalAlpha = frame.opacity ?? 1;
   stroke(frame, color, width);
   frame.ctx.beginPath();
   if (drawing.kind === 'horizontal_line') {
@@ -214,6 +219,7 @@ function drawTrendline(drawing: TrendlineDrawing, pa: Projected, pb: Projected, 
   const [start, end] = lineEndpoints(from, to, drawing.extendLeft, drawing.extendRight, frame.width, frame.height);
   const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
   stroke(frame, color, width);
+  frame.ctx.globalAlpha = frame.opacity ?? 1;
   frame.ctx.beginPath();
   frame.ctx.moveTo(start.x, start.y);
   frame.ctx.lineTo(end.x, end.y);
@@ -224,6 +230,7 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
   if (pa.y === null || pb.y === null) return;
   const left = Math.max(0, Math.min(pa.x ?? 0, pb.x ?? 0));
   const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
+  const op = frame.opacity ?? 1;
   if (frame.phase === 'geometry' && pa.x !== null && pb.x !== null) {
     // Band fills default OFF — a translucent wash across the chart reads as fog.
     // Picking a Fill color in the style editor enables them (8% until the slider says otherwise).
@@ -233,13 +240,13 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
       const top = pa.y + drawing.levels[index]! * (pb.y - pa.y);
       const bottom = pa.y + drawing.levels[index + 1]! * (pb.y - pa.y);
       if (Math.abs(bottom - top) < 1 || fillAlpha <= 0) continue;
-      frame.ctx.globalAlpha = fillAlpha;
+      frame.ctx.globalAlpha = fillAlpha * op;
       frame.ctx.fillStyle = fillColor;
       frame.ctx.fillRect(left, Math.min(top, bottom), frame.width - left, Math.abs(bottom - top));
-      frame.ctx.globalAlpha = 1;
+      frame.ctx.globalAlpha = frame.opacity ?? 1;
     }
     // Dashed trendline connecting the 0 and 1 anchors, just like TradingView.
-    frame.ctx.globalAlpha = 0.55;
+    frame.ctx.globalAlpha = 0.55 * op;
     stroke(frame, color, Math.min(width, 1));
     frame.ctx.setLineDash([4 * frame.scale, 4 * frame.scale]);
     frame.ctx.beginPath();
@@ -247,7 +254,7 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
     frame.ctx.lineTo(pb.x, pb.y);
     frame.ctx.stroke();
     frame.ctx.setLineDash([]);
-    frame.ctx.globalAlpha = 1;
+    frame.ctx.globalAlpha = frame.opacity ?? 1;
   }
   const textColor = drawing.style?.text ?? frame.colors.label;
   for (const level of drawing.levels) {
@@ -272,9 +279,10 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
 function drawFibTimezone(drawing: FibTimezoneDrawing, pa: Projected, pb: Projected, frame: Frame): void {
   const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
   const textColor = drawing.style?.text ?? frame.colors.label;
+  const op = frame.opacity ?? 1;
   // TradingView baseline connecting anchor 0 and anchor 1 so handles are visibly tied to the interval.
   if (frame.phase === 'geometry' && pa.x !== null && pa.y !== null && pb.x !== null && pb.y !== null) {
-    frame.ctx.globalAlpha = 0.7;
+    frame.ctx.globalAlpha = 0.7 * op;
     stroke(frame, color, Math.min(width, 1));
     frame.ctx.setLineDash([4 * frame.scale, 4 * frame.scale]);
     frame.ctx.beginPath();
@@ -282,20 +290,20 @@ function drawFibTimezone(drawing: FibTimezoneDrawing, pa: Projected, pb: Project
     frame.ctx.lineTo(pb.x, pb.y);
     frame.ctx.stroke();
     frame.ctx.setLineDash([]);
-    frame.ctx.globalAlpha = 1;
+    frame.ctx.globalAlpha = frame.opacity ?? 1;
   }
 
   timezoneXs(drawing.anchors, frame.project).forEach((x, index) => {
     if (x < -20 * frame.scale || x > frame.width + 20 * frame.scale) return;
     const step = FIB_TIMEZONE_STEPS[index];
     if (frame.phase === 'geometry') {
-      frame.ctx.globalAlpha = step === 0 || step === 1 ? 0.95 : 0.75;
+      frame.ctx.globalAlpha = (step === 0 || step === 1 ? 0.95 : 0.75) * op;
       stroke(frame, color, step === 0 || step === 1 ? width : Math.min(width, 1));
       frame.ctx.beginPath();
       frame.ctx.moveTo(x, 0);
       frame.ctx.lineTo(x, frame.height);
       frame.ctx.stroke();
-      frame.ctx.globalAlpha = 1;
+      frame.ctx.globalAlpha = frame.opacity ?? 1;
       return;
     }
     drawLabel(frame, String(step), x + 3 * frame.scale, Math.max(12 * frame.scale, frame.height - 14 * frame.scale), 'left', textColor);
@@ -313,10 +321,10 @@ function drawMeasure(drawing: MeasureDrawing, pa: Projected, pb: Projected, fram
   const fill = fillOf(drawing, rising ? frame.colors.up : frame.colors.down, 0.18);
 
   if (frame.phase === 'geometry') {
-    frame.ctx.globalAlpha = fill.alpha;
+    frame.ctx.globalAlpha = fill.alpha * (frame.opacity ?? 1);
     frame.ctx.fillStyle = fill.color;
     frame.ctx.fillRect(x, y, width, height);
-    frame.ctx.globalAlpha = 1;
+    frame.ctx.globalAlpha = frame.opacity ?? 1;
     stroke(frame, color, strokeOf(frame, drawing, color, 1).width);
     frame.ctx.strokeRect(x, y, width, height);
     return;
@@ -431,7 +439,7 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
       const b = pts[p2];
       const c = pts[p3];
       if (a === undefined || b === undefined || c === undefined) continue;
-      frame.ctx.globalAlpha = fill.alpha;
+      frame.ctx.globalAlpha = fill.alpha * (frame.opacity ?? 1);
       frame.ctx.fillStyle = fill.color;
       frame.ctx.beginPath();
       frame.ctx.moveTo(a.x, a.y);
@@ -439,12 +447,12 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
       frame.ctx.lineTo(c.x, c.y);
       frame.ctx.closePath();
       frame.ctx.fill();
-      frame.ctx.globalAlpha = 1;
+      frame.ctx.globalAlpha = frame.opacity ?? 1;
     }
 
     // Dashed ratio diagonals (XB, AC, BD, XD).
     frame.ctx.setLineDash([4 * frame.scale, 4 * frame.scale]);
-    frame.ctx.globalAlpha = 0.95;
+    frame.ctx.globalAlpha = 0.95 * (frame.opacity ?? 1);
     stroke(frame, strokeColor, Math.min(legWidth, 1));
     for (const [fromKey, toKey] of diagonals) {
       const a = pts[fromKey];
@@ -456,7 +464,7 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
       frame.ctx.stroke();
     }
     frame.ctx.setLineDash([]);
-    frame.ctx.globalAlpha = 1;
+    frame.ctx.globalAlpha = frame.opacity ?? 1;
 
     // Solid outer legs (XA, AB, BC, CD).
     stroke(frame, strokeColor, (frame.selected ? Math.max(legWidth, 2) : legWidth) * legBoost);
@@ -521,7 +529,49 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
   }
 }
 
+/**
+ * Fib channel: parallel 1px rainbow lines from the base trendline (anchors 0 -> 1)
+ * offset toward anchor 2 (which sits on level 1). Keeps its rainbow when selected
+ * — selection shows through the amber handles — unless `style.line` overrides it.
+ */
+function drawFibChannel(drawing: FibChannelDrawing, pa: Projected, pb: Projected, pc: Projected, frame: Frame): void {
+  const a = toPoint(pa);
+  const b = toPoint(pb);
+  const c = toPoint(pc);
+  if (a === null || b === null || c === null) return;
+  const heightPx = Math.hypot(c.x - a.x, c.y - a.y);
+  const width = drawing.style?.lineWidth ?? 1;
+  const rainbow = frame.colors.channel;
+
+  if (frame.phase === 'geometry') {
+    drawing.levels.forEach((level, index) => {
+      if (level !== 0 && heightPx < 0.5) return;
+      const color = drawing.style?.line ?? rainbow[index % rainbow.length] ?? frame.colors.line;
+      const [start, end] = channelLevelLine(a, b, c, level, drawing.extendLeft, drawing.extendRight, frame.width, frame.height);
+      stroke(frame, color, level === 0 || level === 1 ? width : Math.min(width, 1));
+      frame.ctx.globalAlpha = frame.opacity ?? 1;
+      frame.ctx.beginPath();
+      frame.ctx.moveTo(start.x, start.y);
+      frame.ctx.lineTo(end.x, end.y);
+      frame.ctx.stroke();
+    });
+    if (frame.selected || frame.hovered === true) {
+      drawHandles([pa, pc, pb], frame, frame.colors.selected, width);
+    }
+    return;
+  }
+
+  drawing.levels.forEach((level, index) => {
+    if (level !== 0 && heightPx < 0.5) return;
+    const [, end] = channelLevelLine(a, b, c, level, drawing.extendLeft, drawing.extendRight, frame.width, frame.height);
+    const color = drawing.style?.text ?? drawing.style?.line ?? rainbow[index % rainbow.length] ?? frame.colors.line;
+    drawLabel(frame, `${level}`, end.x - 6 * frame.scale, end.y - 9 * frame.scale, 'right', color, { bgAlpha: 0 });
+  });
+}
+
 function drawHandles(points: Projected[], frame: Frame, lineColor: string, lineWidth: number): void {
+  // Handles stay full strength so a translucent drawing is still easy to grab.
+  frame.ctx.globalAlpha = 1;
   for (const point of points) {
     if (point.x === null || point.y === null) continue;
     frame.ctx.beginPath();
@@ -546,6 +596,10 @@ export function drawDrawing(drawing: Drawing, frame: Frame): void {
   }
   if (drawing.kind === 'harmonic_xabcd') {
     drawHarmonic(drawing, frame);
+    return;
+  }
+  if (drawing.kind === 'fib_channel') {
+    drawFibChannel(drawing, frame.project.anchor(drawing.anchors[0]), frame.project.anchor(drawing.anchors[1]), frame.project.anchor(drawing.anchors[2]), frame);
     return;
   }
   const pa = frame.project.anchor(drawing.anchors[0]);

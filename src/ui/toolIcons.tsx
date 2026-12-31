@@ -28,6 +28,8 @@ export function ToolIcon({ id }: { id: ToolId }) {
       return <svg {...STROKE}><path d="M2.5 3h11M2.5 6.2h8.5M2.5 9.4h6M2.5 12.8h10" /><path d="M2.5 12.8 13.5 3" strokeOpacity="0.45" /></svg>;
     case 'fib_timezone':
       return <svg {...STROKE}><path d="M2.5 2.8v10.2M4.6 2.8v10.2M8 2.8v10.2M13.5 2.8v10.2M1.4 13.4h13.2" /></svg>;
+    case 'fib_channel':
+      return <svg {...STROKE}><path d="M2 12.8 14 7.2M2 9.4 14 3.8M2 6 14 .4" /></svg>;
     case 'measure':
       return <svg {...STROKE}><path d="M1.8 8h12.4M1.8 8l2.4-2.4M1.8 8l2.4 2.4M14.2 8l-2.4-2.4M14.2 8l-2.4 2.4" /><path d="M5.4 3.8v8.4M10.6 3.8v8.4" strokeOpacity="0.5" /></svg>;
     case 'harmonic_w':

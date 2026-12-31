@@ -33,6 +33,7 @@ export type HotkeyAction =
   | 'timeframe_5'
   | 'timeframe_6'
   | 'theme_next'
+  | 'trade_menu'
   | 'pane_focus_next'
   | 'pane_focus_prev'
   | 'toggle_moving_averages'
@@ -47,6 +48,7 @@ export type HotkeyAction =
   | 'tool_measure'
   | 'tool_harmonic_w'
   | 'tool_harmonic_m'
+  | 'tool_fib_channel'
   | 'harmonic_left'
   | 'harmonic_right'
   | 'harmonic_jump_left'
@@ -87,7 +89,9 @@ export const DEFAULT_KEYMAP: Keymap = {
   timeframe_4: ['4'],
   timeframe_5: ['5'],
   timeframe_6: ['6'],
-  theme_next: ['Shift+T', 'Alt+Shift+T'],
+  // Shift+T opens the radial trade menu; theme cycling moved to Alt+Shift+T.
+  theme_next: ['Alt+Shift+T'],
+  trade_menu: ['Shift+T'],
   // Pane focus stepping for the mode-based UX (settings target the focused pane).
   pane_focus_next: ['Ctrl+J'],
   pane_focus_prev: ['Ctrl+K'],
@@ -104,6 +108,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   tool_measure: ['Alt+M'],
   tool_harmonic_w: ['W'],
   tool_harmonic_m: ['M'],
+  tool_fib_channel: ['Alt+C'],
   // Only active while a harmonic is being placed (the controller says when).
   harmonic_left: ['H', 'ArrowLeft'],
   harmonic_right: ['L', 'ArrowRight'],
@@ -235,6 +240,8 @@ export type HotkeyStore = Pick<
   | 'toggleMovingAverages'
   | 'toggleBollinger'
   | 'togglePaneSettings'
+  | 'tradeMenuOpen'
+  | 'setTradeMenuOpen'
   | 'setTimeframe'
   | 'cycleTheme'
   | 'cyclePaneFocus'
@@ -267,6 +274,7 @@ export function applyHotkey(
     case 'tool_measure':
     case 'tool_harmonic_w':
     case 'tool_harmonic_m':
+    case 'tool_fib_channel':
       store.setActiveTool(action.slice(TOOL_ACTION_PREFIX.length) as ToolId);
       return true;
     // Harmonic motion keys are no-ops outside harmonic placement, so they stay with the browser.
@@ -314,6 +322,9 @@ export function applyHotkey(
     }
     case 'theme_next':
       store.cycleTheme();
+      return true;
+    case 'trade_menu':
+      store.setTradeMenuOpen(!store.tradeMenuOpen);
       return true;
     case 'pane_focus_next':
       store.cyclePaneFocus(1);

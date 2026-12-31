@@ -24,6 +24,8 @@ interface ChartAnchor {
 - `trendline`: 2 anchors, plus `extendLeft` and `extendRight` (toggled in `SelectionBar`)
 - `fib_retracement`: 2 anchors, `levels` (defaults `[0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]`)
 - `fib_timezone`: 2 anchors. Vertical lines at `FIB_TIMEZONE_STEPS` (`[0, 1, 2, 3, 5, 8, 13, 21, ...]`) along the signed bar interval, plus dashed baseline between anchors 0 and 1.
+- `fib_channel`: 3 free-form anchors (`FibChannelAnchors`) — A0 baseline left start, A1 far-right baseline point, A2 top-line point (level 1 passes through A2; vector offset `A2 - A0` along baseline direction `A1 - A0`). `levels` (`DEFAULT_FIB_CHANNEL_LEVELS`), `extendLeft` (false), `extendRight` (true). Three-click placement (`Alt+C`); handles `start` (A0), `top` (A2), `end` (A1). Renders 1px rainbow lines from `channelColorsFor(palette)` (accent-anchored hue walk, re-tints live; rainbow survives selection — amber handles mark selection — unless `style.line` overrides).
+- **Overall opacity (`DrawingStyle.opacity`, 0..1)**: SelectionBar `Op` slider for every drawing; commits also set session-only `workspaceStore.defaultDrawingOpacity`, which `add*Drawing` applies to new drawings (opacity only — color overrides never carry over). `parseDrawingStyle` validates it; renderer multiplies all stroke/fill/label alphas by `style.opacity` (handles stay full strength).
 - `measure`: 2 anchors, shows price delta, percent, bars, and duration
 - `harmonic_xabcd`: up to 5 anchors `{ X?, A?, B?, C?, D? }` (`HARMONIC_POINTS`)
 
@@ -46,6 +48,7 @@ Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit comma
 | `T` / `Alt+T` | Trendline |
 | `Alt+F` | Fib retracement |
 | `Alt+Shift+F` | Fib time zone |
+| `Alt+C` | Fib channel (3 free-form points) |
 | `Alt+M` | Measure |
 | `W` | Harmonic XABCD — W shape (X on bar high) |
 | `M` | Harmonic XABCD — M shape (X on bar low) |
@@ -62,7 +65,8 @@ Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit comma
 | `1`–`6` | Timeframe slot (1m, 5m, 15m, 1h, 4h, 1D — toolbar order; bonds stay on 1D) |
 | `Alt+1`–`Alt+4` | Pane visibility: pane 1 is a consumed no-op (always shown); `Alt+2` RSI, `Alt+3` DMI/ADX, `Alt+4` MACD |
 | `Ctrl+J` / `Ctrl+K` | Step keyboard pane focus next / previous (wraps across candles + enabled lower panes) |
-| `Shift+T` / `Alt+Shift+T` | Next color theme |
+| `Shift+T` | Radial trade menu (CS2-style buy ring — platform → contract → size → leverage → fire) |
+| `Alt+Shift+T` | Next color theme |
 | `Mod+Z` | Undo |
 | `Mod+Shift+Z` / `Ctrl+Y` | Redo |
 | `Mod+C` / `Mod+X` / `Mod+V` | Copy / Cut / Paste drawing |

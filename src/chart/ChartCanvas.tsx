@@ -372,10 +372,14 @@ export function ChartCanvas({ controllerRef }: Props) {
       // Main chart defaults to logarithmic; lower metric panes are forced Normal below.
       rightPriceScale: { ...chartThemeOptions(palette).rightPriceScale, mode: PriceScaleMode.Logarithmic },
       timeScale: { ...chartThemeOptions(palette).timeScale, timeVisible: true, secondsVisible: false, rightOffset: 4 },
+      // Keep price-axis double-click from silently turning autoScale (and the Y lock) back on.
+      handleScale: { axisDoubleClickReset: { price: false, time: true } },
     });
     const applyScaleModes = () => {
       const logScale = useWorkspaceStore.getState().logScale;
       chart.priceScale('right', 0).applyOptions({ mode: logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal });
+      // Free Y panning requires autoScale off on the main price scale; the fitted range is captured below.
+      chart.priceScale('right', 0).setAutoScale(false);
       for (let index = 1; index < chart.panes().length; index++) {
         chart.priceScale('right', index).applyOptions({ mode: PriceScaleMode.Normal });
       }
@@ -537,11 +541,16 @@ export function ChartCanvas({ controllerRef }: Props) {
       setLoading(false);
 
       const runSwap = () => {
+        // Auto-fit once for the new bars, then freeze the price range so dragging
+        // anywhere on a pane pans both X and Y (TradingView-style camera).
+        for (let i = 0; i < chart.panes().length; i++) chart.priceScale('right', i).setAutoScale(true);
         series.applyOptions({ priceFormat });
         series.setData(loadedBars);
         interactionRef.current?.setBars(loadedBars);
         syncIndicatorsRef.current();
         timeScale.setVisibleLogicalRange(targetLogical as never);
+        flushDraw();
+        for (let i = 0; i < chart.panes().length; i++) chart.priceScale('right', i).setAutoScale(false);
       };
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (reduceMotion) {

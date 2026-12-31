@@ -1,13 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { datafeed } from '../data';
-import { ASSET_CLASS_NAMES, isValidMarketSymbol, searchInstruments, type Instrument } from '../data/instruments';
-import { symbolsInWatchlistMode, WATCHLIST_MODE_LABELS, WATCHLIST_MODES } from '../data/watchlistModes';
+import { ASSET_CLASS_NAMES, fetchSymbolCatalog, isValidMarketSymbol, searchSymbolInfos, type Instrument } from '../data/instruments';
+import { INSTRUMENTS } from '../data/instruments';
+import { visibleWatchlistInMode, WATCHLIST_MODE_LABELS, WATCHLIST_MODES } from '../data/watchlistModes';
 import { hotkeyLabels } from '../hotkeys/keymap';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { MOTION } from '../chart/motion';
 import type { AssetClass, Quote, SymbolInfo } from '../types/market';
 
 const SECTION_ORDER: readonly AssetClass[] = ['etf', 'stock', 'fx', 'crypto', 'bond'];
+
+/** Curated suggestions for the empty search box; typed queries search the full catalog. */
+const INSTRUMENT_LIST: readonly SymbolInfo[] = INSTRUMENTS;
 
 /** Collapse/reveal duration. Keep under half a second — snappy by design. */
 const WATCHLIST_ANIMATE_MS = 240;
@@ -66,9 +70,13 @@ export function Watchlist() {
     }, [phase]);
     const symbol = useWorkspaceStore((state) => state.symbol);
     const watchlist = useWorkspaceStore((state) => state.watchlist);
+    const customWatchlist = useWorkspaceStore((state) => state.customWatchlist);
     const watchlistMode = useWorkspaceStore((state) => state.watchlistMode);
     const drawings = useWorkspaceStore((state) => state.drawings);
-    const visibleWatchlist = useMemo(() => symbolsInWatchlistMode(watchlist, watchlistMode), [watchlist, watchlistMode]);
+    const visibleWatchlist = useMemo(
+        () => visibleWatchlistInMode(watchlist, customWatchlist, watchlistMode),
+        [watchlist, customWatchlist, watchlistMode],
+    );
 
     const [catalog, setCatalog] = useState<Map<string, SymbolInfo>>(new Map());
     const [quotes, setQuotes] = useState<Map<string, Quote>>(new Map());
@@ -79,7 +87,7 @@ export function Watchlist() {
 
     useEffect(() => {
         let cancelled = false;
-        void datafeed.getSymbols().then((list) => {
+        void fetchSymbolCatalog().then((list) => {
             if (!cancelled) setCatalog(new Map(list.map((info) => [info.symbol, info])));
         });
         return () => {
@@ -89,13 +97,16 @@ export function Watchlist() {
 
     useEffect(() => {
         let cancelled = false;
-        void datafeed.getQuotes(watchlist).then((list) => {
+        const quoted = watchlistMode === 'custom'
+            ? [...new Set([...watchlist, ...customWatchlist])]
+            : watchlist;
+        void datafeed.getQuotes(quoted).then((list) => {
             if (!cancelled) setQuotes(new Map(list.map((quote) => [quote.symbol, quote])));
         });
         return () => {
             cancelled = true;
         };
-    }, [watchlist]);
+    }, [watchlist, customWatchlist, watchlistMode]);
 
     const drawingCounts = useMemo(() => {
         const counts = new Map<string, number>();
@@ -129,14 +140,18 @@ export function Watchlist() {
 
     const searchResults = useMemo((): Instrument[] => {
         const trimmed = query.trim().toUpperCase();
-        // Empty query suggests symbols you have not added yet; a typed query finds both new and listed symbols.
-        const matches = trimmed === '' ? searchInstruments('', watchlist, 8) : searchInstruments(trimmed, [], 8);
+        // Empty query suggests curated symbols you have not added yet; a typed query
+        // searches the full fetched US catalog (stocks + ETFs), plus crypto/bonds/FX.
+        const pool = trimmed === '' ? INSTRUMENT_LIST : [...catalog.values()];
+        const matches = searchSymbolInfos(pool, trimmed, trimmed === '' ? watchlist : [], 8).map(
+            (info): Instrument => ({ ...info, basePrice: 0 }),
+        );
         if (isValidMarketSymbol(trimmed) && !matches.some((item) => item.symbol === trimmed)) {
             const custom: Instrument = { symbol: trimmed, name: 'Custom symbol', assetClass: 'etf', basePrice: 0 };
             return [custom, ...matches].slice(0, 8);
         }
         return matches;
-    }, [query, watchlist]);
+    }, [query, watchlist, catalog]);
 
     useEffect(() => {
         setHighlighted(0);
@@ -144,7 +159,9 @@ export function Watchlist() {
 
     const selectSearchResult = (targetSymbol: string): void => {
         const store = useWorkspaceStore.getState();
-        store.addToWatchlist(targetSymbol);
+        // My List takes any ticker the user types; the other tabs add to the shared list.
+        if (store.watchlistMode === 'custom') store.addToCustomWatchlist(targetSymbol);
+        else store.addToWatchlist(targetSymbol);
         store.setSymbol(targetSymbol);
         setQuery('');
         setSearchFocused(false);
@@ -218,7 +235,8 @@ export function Watchlist() {
             </div>
 
             <div role="tablist" aria-label="Watchlist mode" className="grid grid-cols-3 gap-1 border-b border-line p-1.5">
-                {WATCHLIST_MODES.map((mode) => {
+                {/* My List lives in its own centered button below; the bank stays the three asset classes. */}
+                {WATCHLIST_MODES.filter((mode) => mode !== 'custom').map((mode) => {
                     const active = mode === watchlistMode;
                     return (
                         <button
@@ -236,6 +254,26 @@ export function Watchlist() {
                         </button>
                     );
                 })}
+            </div>
+
+            {/*
+             * My List: the user's own mixed-class tab, launched from under the
+             * three asset-class tabs. Half width, centered, active when the
+             * custom mode is showing. [ and \ also step onto it.
+             */}
+            <div className="flex justify-center border-b border-line p-1.5">
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={watchlistMode === 'custom'}
+                    onClick={() => useWorkspaceStore.getState().setWatchlistMode('custom')}
+                    className={`pl-wl-tab w-1/2 rounded-tight px-1 py-1 text-caption font-medium ${watchlistMode === 'custom'
+                            ? 'bg-accent-soft text-accent'
+                            : 'text-dim hover:bg-raised hover:text-ink'
+                        }`}
+                >
+                    {WATCHLIST_MODE_LABELS.custom}
+                </button>
             </div>
 
             <div className="relative border-b border-line p-2">
@@ -262,7 +300,9 @@ export function Watchlist() {
                             <div className="px-2.5 py-2 text-dim">No matching symbols</div>
                         ) : (
                             searchResults.map((item, index) => {
-                                const listed = watchlist.includes(item.symbol);
+                                const listed = watchlistMode === 'custom'
+                                    ? customWatchlist.includes(item.symbol)
+                                    : watchlist.includes(item.symbol);
                                 const active = index === highlighted;
                                 return (
                                     <button
@@ -303,7 +343,11 @@ export function Watchlist() {
             <div className="min-h-0 flex-1 overflow-y-auto">
                 {visibleWatchlist.length === 0 ? (
                     <div className="px-3 py-6 text-center text-dim">
-                        {watchlist.length === 0 ? 'Search above to add stocks or crypto.' : `No ${WATCHLIST_MODE_LABELS[watchlistMode].toLowerCase()} symbols on the watchlist yet.`}
+                        {watchlist.length === 0 && watchlistMode !== 'custom'
+                            ? 'Search above to add stocks or crypto.'
+                            : watchlistMode === 'custom'
+                                ? 'Search above to add any ticker to My List.'
+                                : `No ${WATCHLIST_MODE_LABELS[watchlistMode].toLowerCase()} symbols on the watchlist yet.`}
                     </div>
                 ) : (
                     sections.map((section) => (
@@ -317,6 +361,7 @@ export function Watchlist() {
                                 const selected = listed === symbol;
                                 const count = drawingCounts.get(listed) ?? 0;
                                 const rising = quote !== undefined && quote.changePercent >= 0;
+                                const customMode = watchlistMode === 'custom';
 
                                 return (
                                     <div
@@ -370,7 +415,9 @@ export function Watchlist() {
                                                 title={`Remove ${listed}`}
                                                 onClick={(event) => {
                                                     event.stopPropagation();
-                                                    useWorkspaceStore.getState().removeFromWatchlist(listed);
+                                                    const store = useWorkspaceStore.getState();
+                                                    if (customMode) store.removeFromCustomWatchlist(listed);
+                                                    else store.removeFromWatchlist(listed);
                                                 }}
                                                 className="hidden rounded-tight px-1 text-dim hover:bg-raised hover:text-ink group-hover:inline focus:inline"
                                             >

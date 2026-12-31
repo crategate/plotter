@@ -574,7 +574,7 @@ export function paletteFor(themeId: string | undefined): ChartPalette {
   return PALETTES.find((palette) => palette.id === themeId) ?? PALETTES[0];
 }
 
-/** Cycle order for Shift+T and daily rotation. */
+/** Cycle order for Alt+Shift+T and daily rotation. */
 export function nextThemeId(themeId: string): string {
   const index = PALETTES.findIndex((palette) => palette.id === themeId);
   const next = (index === -1 ? 0 : index + 1) % PALETTES.length;
@@ -597,6 +597,8 @@ export interface DrawingColors {
   selected: string;
   harmonic: string;
   harmonicFill: string;
+  /** Per-level rainbow for fib channels, rotated to the palette's accent hue. */
+  channel: string[];
   prz: string;
   label: string;
   labelBackground: string;
@@ -647,7 +649,7 @@ function hslToHex(h: number, s: number, l: number): string {
  * chroma pushed up. Harmonics are the trader's mark — they must stand out from
  * the candles while still being born from the theme.
  */
-export function harmonicPopColor(palette: ChartPalette): string {
+export function harmonicPopColor(palette: ChartPalette, hueShift = 0): string {
   const base = hexToHsl(palette.accent2 ?? palette.accent);
   const avoid = [palette.accent, palette.up, palette.down].map((color) => hexToHsl(color).h);
   let bestHue = base.h;
@@ -665,7 +667,25 @@ export function harmonicPopColor(palette: ChartPalette): string {
   }
   const saturation = Math.min(1, Math.max(base.s, 0.7));
   const lightness = palette.kind === 'light' ? 0.42 : 0.62;
-  return hslToHex(bestHue, saturation, lightness);
+  return hslToHex((bestHue + hueShift) % 360, saturation, lightness);
+}
+
+/**
+ * Pop color for harmonics stacked on top of each other: slot 0 is the theme's
+ * pop color; each overlap slot rotates the hue so two patterns sharing chart
+ * space stay tellable apart. Deterministic, so a drawing's stored color keeps
+ * matching its slot across sessions.
+ */
+export function harmonicPopColorForSlot(palette: ChartPalette, slot: number): string {
+  return harmonicPopColor(palette, slot <= 0 ? 0 : 150 * Math.min(slot, 2));
+}
+
+/** Rainbow ramp for fib channel levels: starts on the theme accent's hue and walks the wheel, so every theme gets its own spectrum. */
+export function channelColorsFor(palette: Pick<ChartPalette, 'kind' | 'accent'>, count = 8): string[] {
+  const baseHue = hexToHsl(palette.accent).h;
+  const saturation = palette.kind === 'light' ? 0.82 : 0.78;
+  const lightness = palette.kind === 'light' ? 0.44 : 0.64;
+  return Array.from({ length: count }, (_, index) => hslToHex(baseHue + index * 38, saturation, lightness));
 }
 
 export function drawingColorsFor(palette: ChartPalette): DrawingColors {
@@ -676,6 +696,7 @@ export function drawingColorsFor(palette: ChartPalette): DrawingColors {
     selected: palette.kind === 'light' ? '#b45309' : '#fbbf24',
     harmonic,
     harmonicFill: harmonic,
+    channel: channelColorsFor(palette),
     prz: palette.up,
     label: palette.text,
     labelBackground: palette.bg,
@@ -738,6 +759,7 @@ export const DEFAULT_DRAW_COLORS: DrawingColors = {
   selected: '#fbbf24',
   harmonic: '#22d3ee',
   harmonicFill: '#22d3ee',
+  channel: channelColorsFor({ kind: 'dark', accent: '#38bdf8' }),
   prz: '#22c55e',
   label: '#e4e4e7',
   labelBackground: '#18181b',

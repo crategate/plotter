@@ -18,14 +18,16 @@ export type HarmonicAnchors = Partial<Record<HarmonicPoint, ChartAnchor>>;
 export const HARMONIC_POINTS: readonly HarmonicPoint[] = ['X', 'A', 'B', 'C', 'D'];
 export type TwoAnchorKind = 'trendline' | 'fib_retracement' | 'fib_timezone' | 'measure';
 export type AxisLineKind = 'horizontal_line' | 'vertical_line';
-export type DrawingKind = TwoAnchorKind | AxisLineKind | 'harmonic_xabcd';
+export type DrawingKind = TwoAnchorKind | AxisLineKind | 'harmonic_xabcd' | 'fib_channel';
 /**
  * Harmonic tools pick a shape: `harmonic_w` starts X on a bar high and
  * alternates wick sides (the W profile), `harmonic_m` starts on a bar low.
  * Both produce the same stored `harmonic_xabcd` drawing.
  */
 export type HarmonicToolKind = 'harmonic_w' | 'harmonic_m';
-export type ToolId = 'select' | TwoAnchorKind | AxisLineKind | HarmonicToolKind;
+export type ToolId = 'select' | TwoAnchorKind | AxisLineKind | HarmonicToolKind | 'fib_channel';
+/** Base trendline start (0), far-right point on the baseline (1), and channel-height point on the top line (2). */
+export type FibChannelAnchors = [ChartAnchor, ChartAnchor, ChartAnchor];
 
 interface DrawingBase {
   id: string;
@@ -56,6 +58,8 @@ export interface DrawingStyle {
   text?: string;
   /** Fill transparency, 0..1. */
   fillOpacity?: number;
+  /** Overall drawing opacity, 0..1. Also seeds the next drawing's opacity. */
+  opacity?: number;
   /** Stroke width, 1..4. */
   lineWidth?: number;
 }
@@ -80,6 +84,9 @@ export function parseDrawingStyle(value: unknown): DrawingStyle | undefined {
     source.fillOpacity <= 1
   ) {
     style.fillOpacity = source.fillOpacity;
+  }
+  if (typeof source.opacity === 'number' && Number.isFinite(source.opacity) && source.opacity >= 0 && source.opacity <= 1) {
+    style.opacity = source.opacity;
   }
   if (typeof source.lineWidth === 'number' && Number.isInteger(source.lineWidth) && source.lineWidth >= 1 && source.lineWidth <= 4) {
     style.lineWidth = source.lineWidth;
@@ -128,13 +135,22 @@ export interface HarmonicDrawing extends DrawingBase {
   anchors: HarmonicAnchors;
 }
 
+export interface FibChannelDrawing extends DrawingBase {
+  kind: 'fib_channel';
+  anchors: FibChannelAnchors;
+  levels: number[];
+  extendLeft: boolean;
+  extendRight: boolean;
+}
+
 export type TwoAnchorDrawing = TrendlineDrawing | FibRetracementDrawing | FibTimezoneDrawing | MeasureDrawing;
 export type AxisLineDrawing = HorizontalLineDrawing | VerticalLineDrawing;
-export type Drawing = TwoAnchorDrawing | AxisLineDrawing | HarmonicDrawing;
+export type Drawing = TwoAnchorDrawing | AxisLineDrawing | HarmonicDrawing | FibChannelDrawing;
 
 export const TWO_ANCHOR_KINDS: readonly TwoAnchorKind[] = ['trendline', 'fib_retracement', 'fib_timezone', 'measure'];
 export const AXIS_LINE_KINDS: readonly AxisLineKind[] = ['horizontal_line', 'vertical_line'];
 export const DEFAULT_FIB_LEVELS: readonly number[] = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+export const DEFAULT_FIB_CHANNEL_LEVELS: readonly number[] = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618];
 /** Fibonacci bar counts used for time zone projections, starting at 0 on the first anchor and 1 on the second. */
 export const FIB_TIMEZONE_STEPS: readonly number[] = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987];
 
@@ -160,6 +176,14 @@ export function isHarmonic(drawing: Drawing): drawing is HarmonicDrawing {
 
 export function isHarmonicTool(tool: ToolId): tool is HarmonicToolKind {
   return tool === 'harmonic_w' || tool === 'harmonic_m';
+}
+
+export function isFibChannel(drawing: Drawing): drawing is FibChannelDrawing {
+  return drawing.kind === 'fib_channel';
+}
+
+export function isFibChannelTool(tool: ToolId): tool is 'fib_channel' {
+  return tool === 'fib_channel';
 }
 
 /** Which end of the bar each point anchors to, per shape: W alternates from the high, M from the low. */
@@ -233,6 +257,25 @@ export function createHarmonicDrawing(
   };
 }
 
+export function createFibChannelDrawing(
+  anchors: FibChannelAnchors,
+  scope: DrawingScope,
+  now: number = Date.now(),
+): FibChannelDrawing {
+  return {
+    ...scope,
+    schemaVersion: DRAWING_SCHEMA_VERSION,
+    createdAt: now,
+    updatedAt: now,
+    id: crypto.randomUUID(),
+    kind: 'fib_channel',
+    anchors: anchors.map((anchor) => ({ ...anchor })) as FibChannelAnchors,
+    levels: [...DEFAULT_FIB_CHANNEL_LEVELS],
+    extendLeft: false,
+    extendRight: true,
+  };
+}
+
 /**
  * An independent copy for pasting: a new identity and timestamps, owned by the
  * scope it is pasted into, moved `offsetSeconds` along the time axis.
@@ -255,6 +298,9 @@ export function cloneDrawing(
   if (isAxisLine(source)) {
     // Moving the hidden coordinate keeps paste/duplicate consistent without changing the line's visible axis value.
     return { ...source, ...base, id: crypto.randomUUID(), anchor: moved(source.anchor) };
+  }
+  if (isFibChannel(source)) {
+    return { ...source, ...base, id: crypto.randomUUID(), anchors: source.anchors.map(moved) as FibChannelAnchors };
   }
   const anchors: HarmonicDrawing['anchors'] = {};
   for (const [point, anchor] of Object.entries(source.anchors) as [HarmonicPoint, ChartAnchor | undefined][]) {

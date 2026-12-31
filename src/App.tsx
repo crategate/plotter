@@ -13,6 +13,7 @@ import { useSymbolFavicon } from './ui/SymbolLogo';
 import { TimeframeBleed } from './ui/TimeframeBleed';
 import { Toolbar } from './ui/Toolbar';
 import { Watchlist } from './ui/Watchlist';
+import { RadialTradeMenu } from './ui/RadialTradeMenu';
 import { DeveloperPanel } from './devtools/DeveloperPanel';
 
 // Capture the boot URL once per page load. StrictMode re-runs effects after the
@@ -82,6 +83,7 @@ export default function App() {
         <Watchlist />
       </div>
       <DeveloperPanel />
+      <RadialTradeMenu />
     </div>
   );
 }

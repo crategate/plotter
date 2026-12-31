@@ -3,10 +3,12 @@ import type { StoreApi } from 'zustand/vanilla';
 import {
   cloneDrawing,
   createAxisLineDrawing,
+  createFibChannelDrawing,
   createHarmonicDrawing,
   createTwoAnchorDrawing,
   HARMONIC_POINTS,
   isAxisLine,
+  isFibChannel,
   isHarmonic,
   isTwoAnchor,
   type AnchorPair,
@@ -14,6 +16,7 @@ import {
   type ChartAnchor,
   type Drawing,
   type DrawingStyle,
+  type FibChannelAnchors,
   type HarmonicAnchors,
   type ToolId,
   type TwoAnchorKind,
@@ -22,7 +25,8 @@ import { DEFAULT_WATCHLIST, INSTRUMENTS } from '../data/instruments';
 import { isWatchlistMode, type WatchlistMode } from '../data/watchlistModes';
 import { DEFAULT_INDICATORS, defaultBenchmarkFor, PANE_INDICATORS, type IndicatorConfig, type PaneIndicatorKind } from '../types/indicator';
 import { isTimeframe, TIMEFRAME_SECONDS, type Timeframe } from '../types/market';
-import { DEFAULT_THEME_ID, nextThemeId, themeIdForDate } from '../theme/palettes';
+import type { TradeTicket } from '../types/trading';
+import { DEFAULT_THEME_ID, harmonicPopColorForSlot, nextThemeId, paletteFor, themeIdForDate, type ChartPalette } from '../theme/palettes';
 
 export type MagnetMode = 'off' | 'on';
 /** Whether the last change reached the repository. Driven by `bindWorkspacePersistence`. */
@@ -46,6 +50,7 @@ export interface WorkspaceData {
   timeframe?: Timeframe;
   watchlist?: string[];
   watchlistMode?: WatchlistMode;
+  customWatchlist?: string[];
   indicators?: IndicatorConfig[];
   themeId?: string;
   themeRotation?: boolean;
@@ -69,12 +74,16 @@ export interface WorkspaceState {
   // Watchlist.
   watchlist: string[];
   watchlistMode: WatchlistMode;
+  /** The "My List" tab: the user's own mixed-class symbols, independent of the shared list. */
+  customWatchlist: string[];
   watchlistOpen: boolean;
   // Tool state.
   activeTool: ToolId;
   magnetMode: MagnetMode;
   selectedDrawingId: string | null;
   drawings: Drawing[];
+  /** Session-only sticky opacity for new drawings (set via a drawing's Opacity slider; colors never carry over). */
+  defaultDrawingOpacity: number;
   /** Durable indicator settings. Bars and calculated values remain outside the store. */
   indicators: IndicatorConfig[];
   // Session only, never persisted.
@@ -93,13 +102,21 @@ export interface WorkspaceState {
   paneSettingsOpen: boolean;
   /** Main price-scale mode: logarithmic by default (session only; metric panes always stay linear). */
   logScale: boolean;
+  // Trade execution (radial buy menu, Shift+T). Session only.
+  /** Whether the radial trade menu overlay is open. */
+  tradeMenuOpen: boolean;
+  /** Tickets fired this session, oldest first. The execution seam (src/trading/executor.ts) consumes them. */
+  tradeTickets: TradeTicket[];
 
   setSymbol(symbol: string): void;
   setTimeframe(timeframe: Timeframe): void;
   addToWatchlist(symbol: string): void;
   removeFromWatchlist(symbol: string): void;
   toggleWatchlist(): void;
+  /** Switches the active mode tab (Crypto/Stocks/Macro/My List). */
   setWatchlistMode(mode: WatchlistMode): void;
+  addToCustomWatchlist(symbol: string): void;
+  removeFromCustomWatchlist(symbol: string): void;
   setActiveTool(tool: ToolId): void;
   toggleMagnet(): void;
   selectDrawing(id: string | null): void;
@@ -109,11 +126,15 @@ export interface WorkspaceState {
   addAxisLineDrawing(kind: AxisLineKind, anchor: ChartAnchor): string;
   /** Adds a harmonic XABCD drawing and returns its id. */
   addHarmonicDrawing(anchors: HarmonicAnchors): string;
+  /** Adds a free-form 3-point fib channel and returns its id. */
+  addFibChannelDrawing(anchors: FibChannelAnchors): string;
   /** A drag commits here once, on pointer up. Anchors that did not move change nothing. */
   updateDrawingAnchors(id: string, anchors: AnchorPair): void;
   updateAxisLineAnchor(id: string, anchor: ChartAnchor): void;
   updateHarmonicAnchors(id: string, anchors: HarmonicAnchors): void;
+  updateFibChannelAnchors(id: string, anchors: FibChannelAnchors): void;
   updateTrendline(id: string, patch: { extendLeft?: boolean; extendRight?: boolean }): void;
+  updateFibChannel(id: string, patch: { extendLeft?: boolean; extendRight?: boolean }): void;
   removeDrawing(id: string): void;
   undo(): void;
   redo(): void;
@@ -152,6 +173,10 @@ export interface WorkspaceState {
   toggleLogScale(): void;
   toggleMovingAverages(): void;
   toggleBollinger(): void;
+  /** Opens/closes the radial trade menu overlay. */
+  setTradeMenuOpen(open: boolean): void;
+  /** Appends a fired ticket to the session trade log. */
+  recordTrade(ticket: TradeTicket): void;
 }
 
 const sameAnchors = (a: AnchorPair, b: AnchorPair): boolean =>
@@ -170,6 +195,9 @@ const sameHarmonicAnchors = (a: HarmonicAnchors, b: HarmonicAnchors): boolean =>
 
 const sameAnchor = (a: ChartAnchor, b: ChartAnchor): boolean =>
   a.price === b.price && Number(a.time) === Number(b.time);
+
+const sameTripleAnchors = (a: FibChannelAnchors, b: FibChannelAnchors): boolean =>
+  a.every((anchor, index) => sameAnchor(anchor, b[index]!));
 
 export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => {
   /** Replaces the drawings as one undoable change. A fresh change drops any redo branch. */
@@ -200,6 +228,53 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     return drawing.id;
   };
 
+  /** New drawings inherit the last opacity picked in the editor, never color overrides. */
+  const withDefaultOpacity = <T extends Drawing>(drawing: T): T => {
+    const opacity = get().defaultDrawingOpacity;
+    return opacity === 1 ? drawing : { ...drawing, style: { ...drawing.style, opacity } };
+  };
+
+  /** Which pop-color slot a harmonic occupies, matched by its stored stroke. */
+  const harmonicSlotOf = (drawing: Drawing, palette: ChartPalette): number => {
+    const line = drawing.style?.line;
+    for (let slot = 0; slot <= 2; slot++) {
+      if (harmonicPopColorForSlot(palette, slot) === line) return slot;
+    }
+    return 0;
+  };
+
+  /** True when two harmonics' anchor bounding boxes overlap — they are stacked on the chart. */
+  const harmonicsOverlap = (a: HarmonicAnchors, b: HarmonicAnchors): boolean => {
+    const box = (anchors: HarmonicAnchors) => {
+      const points = HARMONIC_POINTS.map((point) => anchors[point]).filter((point) => point !== undefined);
+      return {
+        from: Math.min(...points.map((point) => Number(point.time))),
+        to: Math.max(...points.map((point) => Number(point.time))),
+        low: Math.min(...points.map((point) => point.price)),
+        high: Math.max(...points.map((point) => point.price)),
+      };
+    };
+    const first = box(a);
+    const second = box(b);
+    return first.from <= second.to && second.from <= first.to && first.low <= second.high && second.low <= first.high;
+  };
+
+  /** A harmonic landing on top of another takes the next free pop-color slot so the stack stays readable. */
+  const overlapStyle = (anchors: HarmonicAnchors, drawings: readonly Drawing[]): DrawingStyle | undefined => {
+    if (!drawings.some((drawing) => isHarmonic(drawing))) return undefined;
+    const palette = paletteFor(get().themeId);
+    const used = new Set(
+      drawings
+        .filter((drawing) => isHarmonic(drawing) && harmonicsOverlap(anchors, drawing.anchors))
+        .map((drawing) => harmonicSlotOf(drawing, palette)),
+    );
+    if (used.size === 0) return undefined;
+    let slot = 0;
+    while (used.has(slot)) slot++;
+    const color = harmonicPopColorForSlot(palette, slot);
+    return { line: color, fill: color };
+  };
+
   return {
     workspaceId: 'default',
     ownerId: 'local',
@@ -209,11 +284,13 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     themeRotation: false,
     watchlist: [...DEFAULT_WATCHLIST],
     watchlistMode: 'crypto',
+    customWatchlist: [],
     watchlistOpen: false,
     activeTool: 'select',
     magnetMode: 'off',
     selectedDrawingId: null,
     drawings: [],
+    defaultDrawingOpacity: 1,
     indicators: DEFAULT_INDICATORS.map((indicator) => ({ ...indicator })),
     past: [],
     future: [],
@@ -223,6 +300,8 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     hoveredPaneIndex: null,
     paneSettingsOpen: false,
     logScale: true,
+    tradeMenuOpen: false,
+    tradeTickets: [],
 
     setSymbol: (symbol) => set((state) => {
       const previousClass = INSTRUMENTS.find((instrument) => instrument.symbol === state.symbol)?.assetClass;
@@ -263,6 +342,12 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
 
     setWatchlistMode: (watchlistMode) => set({ watchlistMode }),
 
+    addToCustomWatchlist: (symbol) =>
+      set((state) => (state.customWatchlist.includes(symbol) ? state : { customWatchlist: [...state.customWatchlist, symbol] })),
+
+    removeFromCustomWatchlist: (symbol) =>
+      set((state) => ({ customWatchlist: state.customWatchlist.filter((listed) => listed !== symbol) })),
+
     setActiveTool: (activeTool) =>
       set((state) => ({ activeTool, selectedDrawingId: activeTool === 'select' ? state.selectedDrawingId : null })),
 
@@ -271,19 +356,27 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     selectDrawing: (selectedDrawingId) => set({ selectedDrawingId }),
 
     addTwoAnchorDrawing: (kind, anchors) => {
-      const drawing = createTwoAnchorDrawing(kind, anchors, get());
+      const drawing = withDefaultOpacity(createTwoAnchorDrawing(kind, anchors, get()));
       commit([...get().drawings, drawing]);
       return drawing.id;
     },
 
     addAxisLineDrawing: (kind, anchor) => {
-      const drawing = createAxisLineDrawing(kind, anchor, get());
+      const drawing = withDefaultOpacity(createAxisLineDrawing(kind, anchor, get()));
       commit([...get().drawings, drawing]);
       return drawing.id;
     },
 
     addHarmonicDrawing: (anchors) => {
-      const drawing = createHarmonicDrawing(anchors, get());
+      const drawing = withDefaultOpacity(createHarmonicDrawing(anchors, get()));
+      const overlap = overlapStyle(anchors, get().drawings);
+      if (overlap !== undefined) drawing.style = { ...drawing.style, ...overlap };
+      commit([...get().drawings, drawing]);
+      return drawing.id;
+    },
+
+    addFibChannelDrawing: (anchors) => {
+      const drawing = withDefaultOpacity(createFibChannelDrawing(anchors, get()));
       commit([...get().drawings, drawing]);
       return drawing.id;
     },
@@ -325,6 +418,32 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
       commit(
         state.drawings.map((candidate) =>
           candidate.id === id && isHarmonic(candidate) ? { ...candidate, anchors: copy, updatedAt: Date.now() } : candidate,
+        ),
+      );
+    },
+
+    updateFibChannelAnchors: (id, anchors) => {
+      const state = get();
+      const drawing = state.drawings.find((candidate) => candidate.id === id);
+      if (drawing === undefined || !isFibChannel(drawing) || sameTripleAnchors(drawing.anchors, anchors)) return;
+      const copy = anchors.map((anchor) => ({ ...anchor })) as FibChannelAnchors;
+      commit(
+        state.drawings.map((candidate) =>
+          candidate.id === id && isFibChannel(candidate) ? { ...candidate, anchors: copy, updatedAt: Date.now() } : candidate,
+        ),
+      );
+    },
+
+    updateFibChannel: (id, patch) => {
+      const state = get();
+      const drawing = state.drawings.find((candidate) => candidate.id === id);
+      if (drawing === undefined || !isFibChannel(drawing)) return;
+      const extendLeft = patch.extendLeft ?? drawing.extendLeft;
+      const extendRight = patch.extendRight ?? drawing.extendRight;
+      if (extendLeft === drawing.extendLeft && extendRight === drawing.extendRight) return;
+      commit(
+        state.drawings.map((candidate) =>
+          candidate.id === id && isFibChannel(candidate) ? { ...candidate, extendLeft, extendRight, updatedAt: Date.now() } : candidate,
         ),
       );
     },
@@ -470,20 +589,21 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
       const drawing = state.drawings.find((candidate) => candidate.id === id);
       if (drawing === undefined) return;
       if (patch === null) {
-        if (drawing.style === undefined) return;
+        if (drawing.style === undefined && state.defaultDrawingOpacity === 1) return;
         commit(state.drawings.map((candidate) => {
           if (candidate.id !== id) return candidate;
           const { style: _cleared, ...rest } = candidate;
           return { ...rest, updatedAt: Date.now() };
-        }));
+        }), { defaultDrawingOpacity: 1 });
         return;
       }
       const current = (drawing.style ?? {}) as Record<string, unknown>;
       const patchEntries = Object.entries(patch);
-      if (patchEntries.every(([key, value]) => current[key] === value)) return;
+      const nextDefault = patch.opacity ?? state.defaultDrawingOpacity;
+      if (patchEntries.every(([key, value]) => current[key] === value) && nextDefault === state.defaultDrawingOpacity) return;
       commit(state.drawings.map((candidate) => (
         candidate.id === id ? { ...candidate, style: { ...(drawing.style ?? {}), ...patch }, updatedAt: Date.now() } : candidate
-      )));
+      )), { defaultDrawingOpacity: nextDefault });
     },
 
     hydrateWorkspace: (data) => {
@@ -495,6 +615,7 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
         timeframe: bond ? '1D' : isTimeframe(data.timeframe) ? data.timeframe : get().timeframe,
         watchlist: data.watchlist ?? get().watchlist,
         watchlistMode: isWatchlistMode(data.watchlistMode) ? data.watchlistMode : get().watchlistMode,
+        customWatchlist: data.customWatchlist ?? get().customWatchlist,
         indicators: data.indicators ?? get().indicators,
         themeId: data.themeId ?? get().themeId,
         themeRotation: data.themeRotation ?? get().themeRotation,
@@ -539,6 +660,10 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
         indicators: state.indicators.map((indicator) => (indicator.kind === 'bollinger' ? { ...indicator, enabled: target } : indicator)),
       };
     }),
+
+    setTradeMenuOpen: (tradeMenuOpen) => set({ tradeMenuOpen }),
+
+    recordTrade: (ticket) => set((state) => ({ tradeTickets: [...state.tradeTickets, ticket] })),
   };
 };
 

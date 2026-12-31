@@ -25,6 +25,7 @@ const TOOLS: readonly ToolItem[] = [
   { id: 'trendline', label: 'Trend', action: 'tool_trendline' },
   { id: 'fib_retracement', label: 'Fib', action: 'tool_fib_retracement' },
   { id: 'fib_timezone', label: 'Fib TZ', action: 'tool_fib_timezone' },
+  { id: 'fib_channel', label: 'Fib Ch', action: 'tool_fib_channel' },
   { id: 'measure', label: 'Measure', action: 'tool_measure' },
   { id: 'harmonic_w', label: 'Harm W', action: 'tool_harmonic_w' },
   { id: 'harmonic_m', label: 'Harm M', action: 'tool_harmonic_m' },
@@ -55,6 +56,7 @@ function Hint() {
   if (activeTool === 'horizontal_line' || activeTool === 'vertical_line') {
     return <span>Click once to place the line. Esc cancels.</span>;
   }
+  if (activeTool === 'fib_channel') return <span>Click bottom-left, then the far-right end of the baseline, then lift to set channel height. Esc cancels.</span>;
   if (activeTool === 'trendline') return <span>Click two points (hold Shift to lock angle). Esc cancels.</span>;
   if (activeTool !== 'select') return <span>Click to set the first point, click again to finish. Esc cancels.</span>;
   if (selectedId !== null) {

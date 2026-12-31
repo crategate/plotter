@@ -1,4 +1,5 @@
 import type { AssetClass, SymbolInfo } from '../types/market';
+import type { MarketFetch } from './providerUtils';
 
 /** What the app can chart. `basePrice` is only the mock feed's starting price, so none of these numbers are live. */
 export interface Instrument extends SymbolInfo {
@@ -78,6 +79,7 @@ const CRYPTO: [symbol: string, name: string, basePrice: number][] = [
   ['LTCUSD', 'Litecoin', 76],
   ['TRXUSD', 'TRON', 0.12],
   ['BPUSD', 'Backpack', 0.6],
+  ['XMRUSD', 'Monero', 400],
 ];
 
 const BONDS: [symbol: string, name: string, basePrice: number][] = [
@@ -151,4 +153,54 @@ export function searchInstruments(query: string, exclude: readonly string[] = []
   return INSTRUMENTS.filter((instrument) => !exclude.includes(instrument.symbol) && matches(instrument) !== 0)
     .sort((a, b) => matches(b) - matches(a))
     .slice(0, limit);
+}
+
+/**
+ * The same scoring as `searchInstruments`, over any symbol list — used to
+ * search the full fetched US catalog, not just the curated instruments.
+ */
+export function searchSymbolInfos(
+  infos: readonly SymbolInfo[],
+  query: string,
+  exclude: readonly string[] = [],
+  limit = 8,
+): SymbolInfo[] {
+  const needle = query.trim().toLowerCase();
+  const matches = (info: SymbolInfo): 0 | 1 | 2 => {
+    if (needle === '' || info.symbol.toLowerCase().startsWith(needle)) return 2;
+    return info.name.toLowerCase().includes(needle) ? 1 : 0;
+  };
+  return infos
+    .filter((info) => !exclude.includes(info.symbol) && matches(info) !== 0)
+    .sort((a, b) => matches(b) - matches(a))
+    .slice(0, limit);
+}
+
+const CATALOG_ENDPOINT = '/api/market/symbols';
+
+/**
+ * The full US stock/ETF catalog from the dev server's Nasdaq Trader mirror.
+ * Falls back to the curated instruments when the endpoint is unavailable
+ * (static builds, server down). Curated entries always win over catalog rows.
+ */
+export async function fetchSymbolCatalog(fetcher: MarketFetch = globalThis.fetch.bind(globalThis)): Promise<SymbolInfo[]> {
+  const curated = new Map<string, SymbolInfo>(INSTRUMENTS.map((instrument) => [instrument.symbol, instrument]));
+  try {
+    const response = await fetcher(CATALOG_ENDPOINT);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload: unknown = await response.json();
+    if (!Array.isArray(payload)) throw new Error('Symbol catalog returned a non-array response');
+    for (const row of payload) {
+      if (typeof row !== 'object' || row === null) continue;
+      const entry = row as Record<string, unknown>;
+      const symbol = typeof entry.symbol === 'string' ? entry.symbol : '';
+      const name = typeof entry.name === 'string' ? entry.name : '';
+      const assetClass = entry.assetClass;
+      if (!/^[A-Z]{1,5}$/.test(symbol) || name === '' || (assetClass !== 'stock' && assetClass !== 'etf')) continue;
+      if (!curated.has(symbol)) curated.set(symbol, { symbol, name, assetClass });
+    }
+  } catch {
+    // Offline/static build: the curated catalog is still available for search.
+  }
+  return [...curated.values()];
 }

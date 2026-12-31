@@ -278,7 +278,9 @@ describe('ChartInteractionController', () => {
     container.dispatchEvent(pointer('pointerdown', 200, 300));
     container.dispatchEvent(pointer('pointerdown', 300, 300));
     container.dispatchEvent(pointer('pointerdown', 400, 300));
-    container.dispatchEvent(pointer('pointerdown', 500, 300));
+    // D is freeform: the click lands wherever the pointer is, not on a wick.
+    container.dispatchEvent(pointer('pointermove', 500, 200));
+    container.dispatchEvent(pointer('pointerdown', 500, 200));
 
     const state = store.getState();
     expect(state.drawings).toHaveLength(1);
@@ -291,18 +293,18 @@ describe('ChartInteractionController', () => {
     expect(harmonic?.A).toEqual({ time: 1200, price: 480 });
     expect(harmonic?.B).toEqual({ time: 1800, price: 500 });
     expect(harmonic?.C).toEqual({ time: 2400, price: 480 });
-    expect(harmonic?.D).toEqual({ time: 3000, price: 500 });
+    expect(harmonic?.D).toEqual({ time: 3000, price: 400 });
 
-    // Drag vertex D up 20px (+20 price -> 520), zero commits mid-drag.
-    container.dispatchEvent(pointer('pointerdown', 500, 100));
+    // Drag vertex D up 20px (+20 price -> 420), zero commits mid-drag.
+    container.dispatchEvent(pointer('pointerdown', 500, 200));
     const midCommits = countCommits(store, () => {
-      container.dispatchEvent(pointer('pointermove', 500, 90));
-      container.dispatchEvent(pointer('pointermove', 500, 80));
+      container.dispatchEvent(pointer('pointermove', 500, 190));
+      container.dispatchEvent(pointer('pointermove', 500, 180));
     });
     expect(midCommits).toBe(0);
-    container.dispatchEvent(pointer('pointerup', 500, 80));
+    container.dispatchEvent(pointer('pointerup', 500, 180));
     const afterVertex = store.getState().drawings[0];
-    expect(isHarmonic(afterVertex) ? afterVertex.anchors.D?.price : null).toBe(520);
+    expect(isHarmonic(afterVertex) ? afterVertex.anchors.D?.price : null).toBe(420);
     expect(isHarmonic(afterVertex) ? afterVertex.anchors.X?.price : null).toBe(500);
 
     // Drag shaded XAB triangle body (inside the triangle, under the XB top edge) up 10px -> every anchor +10 price.
@@ -312,7 +314,7 @@ describe('ChartInteractionController', () => {
     const afterBody = store.getState().drawings[0];
     expect(isHarmonic(afterBody) ? afterBody.anchors.X?.price : null).toBe(510);
     expect(isHarmonic(afterBody) ? afterBody.anchors.A?.price : null).toBe(490);
-    expect(isHarmonic(afterBody) ? afterBody.anchors.D?.price : null).toBe(530);
+    expect(isHarmonic(afterBody) ? afterBody.anchors.D?.price : null).toBe(430);
   });
 
   it('plots an M-shaped harmonic entirely from the keyboard: H/L move, Space locks', () => {
@@ -388,7 +390,8 @@ describe('ChartInteractionController', () => {
     const first = store.getState().drawings[0];
     const firstHarmonic = isHarmonic(first) ? first.anchors : null;
     expect(firstHarmonic?.X?.time).toBe(600);
-    expect(firstHarmonic?.D?.time).toBe(600);
+    // D is freeform: it lands at the parked pointer (x=30 -> time 180), not on a candle wick.
+    expect(firstHarmonic?.D?.time).toBe(180);
     // A big mouse move (well past MOUSE_TAKEOVER_PX) hands the cursor back to the mouse.
     store.getState().setActiveTool('harmonic_m');
     container.dispatchEvent(pointer('pointermove', 300, 300));
@@ -552,5 +555,89 @@ describe('ChartInteractionController', () => {
     store.getState().selectDrawing(null);
     container.dispatchEvent(pointer('pointermove', 150, 400));
     expect(container.style.cursor).toBe('crosshair');
+  });
+});
+
+describe('fib channel placement and handles', () => {
+  const channelAt = (store: Harness['store'], id: string) => {
+    const found = store.getState().drawings.find((candidate) => candidate.id === id);
+    if (found === undefined || found.kind !== 'fib_channel') throw new Error('expected fib_channel');
+    return found.anchors.map((a) => [Number(a.time), a.price]);
+  };
+
+  const place = (container: FakeContainer): void => {
+    // Free-form prices (100, 200, 160) are nowhere near candle OHLC (480..500).
+    container.dispatchEvent(pointer('pointerdown', 100, 500));
+    container.dispatchEvent(pointer('pointerup', 100, 500));
+    container.dispatchEvent(pointer('pointermove', 300, 400));
+    container.dispatchEvent(pointer('pointerdown', 300, 400));
+    container.dispatchEvent(pointer('pointerup', 300, 400));
+    container.dispatchEvent(pointer('pointermove', 110, 440));
+    container.dispatchEvent(pointer('pointerdown', 110, 440));
+    container.dispatchEvent(pointer('pointerup', 110, 440));
+  };
+
+  it('places three free-form points in three clicks and selects the result', () => {
+    const { container, store } = harness();
+    store.getState().setActiveTool('fib_channel');
+    place(container);
+
+    const [drawing] = store.getState().drawings;
+    expect(drawing?.kind).toBe('fib_channel');
+    expect(store.getState().activeTool).toBe('select');
+    expect(store.getState().selectedDrawingId).toBe(drawing?.id);
+    expect(channelAt(store, drawing!.id)).toEqual([
+      [600, 100],
+      [1800, 200],
+      [660, 160],
+    ]);
+  });
+
+  it('exposes bottom-left, top-left height and far-right handles, and drags each without mid-drag commits', () => {
+    const { container, store, primitive } = harness();
+    store.getState().setActiveTool('fib_channel');
+    place(container);
+    const id = store.getState().drawings[0]!.id;
+
+    expect(primitive.hitTestAt(100, 500)).toEqual({ drawingId: id, handle: 'start' });
+    expect(primitive.hitTestAt(110, 440)).toEqual({ drawingId: id, handle: 'top' });
+    expect(primitive.hitTestAt(300, 400)).toEqual({ drawingId: id, handle: 'end' });
+
+    // Top-left handle moves the top parallel line (level 1 passes through A2).
+    container.dispatchEvent(pointer('pointerdown', 110, 440));
+    const topCommits = countCommits(store, () => {
+      container.dispatchEvent(pointer('pointermove', 110, 420));
+      container.dispatchEvent(pointer('pointermove', 110, 400));
+    });
+    expect(topCommits).toBe(0);
+    container.dispatchEvent(pointer('pointerup', 110, 400));
+    expect(channelAt(store, id)).toEqual([[600, 100], [1800, 200], [660, 200]]);
+
+    // Far-right handle reshapes baseline slope/length.
+    container.dispatchEvent(pointer('pointerdown', 300, 400));
+    container.dispatchEvent(pointer('pointermove', 340, 380));
+    container.dispatchEvent(pointer('pointerup', 340, 380));
+    expect(channelAt(store, id)).toEqual([[600, 100], [2040, 220], [660, 200]]);
+  });
+
+  it('body drags all three points together and commits once on release; Esc cancels placement', () => {
+    const { container, controller, store } = harness();
+    store.getState().setActiveTool('fib_channel');
+    place(container);
+    const id = store.getState().drawings[0]!.id;
+
+    // Level 1 runs through (110,440) parallel to baseline slope -0.5 -> at x=210, y=390.
+    container.dispatchEvent(pointer('pointerdown', 210, 390));
+    const commits = countCommits(store, () => {
+      for (const dx of [5, 10, 15, 20]) container.dispatchEvent(pointer('pointermove', 210 + dx, 390 + dx / 2));
+    });
+    expect(commits).toBe(0);
+    container.dispatchEvent(pointer('pointerup', 230, 400));
+    expect(channelAt(store, id)).toEqual([[720, 90], [1920, 190], [780, 150]]);
+
+    store.getState().setActiveTool('fib_channel');
+    container.dispatchEvent(pointer('pointerdown', 50, 300));
+    controller.cancel();
+    expect(store.getState().drawings).toHaveLength(1);
   });
 });

@@ -8,8 +8,10 @@ import {
 } from '../src/data/providerUtils';
 import { isTimeframe, TIMEFRAME_SECONDS, type Candle, type Timeframe } from '../src/types/market';
 import { isFxMarketSymbol, SecondaryMarketData } from './fallbackMarketData';
+import { getSymbolCatalog } from './symbolCatalog';
 
 const ROUTE = '/api/market/bars';
+const SYMBOLS_ROUTE = '/api/market/symbols';
 const DEFAULT_API_BASE = 'https://data.alpaca.markets';
 const DEFAULT_BAR_COUNT = 1000;
 const MAX_PAGE_SIZE = 10_000;
@@ -39,6 +41,8 @@ export interface MarketDataApiOptions {
   now?: () => number;
   /** Minimum spacing between secondary upstream calls; set to 0 in tests. */
   paceMs?: number;
+  /** Where the Nasdaq Trader catalog cache lives; injectable in tests. */
+  catalogCacheFile?: string;
 }
 
 export function alpacaCredentials(env: NodeJS.ProcessEnv = process.env): AlpacaCredentials | null {
@@ -132,6 +136,14 @@ export function plotterMarketDataPlugin(options: MarketDataApiOptions = {}): Plu
   const configure = (server: Pick<ViteDevServer, 'middlewares'>): void => {
     server.middlewares.use(async (request, response, next) => {
       const url = new URL(request.url ?? '/', 'http://localhost');
+      if (url.pathname === SYMBOLS_ROUTE) {
+        try {
+          reply(response, 200, await getSymbolCatalog({ fetch: options.fetch, now: options.now, cacheFile: options.catalogCacheFile }));
+        } catch (error) {
+          reply(response, 502, { error: error instanceof Error ? error.message : 'Symbol catalog unavailable' });
+        }
+        return;
+      }
       if (url.pathname !== ROUTE) {
         next();
         return;

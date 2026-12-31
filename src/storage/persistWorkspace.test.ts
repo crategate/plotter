@@ -96,6 +96,7 @@ describe('workspace persistence', () => {
       symbol: 'AAPL',
       timeframe: '4h',
       watchlist: ['SPY', 'AAPL'],
+      customWatchlist: ['TLT'],
       savedAt: 0,
     });
     const store = newStore();
@@ -108,6 +109,7 @@ describe('workspace persistence', () => {
       symbol: 'AAPL',
       timeframe: '4h',
       watchlist: ['SPY', 'AAPL'],
+      customWatchlist: ['TLT'],
     });
     expect(repository.saved).toHaveLength(0);
   });

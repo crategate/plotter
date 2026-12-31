@@ -77,7 +77,8 @@ describe('hotkey chords', () => {
     expect(resolveHotkey(key('g'))).toBe('toggle_magnet');
     expect(resolveHotkey(key('g', { altKey: true }))).toBe('toggle_magnet');
     expect(resolveHotkey(key('w', { altKey: true }))).toBeNull();
-    expect(resolveHotkey(key('t', { shiftKey: true }))).toBe('theme_next');
+    // Shift+T opens the radial trade menu; theme cycling moved to Alt+Shift+T.
+    expect(resolveHotkey(key('t', { shiftKey: true }))).toBe('trade_menu');
     expect(resolveHotkey(key('t', { shiftKey: true, altKey: true, code: 'KeyT' }))).toBe('theme_next');
     expect(resolveHotkey(key('d', { shiftKey: true }))).toBe('duplicate_selected');
     expect(resolveHotkey(key('Escape'))).toBe('cancel');
@@ -321,7 +322,7 @@ describe('hotkey actions', () => {
 
     store.getState().toggleThemeRotation();
     expect(store.getState().themeRotation).toBe(true);
-    // A manual pick (menu or Shift+T) snaps rotation off.
+    // A manual pick (menu or Alt+Shift+T) snaps rotation off.
     store.getState().cycleTheme();
     expect(store.getState().themeRotation).toBe(false);
 
@@ -329,6 +330,41 @@ describe('hotkey actions', () => {
     store.getState().setTheme('nord');
     expect(store.getState().themeRotation).toBe(false);
     expect(store.getState().themeId).toBe('nord');
+  });
+
+  it('toggles the radial trade menu with Shift+T', () => {
+    const store = newStore();
+    expect(resolveHotkey(key('t', { shiftKey: true }))).toBe('trade_menu');
+    expect(store.getState().tradeMenuOpen).toBe(false);
+    expect(applyHotkey('trade_menu', store.getState(), null)).toBe(true);
+    expect(store.getState().tradeMenuOpen).toBe(true);
+    expect(applyHotkey('trade_menu', store.getState(), null)).toBe(true);
+    expect(store.getState().tradeMenuOpen).toBe(false);
+  });
+
+  it('records fired trade tickets on the session log', () => {
+    const store = newStore();
+    store.getState().recordTrade({
+      id: 't1',
+      platform: 'jupiter',
+      kind: 'perps',
+      sizeUsd: 500,
+      leverage: 10,
+      side: 'long',
+      symbol: 'BTCUSD',
+      createdAt: 1,
+    });
+    store.getState().recordTrade({
+      id: 't2',
+      platform: 'fidelity',
+      kind: 'spot',
+      sizeUsd: 250,
+      leverage: 1,
+      side: 'buy',
+      symbol: 'NVDA',
+      createdAt: 2,
+    });
+    expect(store.getState().tradeTickets.map((ticket) => ticket.id)).toEqual(['t1', 't2']);
   });
 
   it('merges per-drawing style overrides and clears them back to the theme', () => {

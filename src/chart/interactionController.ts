@@ -4,6 +4,8 @@ import {
   HARMONIC_POINTS,
   isAxisLine,
   isAxisLineTool,
+  isFibChannel,
+  isFibChannelTool,
   isHarmonic,
   isHarmonicTool,
   isTwoAnchor,
@@ -12,6 +14,7 @@ import {
   type AnchorPair,
   type AxisLineKind,
   type ChartAnchor,
+  type FibChannelAnchors,
   type HarmonicAnchors,
   type HarmonicPoint,
   type HarmonicToolKind,
@@ -19,7 +22,7 @@ import {
 } from '../types/drawing';
 import { barIntervalSeconds, type Candle } from '../types/market';
 import type { WorkspaceState } from '../store/workspaceStore';
-import { shiftAnchors, shiftHarmonicAnchors, type ChartPosition } from './anchors';
+import { shiftAnchors, shiftFibChannelAnchors, shiftHarmonicAnchors, type ChartPosition } from './anchors';
 import type { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { snapAnglePoint, toPoint, type Point } from './render/geometry';
 
@@ -63,10 +66,20 @@ type HarmonicDrag = {
   anchors: HarmonicAnchors;
 };
 
-type DragState = TwoAnchorDrag | AxisLineDrag | HarmonicDrag;
+type FibChannelDrag = {
+  kind: 'fib_channel';
+  drawingId: string;
+  handle: 'start' | 'top' | 'end' | 'body';
+  originPosition: ChartPosition | null;
+  original: FibChannelAnchors;
+  anchors: FibChannelAnchors;
+};
+
+type DragState = TwoAnchorDrag | AxisLineDrag | HarmonicDrag | FibChannelDrag;
 
 type Placement =
   | { kind: TwoAnchorKind; anchors: AnchorPair }
+  | { kind: 'fib_channel'; points: ChartAnchor[] }
   | {
       kind: HarmonicToolKind;
       /** Points locked so far, in XABCD order. */
@@ -173,7 +186,7 @@ export class ChartInteractionController {
 
   private toolArmed(): boolean {
     const tool = this.store.getState().activeTool;
-    return isTwoAnchorTool(tool) || isAxisLineTool(tool) || isHarmonicTool(tool);
+    return isTwoAnchorTool(tool) || isAxisLineTool(tool) || isHarmonicTool(tool) || isFibChannelTool(tool);
   }
 
   private onPointerDown = (event: PointerEvent): void => {
@@ -190,7 +203,16 @@ export class ChartInteractionController {
         // The click's candle wins over wherever the pointer last hovered.
         const index = this.candleIndexAt(at.x);
         if (index !== null) placement.cursor = index;
-        this.commitHarmonicPoint();
+        this.commitHarmonicPoint(at);
+      } else if (placement.kind === 'fib_channel') {
+        const point = this.snap(at);
+        if (point === null) return;
+        placement.points.push(point);
+        if (placement.points.length >= 3) {
+          this.finishFibChannelPlacement(placement.points.slice(0, 3) as FibChannelAnchors);
+        } else {
+          this.refreshFibChannelPreview(placement, point);
+        }
       } else {
         this.finishTwoAnchorPlacement(placement, at, event.shiftKey);
       }
@@ -219,6 +241,18 @@ export class ChartInteractionController {
       this.placement = { kind: state.activeTool, anchors: [first, first] };
       this.lockChart();
       this.primitive.setPending(state.activeTool, this.placement.anchors);
+      return;
+    }
+
+    // Fib channel: three free-form clicks — baseline start, far-right baseline point, then channel height.
+    if (isFibChannelTool(state.activeTool)) {
+      const first = this.snap(at);
+      if (first === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.placement = { kind: 'fib_channel', points: [first] };
+      this.lockChart();
+      this.primitive.setPending('fib_channel', [first, first, first]);
       return;
     }
 
@@ -264,6 +298,19 @@ export class ChartInteractionController {
         original: { ...drawing.anchor },
         anchor: { ...drawing.anchor },
       };
+    } else if (
+      isFibChannel(drawing) &&
+      (hit.handle === 'start' || hit.handle === 'top' || hit.handle === 'end' || hit.handle === 'body')
+    ) {
+      const copy = drawing.anchors.map((anchor) => ({ ...anchor })) as FibChannelAnchors;
+      this.drag = {
+        kind: 'fib_channel',
+        drawingId: drawing.id,
+        handle: hit.handle,
+        originPosition: this.positionAt(at),
+        original: copy,
+        anchors: copy.map((anchor) => ({ ...anchor })) as FibChannelAnchors,
+      };
     } else if (isHarmonic(drawing) && (hit.handle === 'body' || (HARMONIC_POINTS as readonly string[]).includes(hit.handle))) {
       this.drag = {
         kind: 'harmonic',
@@ -291,6 +338,9 @@ export class ChartInteractionController {
     if (placement !== null) {
       if (placement.kind === 'harmonic_w' || placement.kind === 'harmonic_m') {
         this.updateHarmonicHover(placement, at);
+      } else if (placement.kind === 'fib_channel') {
+        const cursor = this.snap(at);
+        if (cursor !== null) this.refreshFibChannelPreview(placement, cursor);
       } else if ('anchors' in placement) {
         const snapped = this.snapEndpoint(at, placement.kind, placement.anchors[0], event.shiftKey);
         if (snapped !== null) placement.anchors[1] = snapped;
@@ -338,6 +388,21 @@ export class ChartInteractionController {
       return;
     }
 
+    if (drag.kind === 'fib_channel') {
+      if (drag.handle === 'body') {
+        const position = this.positionAt(at);
+        if (drag.originPosition !== null && position !== null) {
+          drag.anchors = shiftFibChannelAnchors(drag.original, drag.originPosition, position);
+        }
+      } else {
+        const index = drag.handle === 'start' ? 0 : drag.handle === 'end' ? 1 : 2;
+        const point = this.snap(at);
+        if (point !== null) drag.anchors[index] = point;
+      }
+      this.primitive.setOverride(drag.drawingId, drag.anchors);
+      return;
+    }
+
     if (drag.handle === 'body') {
       const position = this.positionAt(at);
       if (drag.originPosition !== null && position !== null) {
@@ -359,6 +424,8 @@ export class ChartInteractionController {
     this.unlockChart();
     if (drag.kind === 'two_anchor') {
       this.store.getState().updateDrawingAnchors(drag.drawingId, drag.anchors);
+    } else if (drag.kind === 'fib_channel') {
+      this.store.getState().updateFibChannelAnchors(drag.drawingId, drag.anchors);
     } else if (drag.kind === 'axis_line') {
       this.store.getState().updateAxisLineAnchor(drag.drawingId, drag.anchor);
     } else {
@@ -380,6 +447,29 @@ export class ChartInteractionController {
     const id = store.addTwoAnchorDrawing(placement.kind, placement.anchors);
     this.emitPlacementPulse(true);
     // TradingView workflow: return to select and select the new drawing so it can be adjusted right away.
+    store.setActiveTool('select');
+    store.selectDrawing(id);
+    this.syncCursor();
+  }
+
+  /** Live channel preview: stage 1 shows the baseline alone; stage 2 offsets all fib levels toward the cursor. */
+  private refreshFibChannelPreview(placement: { points: ChartAnchor[] }, cursor: ChartAnchor): void {
+    const [first, second] = placement.points;
+    if (first === undefined) return;
+    const anchors: FibChannelAnchors =
+      placement.points.length >= 2 && second !== undefined
+        ? [first, second, cursor]
+        : [first, cursor, { time: first.time, price: first.price }];
+    this.primitive.setPending('fib_channel', anchors);
+  }
+
+  private finishFibChannelPlacement(anchors: FibChannelAnchors): void {
+    this.placement = null;
+    this.primitive.setPending(null);
+    this.unlockChart();
+    const store = this.store.getState();
+    const id = store.addFibChannelDrawing(anchors);
+    this.emitPlacementPulse(true);
     store.setActiveTool('select');
     store.selectDrawing(id);
     this.syncCursor();
@@ -445,14 +535,22 @@ export class ChartInteractionController {
   }
 
   /** Locks the point for the current cursor candle, finishing the drawing on the fifth point. */
-  private commitHarmonicPoint(): void {
+  private commitHarmonicPoint(at?: Point): void {
     const placement = this.placement;
     if (placement === null || !('placed' in placement) || placement.cursor === null) return;
     const bar = this.bars[placement.cursor];
     if (bar === undefined) return;
-    const side = harmonicWickSide(placement.kind, placement.placed.length);
-    const price = side === 'high' ? bar.high : bar.low;
-    placement.placed.push({ time: bar.time, price });
+    // X..C snap to their candle's wick; the final D point is freeform — wherever the pointer is.
+    const placingD = placement.placed.length === HARMONIC_POINTS.length - 1;
+    const point = at ?? this.lastPoint;
+    const free = placingD && point !== null ? this.snap(point) : null;
+    const anchor =
+      free ??
+      (() => {
+        const side = harmonicWickSide(placement.kind, placement.placed.length);
+        return { time: bar.time, price: side === 'high' ? bar.high : bar.low };
+      })();
+    placement.placed.push(anchor);
     // The first point gets no reward pulse; every locked leg breathes along its own line.
     const previous = placement.placed[placement.placed.length - 2];
     if (previous !== undefined) {
@@ -507,7 +605,7 @@ export class ChartInteractionController {
     this.primitive.setCandleHighlight(index !== null && bar !== undefined ? { index, bar } : null);
   }
 
-  /** Builds the pending XABCD anchors from the placed points plus a preview point at the cursor candle. */
+  /** Builds the pending XABCD anchors from the placed points plus a preview point at the cursor candle (or free pointer for D). */
   private refreshHarmonicPreview(placement: Extract<Placement, { kind: HarmonicToolKind }>): void {
     const anchors: HarmonicAnchors = {};
     for (const [index, point] of HARMONIC_POINTS.entries()) {
@@ -515,6 +613,14 @@ export class ChartInteractionController {
       if (anchor !== undefined) {
         anchors[point] = anchor;
         continue;
+      }
+      if (index === HARMONIC_POINTS.length - 1) {
+        // D is freeform: it tracks the pointer, not a candle wick.
+        const free = this.lastPoint !== null ? this.snap(this.lastPoint) : null;
+        if (free !== null) {
+          anchors[point] = free;
+          break;
+        }
       }
       const bar = placement.cursor === null ? undefined : this.bars[placement.cursor];
       if (bar !== undefined) {
@@ -524,7 +630,8 @@ export class ChartInteractionController {
       break;
     }
     this.primitive.setPending('harmonic_xabcd', anchors);
-    this.setCandleHighlightAt(placement.cursor);
+    // No candle highlight while placing D: it does not land on a candle.
+    this.setCandleHighlightAt(placement.placed.length === HARMONIC_POINTS.length - 1 ? null : placement.cursor);
   }
 
   /** Bar index under an x position, clamped to real bars so wick prices always resolve. */

@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { UTCTimestamp } from 'lightweight-charts';
 import { createStore } from 'zustand/vanilla';
 import { DEFAULT_WATCHLIST } from '../data/instruments';
-import { isAxisLine, isTwoAnchor, type AnchorPair } from '../types/drawing';
+import { isAxisLine, isHarmonic, isTwoAnchor, type AnchorPair, type Drawing, type HarmonicAnchors } from '../types/drawing';
 import { TIMEFRAME_SECONDS } from '../types/market';
+import { DEFAULT_THEME_ID, harmonicPopColorForSlot, paletteFor } from '../theme/palettes';
 import { HISTORY_LIMIT, PASTE_OFFSET_BARS, createWorkspaceState, type WorkspaceState } from './workspaceStore';
 
 const START = 1700000000;
@@ -164,6 +165,44 @@ describe('workspace store history', () => {
 });
 
 describe('workspace store clipboard', () => {
+  it('gives a harmonic stacked on another the next pop-color slot so the two stay tellable apart', () => {
+    const store = newStore();
+    const byId = (id: string): Drawing => {
+      const drawing = store.getState().drawings.find((candidate) => candidate.id === id);
+      if (!drawing) throw new Error(`missing drawing ${id}`);
+      return drawing;
+    };
+    const palette = paletteFor(DEFAULT_THEME_ID);
+    const anchors = (offset: number): HarmonicAnchors => ({
+      X: { time: (START + offset) as UTCTimestamp, price: 100 },
+      A: { time: (START + offset + 3600) as UTCTimestamp, price: 200 },
+      B: { time: (START + offset + 7200) as UTCTimestamp, price: 110 },
+      C: { time: (START + offset + 10800) as UTCTimestamp, price: 210 },
+      D: { time: (START + offset + 14400) as UTCTimestamp, price: 120 },
+    });
+    const first = store.getState().addHarmonicDrawing(anchors(0));
+    expect(isHarmonic(store.getState().drawings[0]) ? store.getState().drawings[0].style?.line : null).toBeUndefined();
+    // Overlapping in both time and price: second harmonic takes slot 1's alternate hue.
+    const second = store.getState().addHarmonicDrawing(anchors(600));
+    const secondDrawing = byId(second);
+    expect(isHarmonic(secondDrawing) ? secondDrawing.style?.line : null).toBe(harmonicPopColorForSlot(palette, 1));
+    // A third stacked harmonic takes slot 2.
+    const third = store.getState().addHarmonicDrawing(anchors(1200));
+    const thirdDrawing = byId(third);
+    expect(isHarmonic(thirdDrawing) ? thirdDrawing.style?.line : null).toBe(harmonicPopColorForSlot(palette, 2));
+    // Non-overlapping harmonic keeps the theme pop color (no style override).
+    const far = store.getState().addHarmonicDrawing({
+      X: { time: (START + 1000000) as UTCTimestamp, price: 100 },
+      A: { time: (START + 1003600) as UTCTimestamp, price: 200 },
+      B: { time: (START + 1007200) as UTCTimestamp, price: 110 },
+      C: { time: (START + 1010800) as UTCTimestamp, price: 210 },
+      D: { time: (START + 1014400) as UTCTimestamp, price: 120 },
+    });
+    const farDrawing = byId(far);
+    expect(isHarmonic(farDrawing) ? farDrawing.style?.line : null).toBeUndefined();
+    expect(first).toBeTruthy();
+  });
+
   it('pastes onto the current symbol with a new identity, offset by ten bars of the current timeframe', () => {
     const store = newStore();
     const source = store.getState().addTwoAnchorDrawing('fib_retracement', pair());
@@ -282,6 +321,24 @@ describe('workspace store hydration and watchlist', () => {
     expect(store.getState().timeframe).toBe('4h');
   });
 
+  it('keeps My List separate from the shared list, deduplicated, and hydrates it', () => {
+    const store = newStore();
+    expect(store.getState().customWatchlist).toEqual([]);
+
+    store.getState().addToCustomWatchlist('TLT');
+    store.getState().addToCustomWatchlist('TLT');
+    store.getState().addToCustomWatchlist('DOGEUSD');
+    expect(store.getState().customWatchlist).toEqual(['TLT', 'DOGEUSD']);
+    expect(store.getState().watchlist).toEqual([...DEFAULT_WATCHLIST]);
+
+    store.getState().removeFromCustomWatchlist('TLT');
+    store.getState().removeFromCustomWatchlist('NOT_THERE');
+    expect(store.getState().customWatchlist).toEqual(['DOGEUSD']);
+
+    store.getState().hydrateWorkspace({ drawings: [], customWatchlist: ['GLD'] });
+    expect(store.getState().customWatchlist).toEqual(['GLD']);
+  });
+
   it('starts with the default watchlist and lists each symbol once', () => {
     const store = newStore();
     expect(store.getState().watchlist).toEqual([...DEFAULT_WATCHLIST]);
@@ -365,5 +422,30 @@ describe('workspace store hydration and watchlist', () => {
     store.getState().setSymbol('AAPL');
     store.getState().setTimeframe('15m');
     expect(store.getState().timeframe).toBe('15m');
+  });
+});
+
+describe('drawing opacity defaults', () => {
+  it('carries opacity (never color overrides) into the next drawing and resets cleanly', async () => {
+    const { parseDrawingStyle } = await import('../types/drawing');
+    expect(parseDrawingStyle({ opacity: 0.5, line: '#2962ff' })).toEqual({ opacity: 0.5, line: '#2962ff' });
+    expect(parseDrawingStyle({ opacity: -0.1 })?.opacity).toBeUndefined();
+    expect(parseDrawingStyle({ opacity: 1.4 })?.opacity).toBeUndefined();
+
+    const store = newStore();
+    const first = store.getState().addTwoAnchorDrawing('trendline', pair());
+    store.getState().updateDrawingStyle(first, { line: '#2962ff', opacity: 0.4 });
+    expect(store.getState().defaultDrawingOpacity).toBe(0.4);
+
+    const second = store.getState().addFibChannelDrawing([
+      { time: START as UTCTimestamp, price: 100 },
+      { time: (START + 3600) as UTCTimestamp, price: 120 },
+      { time: (START + 600) as UTCTimestamp, price: 130 },
+    ]);
+    const next = store.getState().drawings.find((d) => d.id === second);
+    expect(next?.style).toEqual({ opacity: 0.4 });
+
+    store.getState().updateDrawingStyle(second, null);
+    expect(store.getState().defaultDrawingOpacity).toBe(1);
   });
 });

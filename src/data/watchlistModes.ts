@@ -1,19 +1,20 @@
 import type { AssetClass } from '../types/market';
 import { INSTRUMENTS } from './instruments';
 
-/** UI filter over the watchlist. Macro groups ETFs, FX, and bonds. */
-export type WatchlistMode = 'crypto' | 'stocks' | 'macro';
+/** UI filter over the watchlist. Macro groups ETFs, FX, and bonds; custom is the user's own mixed list. */
+export type WatchlistMode = 'crypto' | 'stocks' | 'macro' | 'custom';
 
 export const WATCHLIST_MODE_LABELS: Record<WatchlistMode, string> = {
   crypto: 'Crypto',
   stocks: 'Stocks',
   macro: 'Macro',
+  custom: 'My List',
 };
 
-export const WATCHLIST_MODES: readonly WatchlistMode[] = ['crypto', 'stocks', 'macro'];
+export const WATCHLIST_MODES: readonly WatchlistMode[] = ['crypto', 'stocks', 'macro', 'custom'];
 
 export function isWatchlistMode(value: unknown): value is WatchlistMode {
-  return value === 'crypto' || value === 'stocks' || value === 'macro';
+  return value === 'crypto' || value === 'stocks' || value === 'macro' || value === 'custom';
 }
 
 export function assetClassInMode(assetClass: AssetClass, mode: WatchlistMode): boolean {
@@ -24,6 +25,8 @@ export function assetClassInMode(assetClass: AssetClass, mode: WatchlistMode): b
       return assetClass === 'stock';
     case 'macro':
       return assetClass === 'etf' || assetClass === 'bond' || assetClass === 'fx';
+    case 'custom':
+      return false;
   }
 }
 
@@ -37,6 +40,15 @@ export function symbolsInWatchlistMode(
     const assetClass = assetClassOf(symbol);
     return assetClass !== undefined && assetClassInMode(assetClass, mode);
   });
+}
+
+/** What a mode tab shows: the filtered shared list, or the custom list verbatim (any asset class). */
+export function visibleWatchlistInMode(
+  watchlist: readonly string[],
+  customWatchlist: readonly string[],
+  mode: WatchlistMode,
+): string[] {
+  return mode === 'custom' ? [...customWatchlist] : symbolsInWatchlistMode(watchlist, mode);
 }
 
 /** Next symbol in the mode's filtered watchlist, wrapping at the end. Falls back to the first entry if current is outside the mode. */

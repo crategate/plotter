@@ -10,9 +10,11 @@ import type {
 } from 'lightweight-charts';
 import {
   createAxisLineDrawing,
+  createFibChannelDrawing,
   createHarmonicDrawing,
   createTwoAnchorDrawing,
   isAxisLine,
+  isFibChannel,
   isHarmonic,
   isTwoAnchor,
   type AnchorPair,
@@ -20,6 +22,7 @@ import {
   type ChartAnchor,
   type Drawing,
   type DrawingKind,
+  type FibChannelAnchors,
   type HarmonicAnchors,
   type TwoAnchorKind,
 } from '../../types/drawing';
@@ -66,7 +69,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private drawings: readonly Drawing[] = [];
   private selectedId: string | null = null;
   private hoveredId: string | null = null;
-  private overrides = new Map<string, AnchorPair | HarmonicAnchors | ChartAnchor>();
+  private overrides = new Map<string, AnchorPair | FibChannelAnchors | HarmonicAnchors | ChartAnchor>();
   private pending: Drawing | null = null;
   /** Candle highlighted during harmonic placement, or null. */
   private highlight: CandleHighlight | null = null;
@@ -97,7 +100,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private readonly views: readonly IPrimitivePaneView[];
 
   constructor() {
-    this.views = Object.freeze([new DrawingsPaneView(this)]);
+    this.views = Object.freeze([new DrawingsPaneView(this), new HighlightPaneView(this)]);
   }
 
   get project(): Projector | null {
@@ -321,7 +324,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /** Swaps a committed drawing's anchors for the duration of a drag. The commit goes through the store. */
-  setOverride(id: string, anchors: AnchorPair | HarmonicAnchors | ChartAnchor): void {
+  setOverride(id: string, anchors: AnchorPair | FibChannelAnchors | HarmonicAnchors | ChartAnchor): void {
     this.overrides.set(id, anchors);
     this.invalidate();
   }
@@ -335,7 +338,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   setPending(kind: TwoAnchorKind, anchors: AnchorPair): void;
   setPending(kind: AxisLineKind, anchor: ChartAnchor): void;
   setPending(kind: 'harmonic_xabcd', anchors: HarmonicAnchors): void;
-  setPending(kind: DrawingKind | null, anchors?: AnchorPair | HarmonicAnchors | ChartAnchor): void {
+  setPending(kind: 'fib_channel', anchors: FibChannelAnchors): void;
+  setPending(kind: DrawingKind | null, anchors?: AnchorPair | FibChannelAnchors | HarmonicAnchors | ChartAnchor): void {
     if (kind === null || anchors === undefined) {
       this.pending = null;
       this.lastPendingSig = null;
@@ -343,13 +347,16 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       this.pending = { ...createHarmonicDrawing(anchors, PENDING_SCOPE), id: PENDING_ID };
     } else if ((kind === 'horizontal_line' || kind === 'vertical_line') && !Array.isArray(anchors) && 'time' in anchors) {
       this.pending = { ...createAxisLineDrawing(kind, anchors, PENDING_SCOPE), id: PENDING_ID };
+    } else if (kind === 'fib_channel' && Array.isArray(anchors) && anchors.length === 3) {
+      this.pending = { ...createFibChannelDrawing(anchors as FibChannelAnchors, PENDING_SCOPE), id: PENDING_ID };
     } else if (
       kind !== 'harmonic_xabcd' &&
+      kind !== 'fib_channel' &&
       kind !== 'horizontal_line' &&
       kind !== 'vertical_line' &&
       Array.isArray(anchors)
     ) {
-      this.pending = { ...createTwoAnchorDrawing(kind, anchors, PENDING_SCOPE), id: PENDING_ID };
+      this.pending = { ...createTwoAnchorDrawing(kind, anchors as AnchorPair, PENDING_SCOPE), id: PENDING_ID };
     } else {
       this.pending = null;
       this.lastPendingSig = null;
@@ -375,7 +382,6 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
         selected: false,
         colors: this.colors,
       };
-      this.drawHighlight(frame);
       this.drawAll(list, frame);
     });
 
@@ -396,45 +402,60 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /**
-   * The selected candle drawn enlarged and recolored over the real bar: same
-   * OHLC (so the same height), wick and body growing to full thickness in the
-   * theme's harmonic pop color.
+   * The selected candle drawn enlarged and recolored UNDER the real bar (bottom
+   * z-order pane view): same OHLC (so the same height), wick and body growing
+   * to full thickness in the theme's harmonic pop color. Painting beneath the
+   * series keeps the actual candle and wicks visible so the user can tell
+   * exactly which candle the point will land on.
    */
-  private drawHighlight(frame: Frame): void {
-    const highlight = this.highlight;
-    if (highlight === null) return;
-    const x = frame.project.xOfLogical(highlight.index);
-    if (x === null) return;
-    const yOf = (price: number): number | null => frame.project.yOf(price);
-    const yHigh = yOf(highlight.bar.high);
-    const yLow = yOf(highlight.bar.low);
-    const yOpen = yOf(highlight.bar.open);
-    const yClose = yOf(highlight.bar.close);
-    if (yHigh === null || yLow === null || yOpen === null || yClose === null) return;
-    // Grow-in: thickness and opacity ease from the plain candle to the full highlight.
-    const t =
-      this.motionOK() && this.highlightT0 !== Number.NEGATIVE_INFINITY
-        ? Math.min(1, Math.max(0, ((typeof performance === 'undefined' ? 0 : performance.now()) - this.highlightT0) / HIGHLIGHT_MS))
-        : 1;
-    const eased = 1 - (1 - t) ** 3;
-    const alpha = 0.95 * eased;
-    const bodyWidth = Math.max(frame.project.barWidth() * (1 + 0.5 * eased), 5 * frame.scale);
-    const wickWidth = 1 + 1.5 * eased;
-    frame.ctx.save();
-    frame.ctx.globalAlpha = alpha;
-    frame.ctx.fillStyle = this.colors.harmonic;
-    frame.ctx.strokeStyle = this.colors.harmonic;
-    frame.ctx.lineWidth = wickWidth * frame.scale;
-    frame.ctx.beginPath();
-    frame.ctx.moveTo(x, yHigh);
-    frame.ctx.lineTo(x, yLow);
-    frame.ctx.stroke();
-    const top = Math.min(yOpen, yClose);
-    const bodyHeight = Math.max(Math.abs(yClose - yOpen), frame.scale);
-    frame.ctx.fillRect(x - bodyWidth / 2, top, bodyWidth, bodyHeight);
-    frame.ctx.restore();
+  drawHighlightLayer(target: RenderTarget): void {
+    if (this.highlight === null || this.projector === null) return;
+    const projector = this.projector;
+    target.useBitmapCoordinateSpace(({ context, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
+      const frame: Frame = {
+        ctx: context,
+        project: scaleProjector(projector, horizontalPixelRatio, verticalPixelRatio),
+        width: bitmapSize.width,
+        height: bitmapSize.height,
+        scale: horizontalPixelRatio,
+        phase: 'geometry',
+        selected: false,
+        colors: this.colors,
+      };
+      const highlight = this.highlight;
+      if (highlight === null) return;
+      const x = frame.project.xOfLogical(highlight.index);
+      if (x === null) return;
+      const yOf = (price: number): number | null => frame.project.yOf(price);
+      const yHigh = yOf(highlight.bar.high);
+      const yLow = yOf(highlight.bar.low);
+      const yOpen = yOf(highlight.bar.open);
+      const yClose = yOf(highlight.bar.close);
+      if (yHigh === null || yLow === null || yOpen === null || yClose === null) return;
+      // Grow-in: thickness and opacity ease from the plain candle to the full highlight.
+      const t =
+        this.motionOK() && this.highlightT0 !== Number.NEGATIVE_INFINITY
+          ? Math.min(1, Math.max(0, ((typeof performance === 'undefined' ? 0 : performance.now()) - this.highlightT0) / HIGHLIGHT_MS))
+          : 1;
+      const eased = 1 - (1 - t) ** 3;
+      const alpha = 0.95 * eased;
+      const bodyWidth = Math.max(frame.project.barWidth() * (1 + 0.5 * eased), 5 * frame.scale);
+      const wickWidth = 1 + 1.5 * eased;
+      frame.ctx.save();
+      frame.ctx.globalAlpha = alpha;
+      frame.ctx.fillStyle = this.colors.harmonic;
+      frame.ctx.strokeStyle = this.colors.harmonic;
+      frame.ctx.lineWidth = wickWidth * frame.scale;
+      frame.ctx.beginPath();
+      frame.ctx.moveTo(x, yHigh);
+      frame.ctx.lineTo(x, yLow);
+      frame.ctx.stroke();
+      const top = Math.min(yOpen, yClose);
+      const bodyHeight = Math.max(Math.abs(yClose - yOpen), frame.scale);
+      frame.ctx.fillRect(x - bodyWidth / 2, top, bodyWidth, bodyHeight);
+      frame.ctx.restore();
+    });
   }
-
   private drawAll(list: readonly Drawing[], frame: Frame): void {
     frame.ctx.save();
     for (const drawing of list) {
@@ -443,6 +464,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       frame.selected = drawing.id === this.selectedId || isPending;
       frame.hovered = drawing.id === this.hoveredId;
       frame.preview = isPending;
+      frame.opacity = drawing.style?.opacity ?? 1;
       const wantsAnim = (isPending && isHarmonic(drawing)) || drawing.id === this.celebrateId;
       frame.anim = wantsAnim && isHarmonic(drawing) && this.animActive() ? this.harmonicAnim() : undefined;
       drawDrawing(drawing, frame);
@@ -458,7 +480,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       const override = this.overrides.get(drawing.id);
       if (override === undefined) return drawing;
       if (isAxisLine(drawing) && !Array.isArray(override) && 'time' in override) return { ...drawing, anchor: override };
-      if (isTwoAnchor(drawing) && Array.isArray(override)) return { ...drawing, anchors: override };
+      if (isTwoAnchor(drawing) && Array.isArray(override) && override.length === 2) return { ...drawing, anchors: override };
+      if (isFibChannel(drawing) && Array.isArray(override) && override.length === 3) return { ...drawing, anchors: override as FibChannelAnchors };
       if (isHarmonic(drawing) && !Array.isArray(override) && !('time' in override)) return { ...drawing, anchors: override };
       return drawing;
     });
@@ -485,5 +508,22 @@ class DrawingsPaneView implements IPrimitivePaneView, IPrimitivePaneRenderer {
 
   draw(target: RenderTarget): void {
     this.source.draw(target);
+  }
+}
+
+/** Draws the harmonic candle highlight beneath the series bars, so the real candle and wicks stay visible. */
+class HighlightPaneView implements IPrimitivePaneView, IPrimitivePaneRenderer {
+  constructor(private readonly source: DrawingsPrimitive) {}
+
+  zOrder(): PrimitivePaneViewZOrder {
+    return 'bottom';
+  }
+
+  renderer(): IPrimitivePaneRenderer {
+    return this;
+  }
+
+  draw(target: RenderTarget): void {
+    this.source.drawHighlightLayer(target);
   }
 }

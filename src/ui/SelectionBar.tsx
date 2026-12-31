@@ -12,6 +12,7 @@ const KIND_LABELS: Record<DrawingKind, string> = {
   trendline: 'Trendline',
   fib_retracement: 'Fib Retracement',
   fib_timezone: 'Fib Timezone',
+  fib_channel: 'Fib Channel',
   measure: 'Measure',
   harmonic_xabcd: 'Harmonic XABCD',
 };
@@ -49,6 +50,7 @@ const DEFAULT_FILL_OPACITY: Record<DrawingKind, number> = {
   trendline: 0,
   fib_retracement: 0,
   fib_timezone: 0,
+  fib_channel: 0,
   measure: 0.18,
   harmonic_xabcd: 0.16,
 };
@@ -125,6 +127,7 @@ export function SelectionBar() {
   const [panel, setPanel] = useState<StyleChannel | null>(null);
   // Local opacity while the slider is being dragged, so one drag is one undo step.
   const [liveOpacity, setLiveOpacity] = useState<number | null>(null);
+  const [liveDrawingOpacity, setLiveDrawingOpacity] = useState<number | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const closeOnOutsidePointer = (event: PointerEvent): void => {
@@ -170,6 +173,12 @@ export function SelectionBar() {
     apply({ fillOpacity: liveOpacity / 100 });
     setLiveOpacity(null);
   };
+  const drawingOpacity = Math.round((style?.opacity ?? 1) * 100);
+  const commitDrawingOpacity = (): void => {
+    if (liveDrawingOpacity === null) return;
+    apply({ opacity: liveDrawingOpacity / 100 });
+    setLiveDrawingOpacity(null);
+  };
 
   return (
     <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
@@ -187,7 +196,7 @@ export function SelectionBar() {
           </span>
         )}
 
-        {drawing.kind === 'trendline' && (
+        {(drawing.kind === 'trendline' || drawing.kind === 'fib_channel') && (
           <>
             <div className="mx-0.5 h-4 w-px bg-[var(--pl-border)]" />
             <button
@@ -242,6 +251,23 @@ export function SelectionBar() {
             {liveOpacity ?? fillOpacity}%
           </label>
         )}
+
+        <label className="flex items-center gap-1 text-micro text-dim" title="Drawing opacity — also applies to the next drawing you draw">
+          Op
+          <input
+            type="range"
+            min={10}
+            max={100}
+            step={5}
+            value={liveDrawingOpacity ?? drawingOpacity}
+            aria-label="Drawing opacity percent"
+            onChange={(event) => setLiveDrawingOpacity(Number(event.target.value))}
+            onPointerUp={commitDrawingOpacity}
+            onKeyUp={commitDrawingOpacity}
+            className="pl-fader w-14"
+          />
+          <span className="tabular-nums">{liveDrawingOpacity ?? drawingOpacity}%</span>
+        </label>
 
         <label className="flex items-center gap-1 text-micro text-dim" title="Line width">
           W

@@ -1,15 +1,16 @@
 import {
   FIB_TIMEZONE_STEPS,
   HARMONIC_POINTS,
+  isFibChannel,
   type AnchorPair,
   type Drawing,
   type HarmonicPoint,
 } from '../../types/drawing';
-import { distanceToSegment, lineEndpoints, pointInTriangle, toPoint, type Point, type Projected } from './geometry';
+import { channelLevelLine, distanceToSegment, lineEndpoints, pointInTriangle, toPoint, type Point, type Projected } from './geometry';
 import type { Projector } from './projector';
 
-/** `start`/`end`, `anchor`, or `X`..`D` are draggable handles; `body` is the whole-drawing drag zone. */
-export type HandleId = 'start' | 'end' | 'anchor' | 'body' | HarmonicPoint;
+/** `start`/`end`/`top`, `anchor`, or `X`..`D` are draggable handles; `body` is the whole-drawing drag zone. */
+export type HandleId = 'start' | 'end' | 'top' | 'anchor' | 'body' | HarmonicPoint;
 
 export interface HitResult {
   drawingId: string;
@@ -110,6 +111,26 @@ export function hitTestDrawing(
       if (a !== undefined && b !== undefined && c !== undefined && pointInTriangle(at, a, b, c)) return hit('body');
     }
     return null;
+  }
+
+  if (isFibChannel(drawing)) {
+    const [a0, a1, a2] = drawing.anchors;
+    if (parts !== 'body') {
+      if (near(project.anchor(a0), at, tolerance + HANDLE_BONUS_PX)) return hit('start');
+      if (near(project.anchor(a2), at, tolerance + HANDLE_BONUS_PX)) return hit('top');
+      if (near(project.anchor(a1), at, tolerance + HANDLE_BONUS_PX)) return hit('end');
+    }
+    if (parts === 'handle') return null;
+    const pa = toPoint(project.anchor(a0));
+    const pb = toPoint(project.anchor(a1));
+    const pc = toPoint(project.anchor(a2));
+    if (pa === null || pb === null || pc === null) return null;
+    return drawing.levels.some((level) => {
+      const [start, end] = channelLevelLine(pa, pb, pc, level, drawing.extendLeft, drawing.extendRight, viewport.width, viewport.height);
+      return distanceToSegment(at, start, end) <= tolerance;
+    })
+      ? hit('body')
+      : null;
   }
 
   if (parts !== 'body') {

@@ -39,4 +39,18 @@ describe('CompositeDatafeed', () => {
     expect(crypto.getQuotes).toHaveBeenCalledExactlyOnceWith(['BTCUSD', 'BPUSD']);
     expect(bonds.getQuotes).toHaveBeenCalledExactlyOnceWith(['US10Y']);
   });
+
+  it('routes Kraken spot symbols (Monero) to the Kraken feed for bars and quotes', async () => {
+    const stocks = provider();
+    const crypto = provider();
+    const bonds = provider();
+    const kraken = provider();
+    const feed = new CompositeDatafeed(stocks, crypto, bonds, kraken);
+    await feed.getBars('XMRUSD', '1h');
+    await feed.getQuotes(['XMRUSD', 'BTCUSD']);
+    expect(kraken.getBars).toHaveBeenCalledExactlyOnceWith('XMRUSD', '1h');
+    expect(kraken.getQuotes).toHaveBeenCalledExactlyOnceWith(['XMRUSD']);
+    expect(crypto.getQuotes).toHaveBeenCalledExactlyOnceWith(['BTCUSD']);
+    expect(crypto.getBars).not.toHaveBeenCalled();
+  });
 });

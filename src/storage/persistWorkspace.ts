@@ -33,7 +33,14 @@ function openDefaultChannel(): WorkspaceSyncChannel | null {
  * timeframe are intentionally NOT shared: the launcher opens separate windows
  * so NVDA and GME can sit on different screens at the same time.
  */
-type SharedKey = 'drawings' | 'watchlist' | 'watchlistMode' | 'indicators' | 'themeId' | 'themeRotation';
+type SharedKey =
+  | 'drawings'
+  | 'watchlist'
+  | 'watchlistMode'
+  | 'customWatchlist'
+  | 'indicators'
+  | 'themeId'
+  | 'themeRotation';
 type SharedPatch = Partial<Pick<WorkspaceState, SharedKey>>;
 
 interface SyncEnvelope {
@@ -43,13 +50,14 @@ interface SyncEnvelope {
   patch?: SharedPatch;
 }
 
-const SHARED_KEYS: readonly SharedKey[] = ['drawings', 'watchlist', 'watchlistMode', 'indicators', 'themeId', 'themeRotation'];
+const SHARED_KEYS: readonly SharedKey[] = ['drawings', 'watchlist', 'watchlistMode', 'customWatchlist', 'indicators', 'themeId', 'themeRotation'];
 
 function pickShared(state: WorkspaceState): SharedPatch {
   return {
     drawings: state.drawings.filter((drawing) => drawing.workspaceId === state.workspaceId),
     watchlist: state.watchlist,
     watchlistMode: state.watchlistMode,
+    customWatchlist: state.customWatchlist,
     indicators: state.indicators,
     themeId: state.themeId,
     themeRotation: state.themeRotation,
@@ -76,6 +84,7 @@ function sanitizeSharedPatch(value: unknown): SharedPatch | null {
   if (Array.isArray(raw.drawings)) patch.drawings = raw.drawings.filter(isDrawing);
   if (Array.isArray(raw.watchlist)) patch.watchlist = raw.watchlist.filter((item): item is string => typeof item === 'string');
   if (isWatchlistMode(raw.watchlistMode)) patch.watchlistMode = raw.watchlistMode;
+  if (Array.isArray(raw.customWatchlist)) patch.customWatchlist = raw.customWatchlist.filter((item): item is string => typeof item === 'string');
   if (Array.isArray(raw.indicators)) patch.indicators = raw.indicators;
   if (typeof raw.themeId === 'string') patch.themeId = raw.themeId;
   if (typeof raw.themeRotation === 'boolean') patch.themeRotation = raw.themeRotation;
@@ -94,6 +103,7 @@ function toSnapshot(state: WorkspaceState): WorkspaceSnapshot {
     timeframe: state.timeframe,
     watchlist: state.watchlist,
     watchlistMode: state.watchlistMode,
+    customWatchlist: state.customWatchlist,
     indicators: state.indicators,
     themeId: state.themeId,
     themeRotation: state.themeRotation,
@@ -111,6 +121,7 @@ function changed(state: WorkspaceState, prev: WorkspaceState): boolean {
     state.timeframe !== prev.timeframe ||
     state.watchlist !== prev.watchlist ||
     state.watchlistMode !== prev.watchlistMode ||
+    state.customWatchlist !== prev.customWatchlist ||
     state.indicators !== prev.indicators ||
     state.themeId !== prev.themeId ||
     state.themeRotation !== prev.themeRotation

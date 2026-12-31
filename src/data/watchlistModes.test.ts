@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextWatchlistSymbol, symbolsInWatchlistMode } from './watchlistModes';
+import { nextWatchlistSymbol, symbolsInWatchlistMode, visibleWatchlistInMode } from './watchlistModes';
 import { DEFAULT_WATCHLIST } from './instruments';
 
 describe('watchlist modes', () => {
@@ -34,5 +34,13 @@ describe('watchlist modes', () => {
   it('falls back to the first symbol when current is outside the mode, and handles empty modes', () => {
     expect(nextWatchlistSymbol(DEFAULT_WATCHLIST, 'crypto', 'NVDA')).toBe('BTCUSD');
     expect(nextWatchlistSymbol(['AAPL'], 'crypto', 'AAPL')).toBeNull();
+  });
+
+  it('shows the custom list verbatim in the custom mode, regardless of asset class', () => {
+    const custom = ['NVDA', 'BTCUSD', 'TLT', 'ZZTOP'];
+    expect(visibleWatchlistInMode(DEFAULT_WATCHLIST, custom, 'custom')).toEqual(custom);
+    expect(visibleWatchlistInMode(DEFAULT_WATCHLIST, custom, 'crypto')).not.toContain('ZZTOP');
+    // No shared-list symbol leaks in unless the user added it themselves.
+    expect(visibleWatchlistInMode([], [], 'custom')).toEqual([]);
   });
 });

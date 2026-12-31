@@ -156,3 +156,17 @@ describe('palettes', () => {
     expect(paneSeparatorHoverFor(dark)).toBe(`${dark.axisText}26`);
   });
 });
+
+describe('channelColorsFor', () => {
+  it('builds a theme-tinted rainbow that changes with accent hue and light/dark kind', async () => {
+    const { channelColorsFor, PALETTES } = await import('./palettes');
+    const dark = channelColorsFor({ kind: 'dark', accent: '#2962ff' });
+    const other = channelColorsFor({ kind: 'dark', accent: '#fabd2f' });
+    const light = channelColorsFor({ kind: 'light', accent: '#2962ff' });
+    expect(dark).toHaveLength(8);
+    expect(new Set(dark).size).toBe(8);
+    expect(other).not.toEqual(dark);
+    expect(light).not.toEqual(dark);
+    expect(PALETTES.length).toBeGreaterThan(0);
+  });
+});

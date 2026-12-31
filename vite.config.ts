@@ -16,6 +16,12 @@ const publicProxies = {
     changeOrigin: true,
     rewrite: (path: string) => path.replace(/^\/api\/fred/, ''),
   },
+  // Kraken's public API sends no CORS headers, so it is proxied like Backpack.
+  '/api/kraken': {
+    target: 'https://api.kraken.com',
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/api\/kraken/, ''),
+  },
 };
 
 export default defineConfig(({ mode }) => {

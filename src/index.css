@@ -232,3 +232,236 @@ body {
     transform: translateY(0) !important;
   }
 }
+
+/* ---------- Radial trade menu (Shift+T) — CS2-style buy ring ---------- */
+/* Keep-mounted overlay, Lane A: data-open + @starting-style + allow-discrete.
+   The backdrop fades only (no travel); ring and readout swaps are keyed
+   remounts whose incoming content fades in — one monotonic glide, no blink. */
+.pl-radial {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--surface-0) 58%, transparent);
+  transition:
+    opacity var(--d-inhale) var(--m-feather),
+    display var(--d-inhale) allow-discrete;
+}
+.pl-radial[data-open='false'] {
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+}
+.pl-radial[data-open='true'] {
+  transition:
+    opacity var(--d-soft) var(--m-feather),
+    display var(--d-soft) allow-discrete;
+}
+@starting-style {
+  .pl-radial[data-open='true'] {
+    opacity: 0;
+  }
+}
+
+.pl-radial-stack {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-stack);
+}
+
+.pl-radial-title {
+  min-height: 1.4em;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  font-size: var(--fs-caption);
+  color: var(--ink-muted);
+  transition: opacity var(--d-feather) var(--m-feather);
+}
+@starting-style {
+  .pl-radial-title {
+    opacity: 0;
+  }
+}
+
+.pl-radial-plate {
+  position: relative;
+  width: min(52vh, 440px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background-color: var(--surface-1);
+  background-image: var(--console-sheen), var(--console-grad);
+  border: 1px solid var(--line);
+  box-shadow: var(--elev-pop);
+  user-select: none;
+}
+
+.pl-radial-ring {
+  position: absolute;
+  inset: 0;
+  transition:
+    opacity var(--d-feather) var(--m-feather),
+    transform var(--d-soft) var(--m-soft);
+}
+@starting-style {
+  .pl-radial-ring {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+}
+
+/* Donut-sector button: the pure geometry from radialMenu.ts carves the shape
+   via clip-path; the 2.4deg gap shows the plate beneath as the separator. */
+.pl-radial-seg {
+  --_lens: 0;
+  position: absolute;
+  inset: 3.5%;
+  border: 0;
+  padding: 0;
+  background-color: color-mix(in oklab, var(--surface-2) 46%, transparent);
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--accent) calc(var(--_lens) * 18%), color-mix(in oklab, var(--surface-2) 60%, var(--surface-1))) 0%,
+    color-mix(in oklab, var(--accent) calc(var(--_lens) * 9%), var(--surface-1)) 100%
+  );
+  cursor: pointer;
+  transition:
+    --_lens var(--d-feather) var(--m-feather),
+    background-color var(--d-feather) var(--m-feather);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pl-radial-seg:hover {
+    --_lens: 1;
+  }
+}
+.pl-radial-seg:focus-visible {
+  --_lens: 1;
+  outline: none;
+}
+
+.pl-radial-seg-label {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transform: translate(-50%, -50%);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  white-space: nowrap;
+  color: color-mix(in oklab, var(--accent) calc(var(--_lens) * 45%), var(--ink));
+  text-shadow: 0 0 calc(var(--_lens) * 9px) color-mix(in oklab, var(--accent) calc(var(--_lens) * 55%), transparent);
+  transition:
+    color var(--d-feather) var(--m-feather),
+    text-shadow var(--d-feather) var(--m-feather);
+}
+
+/* Center readout: recessed instrument well; phosphor numerals, Z31 style. */
+.pl-radial-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, var(--surface-0));
+  background-color: var(--surface-0);
+  box-shadow: var(--socket-shadow);
+  transition:
+    border-color var(--d-feather) var(--m-feather),
+    background-color var(--d-feather) var(--m-feather),
+    box-shadow var(--d-feather) var(--m-feather),
+    transform var(--d-press) var(--m-cam);
+}
+.pl-radial-core[data-fire='false'] {
+  cursor: default;
+}
+.pl-radial-core[data-fire='true'] {
+  cursor: pointer;
+  border-color: color-mix(in oklab, var(--accent) 58%, var(--line));
+  background-color: color-mix(in oklab, var(--accent) 14%, var(--surface-0));
+  box-shadow: var(--socket-shadow), 0 0 18px color-mix(in oklab, var(--accent) 22%, transparent);
+}
+.pl-radial-core[data-fire='true']:active {
+  transform: translate(-50%, -50%) scale(0.98);
+}
+
+.pl-radial-readout {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  color: var(--accent);
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--d-feather) var(--m-feather),
+    transform var(--d-soft) var(--m-soft);
+}
+@starting-style {
+  .pl-radial-readout {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+.pl-radial-readout[data-tone='bull'] {
+  color: var(--bull);
+}
+.pl-radial-readout[data-tone='bear'] {
+  color: var(--bear);
+}
+
+.pl-radial-big {
+  font-size: var(--fs-display);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 10px color-mix(in oklab, currentColor 35%, transparent);
+}
+
+.pl-radial-readout-meta {
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--ink-muted);
+  text-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-radial-trail {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  /* Reserved so the trail appearing never shifts the plate (nothing snaps). */
+  min-height: 3rem;
+  align-content: start;
+  padding-top: var(--sp-stack);
+}
+
+.pl-radial-trail-picks {
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in oklab, var(--accent) 72%, var(--ink-muted));
+  transition: opacity var(--d-feather) var(--m-feather);
+}
+@starting-style {
+  .pl-radial-trail-picks {
+    opacity: 0;
+  }
+}
+
+.pl-radial-trail-hint {
+  font-size: var(--fs-micro);
+  color: color-mix(in oklab, var(--ink-muted) 72%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-radial-ring,
+  .pl-radial-readout {
+    transform: none;
+  }
+}

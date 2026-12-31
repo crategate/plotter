@@ -36,6 +36,26 @@ export function lineEndpoints(
   return [extendLeft ? intersectX(a, dx, dy, 0) : a, extendRight ? intersectX(a, dx, dy, width) : b];
 }
 
+/**
+ * Pixel segment of one fib channel level: offset `level` of the vector from the
+ * baseline start `pa` to the top-line point `pc`, parallel to baseline `pa -> pb`.
+ * Level 1 starts exactly at `pc`, so the top-left handle always sits on the top line.
+ */
+export function channelLevelLine(
+  pa: Point,
+  pb: Point,
+  pc: Point,
+  level: number,
+  extendLeft: boolean,
+  extendRight: boolean,
+  width: number,
+  height: number,
+): [Point, Point] {
+  const origin = { x: pa.x + level * (pc.x - pa.x), y: pa.y + level * (pc.y - pa.y) };
+  const along = { x: origin.x + (pb.x - pa.x), y: origin.y + (pb.y - pa.y) };
+  return lineEndpoints(origin, along, extendLeft, extendRight, width, height);
+}
+
 export function distanceToSegment(point: Point, a: Point, b: Point): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
