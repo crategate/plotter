@@ -11,6 +11,7 @@ import { defaultMarketFetch, marketJson, type MarketFetch } from '../src/data/pr
  */
 
 const MARK_ROUTE = '/api/trade/mark';
+const BALANCE_ROUTE = '/api/trade/balance';
 const ORDER_ROUTE = '/api/trade/order';
 const TRADING_BASE_PAPER = 'https://paper-api.alpaca.markets';
 const TRADING_BASE_LIVE = 'https://api.alpaca.markets';
@@ -179,6 +180,47 @@ export async function submitAlpacaOrder(request: TradeOrderRequest, options: Tra
   return { id: payload.id };
 }
 
+/** Account value on the venue, for the size dial cap. Alpaca equity; Hyperliquid cross-margin value. */
+export async function fetchAccountBalance(
+  platform: TradePlatform,
+  wallet: string | null,
+  options: TradeApiOptions = {},
+): Promise<number> {
+  const fetcher = options.fetch ?? defaultMarketFetch();
+  switch (platform) {
+    case 'alpaca': {
+      const credentials = alpacaCredentials(options.env);
+      if (credentials === null) throw new Error('Alpaca API credentials are not configured');
+      const live = options.env?.ALPACA_TRADING_MODE === 'live';
+      const base = options.tradingApiBaseUrl ?? (live ? TRADING_BASE_LIVE : TRADING_BASE_PAPER);
+      const payload = (await marketJson(fetcher, `${base.replace(/\/+$/, '')}/v2/account`, 'Alpaca account', {
+        headers: {
+          Accept: 'application/json',
+          'APCA-API-KEY-ID': credentials.keyId,
+          'APCA-API-SECRET-KEY': credentials.secretKey,
+        },
+      })) as { equity?: unknown };
+      const equity = numberFrom(payload.equity);
+      if (Number.isNaN(equity)) throw new Error('Alpaca returned no account equity');
+      return equity;
+    }
+    case 'hyperliquid': {
+      if (wallet === null || !wallet.startsWith('0x')) throw new Error('Hyperliquid balance needs a connected EVM wallet');
+      const payload = (await marketJson(fetcher, HL_INFO, 'Hyperliquid', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'clearinghouseState', user: wallet }),
+      })) as { marginSummary?: { accountValue?: unknown } };
+      const value = numberFrom(payload.marginSummary?.accountValue);
+      if (Number.isNaN(value)) throw new Error('Hyperliquid returned no account value');
+      return value;
+    }
+    case 'jupiter':
+    case 'phoenix':
+      throw new Error(`${platform} balance is not available yet`);
+  }
+}
+
 function reply(response: import('node:http').ServerResponse, status: number, body: unknown): void {
   response.statusCode = status;
   response.setHeader('Content-Type', 'application/json');
@@ -223,6 +265,24 @@ export function plotterTradeApiPlugin(options: TradeApiOptions = {}): Plugin {
           reply(response, 200, { price: await fetchMarkPrice(platform, symbol, options) });
         } catch (error) {
           reply(response, 502, { error: error instanceof Error ? error.message : 'Mark price request failed' });
+        }
+        return;
+      }
+      if (url.pathname === BALANCE_ROUTE) {
+        if (request.method !== 'GET') {
+          reply(response, 405, { error: 'Only GET is supported' });
+          return;
+        }
+        const platform = url.searchParams.get('platform') ?? '';
+        const wallet = url.searchParams.get('wallet');
+        if (!isTradePlatform(platform)) {
+          reply(response, 400, { error: 'A valid platform is required' });
+          return;
+        }
+        try {
+          reply(response, 200, { balance: await fetchAccountBalance(platform, wallet, options) });
+        } catch (error) {
+          reply(response, 502, { error: error instanceof Error ? error.message : 'Balance request failed' });
         }
         return;
       }

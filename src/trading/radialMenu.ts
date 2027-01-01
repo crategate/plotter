@@ -63,7 +63,7 @@ const ORDER_TYPE_OPTIONS: RadialOption[] = [
  * The ring the user is on next, or null once every pick is made (FIRE).
  * `markPrice` anchors a limit-price gauge on the venue's current price.
  */
-export function ringFor(picks: TradePicks, markPrice?: number): RadialRing | null {
+export function ringFor(picks: TradePicks, markPrice?: number, balance?: number): RadialRing | null {
   if (picks.platform === undefined) {
     return {
       kind: 'options',
@@ -93,14 +93,22 @@ export function ringFor(picks: TradePicks, markPrice?: number): RadialRing | nul
       })),
     };
   }
-  if (picks.orderType === undefined) {
+  // DCA orders recur on a schedule — no market/limit choice to make.
+  if (picks.orderType === undefined && picks.kind !== 'dca') {
     return { kind: 'options', id: 'orderType', title: 'Order', options: ORDER_TYPE_OPTIONS };
   }
   if (picks.orderType === 'limit' && picks.limitPrice === undefined) {
     return { kind: 'gauge', id: 'price', title: 'Limit Price', spec: gaugeSpecFor('price', markPrice), meta: 'Limit price · dial to set' };
   }
   if (picks.sizeUsd === undefined) {
-    return { kind: 'gauge', id: 'size', title: 'Size', spec: gaugeSpecFor('size'), meta: 'Notional · dial to set' };
+    const capped = balance !== undefined && balance > 25;
+    return {
+      kind: 'gauge',
+      id: 'size',
+      title: 'Size',
+      spec: gaugeSpecFor('size', undefined, balance),
+      meta: capped ? `Notional · up to ${formatUsd(gaugeSpecFor('size', undefined, balance).max)} on account` : 'Notional · dial to set',
+    };
   }
   if (picks.kind === 'perps' && picks.leverage === undefined) {
     return { kind: 'gauge', id: 'leverage', title: 'Leverage', spec: gaugeSpecFor('leverage'), meta: 'Leverage · dial to set' };
@@ -120,8 +128,9 @@ export function ringFor(picks: TradePicks, markPrice?: number): RadialRing | nul
       })),
     };
   }
-  // Bracket exits: pick which to set first (TP top-right, SL top-left, No at
-  // the bottom), dial its price, then a yes/no ring asks about the other.
+  // Bracket exits: the chooser ring loses each option once it is set — pick TP
+  // or SL first (No at the bottom), dial it, and the ring comes back with that
+  // option knocked out until both are set or the user takes No.
   const first = picks.tpslFirst;
   if (first === undefined) {
     return {
@@ -135,24 +144,37 @@ export function ringFor(picks: TradePicks, markPrice?: number): RadialRing | nul
       ],
     };
   }
-  const askOther = (other: 'tp' | 'sl'): RadialRing => ({
+  const gaugeRing = (id: 'tp' | 'sl', title: string, meta: string): RadialRing => ({
+    kind: 'gauge',
+    id,
+    title,
+    spec: gaugeSpecFor(id, markPrice),
+    meta,
+  });
+  const knockout = (other: 'tp' | 'sl'): RadialRing => ({
     kind: 'options',
     id: 'tpsl',
     title: other === 'sl' ? 'Stop loss too?' : 'Take profit too?',
     options: [
-      { id: 'tpsl2:yes', label: 'Yes', centerLabel: 'YES', centerMeta: other === 'sl' ? 'Add a stop loss' : 'Add a take profit', pick: { tpslSecond: 'yes' } },
-      { id: 'tpsl2:no', label: 'No', centerLabel: 'NO', centerMeta: 'Fire without it', pick: { tpslSecond: 'no' } },
+      {
+        id: `tpsl2:${other}`,
+        label: other === 'sl' ? 'Stop Loss' : 'Take Profit',
+        centerLabel: other === 'sl' ? 'SL' : 'TP',
+        centerMeta: other === 'sl' ? 'Add a stop loss' : 'Add a take profit',
+        pick: { tpslSecond: other },
+      },
+      { id: 'tpsl2:none', label: 'No', centerLabel: 'NO', centerMeta: 'Fire without it', pick: { tpslSecond: 'none' } },
     ],
   });
   if (first === 'tp') {
-    if (picks.tpPrice === undefined) return { kind: 'gauge', id: 'tp', title: 'Take Profit', spec: gaugeSpecFor('tp', markPrice), meta: 'Take profit · dial to set' };
-    if (picks.tpslSecond === undefined) return askOther('sl');
-    if (picks.tpslSecond === 'yes' && picks.slPrice === undefined) return { kind: 'gauge', id: 'sl', title: 'Stop Loss', spec: gaugeSpecFor('sl', markPrice), meta: 'Stop loss · dial to set' };
+    if (picks.tpPrice === undefined) return gaugeRing('tp', 'Take Profit', 'Take profit · dial to set');
+    if (picks.tpslSecond === undefined && picks.slPrice === undefined) return knockout('sl');
+    if (picks.tpslSecond === 'sl' && picks.slPrice === undefined) return gaugeRing('sl', 'Stop Loss', 'Stop loss · dial to set');
   }
   if (first === 'sl') {
-    if (picks.slPrice === undefined) return { kind: 'gauge', id: 'sl', title: 'Stop Loss', spec: gaugeSpecFor('sl', markPrice), meta: 'Stop loss · dial to set' };
-    if (picks.tpslSecond === undefined) return askOther('tp');
-    if (picks.tpslSecond === 'yes' && picks.tpPrice === undefined) return { kind: 'gauge', id: 'tp', title: 'Take Profit', spec: gaugeSpecFor('tp', markPrice), meta: 'Take profit · dial to set' };
+    if (picks.slPrice === undefined) return gaugeRing('sl', 'Stop Loss', 'Stop loss · dial to set');
+    if (picks.tpslSecond === undefined && picks.tpPrice === undefined) return knockout('tp');
+    if (picks.tpslSecond === 'tp' && picks.tpPrice === undefined) return gaugeRing('tp', 'Take Profit', 'Take profit · dial to set');
   }
   return null;
 }
@@ -183,18 +205,18 @@ export function buildTicket(picks: TradePicks, symbol: string): TradeTicket | nu
     !isComplete(picks) ||
     picks.platform === undefined ||
     picks.kind === undefined ||
-    picks.orderType === undefined ||
     picks.side === undefined ||
     picks.sizeUsd === undefined
   ) {
     return null;
   }
+  if (picks.kind !== 'dca' && picks.orderType === undefined) return null;
   if (picks.orderType === 'limit' && (picks.limitPrice === undefined || picks.limitPrice <= 0)) return null;
   return {
     id: crypto.randomUUID(),
     platform: picks.platform,
     kind: picks.kind,
-    orderType: picks.orderType,
+    orderType: picks.orderType ?? 'market',
     limitPrice: picks.orderType === 'limit' ? picks.limitPrice : undefined,
     sizeUsd: picks.sizeUsd,
     leverage: picks.leverage ?? 1,
@@ -211,8 +233,7 @@ export function pickTrail(picks: TradePicks): string[] {
   const trail: string[] = [];
   if (picks.platform !== undefined) trail.push(platformFor(picks.platform).name);
   if (picks.kind !== undefined) trail.push(TRADE_KIND_LABEL[picks.kind]);
-  if (picks.orderType !== undefined) trail.push(picks.orderType === 'limit' ? 'Limit' : 'Market');
-  if (picks.limitPrice !== undefined && picks.orderType === 'limit') trail.push(formatUsd(picks.limitPrice));
+  if (picks.orderType !== undefined) trail.push(picks.orderType === 'limit' ? 'Limit' : 'Market');  if (picks.limitPrice !== undefined && picks.orderType === 'limit') trail.push(formatUsd(picks.limitPrice));
   if (picks.sizeUsd !== undefined) trail.push(formatUsd(picks.sizeUsd));
   if (picks.leverage !== undefined && picks.kind === 'perps') trail.push(`${picks.leverage}x`);
   if (picks.side !== undefined) trail.push(SIDE_LABEL[picks.side]);
@@ -260,19 +281,21 @@ export interface RadialState {
   ring: RadialRing | null;
   /** Venue mark price once fetched; anchors centered dials (limit, TP, SL). */
   markPrice?: number;
+  /** Account value on the venue once fetched; caps the size dial. */
+  balance?: number;
 }
 
 export type RadialAction =
   | { type: 'pick'; optionId: string }
   /** Commits the dial value of the current gauge ring. */
   | { type: 'pickValue'; value: number }
-  /** Stores the fetched mark price and rebuilds the current ring around it. */
-  | { type: 'refresh'; markPrice?: number }
+  /** Stores fetched venue data (mark price, account balance) and re-rings. */
+  | { type: 'refresh'; markPrice?: number; balance?: number }
   | { type: 'back' }
   | { type: 'reset' };
 
 export function initRadialState(markPrice?: number): RadialState {
-  return { picks: {}, ring: ringFor({}, markPrice), markPrice };
+  return { picks: {}, ring: ringFor({}, markPrice, undefined), markPrice };
 }
 
 /**
@@ -285,7 +308,7 @@ export function lastFilledPick(picks: TradePicks): keyof TradePicks | null {
   const order: Array<keyof TradePicks> = [
     'platform',
     'kind',
-    'orderType',
+    ...(picks.kind === 'dca' ? [] : (['orderType'] as const)),
     ...(picks.orderType === 'limit' ? (['limitPrice'] as const) : []),
     'sizeUsd',
     ...(picks.kind === 'perps' ? (['leverage'] as const) : []),
@@ -293,11 +316,7 @@ export function lastFilledPick(picks: TradePicks): keyof TradePicks | null {
     'tpslFirst',
     ...(first === 'tp' ? (['tpPrice'] as const) : first === 'sl' ? (['slPrice'] as const) : []),
     ...(picks.tpslSecond !== undefined ? (['tpslSecond'] as const) : []),
-    ...(picks.tpslSecond === 'yes'
-      ? first === 'tp'
-        ? (['slPrice'] as const)
-        : (['tpPrice'] as const)
-      : []),
+    ...(picks.tpslSecond === 'sl' ? (['slPrice'] as const) : picks.tpslSecond === 'tp' ? (['tpPrice'] as const) : []),
   ];
   const filled = order.filter((key) => picks[key] !== undefined);
   return filled.length > 0 ? (filled[filled.length - 1] as keyof TradePicks) : null;
@@ -310,23 +329,28 @@ export function radialReducer(state: RadialState, action: RadialAction): RadialS
       const option = state.ring.options.find((candidate) => candidate.id === action.optionId);
       if (option === undefined) return state;
       const picks = { ...state.picks, ...option.pick };
-      return { ...state, picks, ring: ringFor(picks, state.markPrice) };
+      return { ...state, picks, ring: ringFor(picks, state.markPrice, state.balance) };
     }
     case 'pickValue': {
       if (state.ring === null || state.ring.kind !== 'gauge') return state;
       const field = gaugeField(state.ring.id);
       if (field === null) return state;
       const picks = { ...state.picks, [field]: action.value };
-      return { ...state, picks, ring: ringFor(picks, state.markPrice) };
+      return { ...state, picks, ring: ringFor(picks, state.markPrice, state.balance) };
     }
     case 'refresh':
-      return { ...state, markPrice: action.markPrice, ring: ringFor(state.picks, action.markPrice) };
+      return {
+        ...state,
+        markPrice: action.markPrice ?? state.markPrice,
+        balance: action.balance ?? state.balance,
+        ring: ringFor(state.picks, action.markPrice ?? state.markPrice, action.balance ?? state.balance),
+      };
     case 'back': {
       const key = lastFilledPick(state.picks);
       if (key === null) return state;
       const picks = { ...state.picks };
       delete picks[key];
-      return { ...state, picks, ring: ringFor(picks, state.markPrice) };
+      return { ...state, picks, ring: ringFor(picks, state.markPrice, state.balance) };
     }
     case 'reset':
       return initRadialState(state.markPrice);

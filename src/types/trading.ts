@@ -7,7 +7,7 @@
 export type PlatformId = 'hyperliquid' | 'jupiter' | 'phoenix' | 'alpaca';
 
 /** What the chosen platform can execute. */
-export type TradeKind = 'spot' | 'perps' | 'options';
+export type TradeKind = 'spot' | 'perps' | 'options' | 'dca' | 'crypto';
 
 /** How the venue fills the order. */
 export type OrderType = 'market' | 'limit';
@@ -53,7 +53,8 @@ export interface TradePicks {
   tpslFirst?: 'tp' | 'sl' | 'none';
   tpPrice?: number;
   slPrice?: number;
-  tpslSecond?: 'yes' | 'no';
+  /** Second pass through the TP/SL chooser: the remaining bracket or 'none'. */
+  tpslSecond?: 'tp' | 'sl' | 'none';
 }
 
 /** Wallet addresses the executors sign with, connected via Phantom's injected providers. */

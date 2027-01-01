@@ -8,6 +8,7 @@ import { VersionedTransaction, Connection, clusterApiUrl, type SendOptions } fro
 import type { TradeTicket, WalletContext } from '../../types/trading';
 import type { ExecutionResult } from '../executor';
 import { detectSolana } from '../wallet';
+import { formatUsd } from '../platforms';
 
 const SWAP_API = 'https://api.jup.ag/swap/v2';
 const PERPS_API = 'https://perps-api.jup.ag/v1';
@@ -31,8 +32,18 @@ async function signWithPhantom(serializedBase64: string): Promise<string> {
   return Buffer.from(signed.serialize()).toString('base64');
 }
 
+async function ensureSolanaAddress(wallet: WalletContext): Promise<string | null> {
+  if (wallet.solana !== null) return wallet.solana;
+  // Phantom connect happens here so the quote can be addressed to the user.
+  const provider = detectSolana();
+  if (provider === null) return null;
+  const response = await provider.connect();
+  return response.publicKey.toString();
+}
+
 async function executeSpot(ticket: TradeTicket, wallet: WalletContext): Promise<ExecutionResult> {
-  if (wallet.solana === null) return { ticketId: ticket.id, status: 'rejected', detail: 'No Solana wallet connected' };
+  const address = await ensureSolanaAddress(wallet);
+  if (address === null) return { ticketId: ticket.id, status: 'rejected', detail: 'No Solana wallet connected' };
   const mint = mintFor(ticket.symbol);
   if (mint === null) return { ticketId: ticket.id, status: 'rejected', detail: `No Jupiter market for ${ticket.symbol}` };
   const isBuy = ticket.side === 'buy';
@@ -41,7 +52,7 @@ async function executeSpot(ticket: TradeTicket, wallet: WalletContext): Promise<
     outputMint: isBuy ? mint : USDC_MINT,
     amount: String(Math.round(ticket.sizeUsd * 1e6)), // USDC has 6 decimals
     slippageBps: '50',
-    taker: wallet.solana,
+    taker: address,
   });
   const orderResponse = await fetch(`${SWAP_API}/order?${query}`);
   if (!orderResponse.ok) {
@@ -61,6 +72,54 @@ async function executeSpot(ticket: TradeTicket, wallet: WalletContext): Promise<
   return executeResponse.ok
     ? { ticketId: ticket.id, status: 'submitted', detail: `Jupiter spot ${execute.signature ?? 'sent'}` }
     : { ticketId: ticket.id, status: 'rejected', detail: execute.error ?? 'Jupiter execute failed' };
+}
+
+/** DCA v1 defaults: 10 rounds, one per day. Dial rings for these come later. */
+const DCA_ORDERS = 10;
+const DCA_INTERVAL_SEC = 86_400;
+
+async function executeDca(ticket: TradeTicket, wallet: WalletContext): Promise<ExecutionResult> {
+  const address = await ensureSolanaAddress(wallet);
+  if (address === null) return { ticketId: ticket.id, status: 'rejected', detail: 'No Solana wallet connected' };
+  const mint = mintFor(ticket.symbol);
+  if (mint === null) return { ticketId: ticket.id, status: 'rejected', detail: `No Jupiter market for ${ticket.symbol}` };
+  const isBuy = ticket.side === 'buy';
+  const createResponse = await fetch(`${SWAP_API.replace('/swap/v2', '')}/recurring/v1/createOrder`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      user: address,
+      inputMint: isBuy ? USDC_MINT : mint,
+      outputMint: isBuy ? mint : USDC_MINT,
+      params: {
+        time: {
+          inAmount: Math.round(ticket.sizeUsd * 1e6),
+          numberOfOrders: DCA_ORDERS,
+          interval: DCA_INTERVAL_SEC,
+          minPrice: null,
+          maxPrice: null,
+          startAt: null,
+        },
+      },
+    }),
+  });
+  if (!createResponse.ok) {
+    return { ticketId: ticket.id, status: 'rejected', detail: `Jupiter DCA create failed (${createResponse.status})` };
+  }
+  const created = (await createResponse.json()) as { requestId?: string; transaction?: string };
+  if (created.requestId === undefined || created.transaction === undefined) {
+    return { ticketId: ticket.id, status: 'rejected', detail: 'Jupiter DCA returned no order transaction' };
+  }
+  const signedTransaction = await signWithPhantom(created.transaction);
+  const executeResponse = await fetch(`${SWAP_API.replace('/swap/v2', '')}/recurring/v1/execute`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requestId: created.requestId, signedTransaction }),
+  });
+  const execute = (await executeResponse.json()) as { status?: string; error?: string };
+  return execute.status === 'Success'
+    ? { ticketId: ticket.id, status: 'submitted', detail: `Jupiter DCA ${formatUsd(ticket.sizeUsd)} over ${DCA_ORDERS} days` }
+    : { ticketId: ticket.id, status: 'rejected', detail: execute.error ?? 'Jupiter DCA execute failed' };
 }
 
 async function executePerps(ticket: TradeTicket, wallet: WalletContext): Promise<ExecutionResult> {
@@ -99,7 +158,9 @@ export async function executeJupiter(ticket: TradeTicket, wallet: WalletContext,
     return { ticketId: ticket.id, status: 'dry-run', detail: 'Jupiter live trading is off — ticket logged only' };
   }
   try {
-    return ticket.kind === 'perps' ? await executePerps(ticket, wallet) : await executeSpot(ticket, wallet);
+    if (ticket.kind === 'perps') return await executePerps(ticket, wallet);
+    if (ticket.kind === 'dca') return await executeDca(ticket, wallet);
+    return await executeSpot(ticket, wallet);
   } catch (error) {
     return { ticketId: ticket.id, status: 'rejected', detail: error instanceof Error ? error.message : 'Jupiter order failed' };
   }

@@ -8,8 +8,11 @@ import type { TradeTicket } from '../../types/trading';
 import type { ExecutionResult } from '../executor';
 
 export async function executeAlpaca(ticket: TradeTicket): Promise<ExecutionResult> {
+  if (ticket.kind === 'options' || ticket.kind === 'crypto') {
+    return { ticketId: ticket.id, status: 'rejected', detail: `Alpaca ${ticket.kind} flow not wired yet — see .agents/trading.md` };
+  }
   if (ticket.kind !== 'spot') {
-    return { ticketId: ticket.id, status: 'rejected', detail: 'Alpaca adapter trades stocks only for now (options soon)' };
+    return { ticketId: ticket.id, status: 'rejected', detail: 'Alpaca adapter trades stocks only for now' };
   }
   try {
     const response = await fetch('/api/trade/order', {

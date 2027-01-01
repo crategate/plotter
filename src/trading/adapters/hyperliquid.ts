@@ -40,7 +40,9 @@ async function browserWallet(): Promise<{ wallet: ExchangeWallet }> {
 
 export async function executeHyperliquid(ticket: TradeTicket, wallet: WalletContext, live: boolean): Promise<ExecutionResult> {
   if (wallet.evm === null) return { ticketId: ticket.id, status: 'rejected', detail: 'No EVM wallet connected' };
-  if (ticket.kind !== 'perps') return { ticketId: ticket.id, status: 'rejected', detail: 'Hyperliquid adapter trades perps only' };
+  if (ticket.kind !== 'perps' && ticket.kind !== 'spot') {
+    return { ticketId: ticket.id, status: 'rejected', detail: 'Hyperliquid adapter trades perps and spot only' };
+  }
   try {
     const testnet = !live;
     const { wallet: walletClient } = await browserWallet();
@@ -48,19 +50,31 @@ export async function executeHyperliquid(ticket: TradeTicket, wallet: WalletCont
     const info = new InfoClient({ transport });
     const exchange = new ExchangeClient({ transport, wallet: walletClient });
 
-    const meta = await info.meta();
-    const name = hlAssetName(ticket.symbol);
-    const asset = meta.universe.findIndex((entry) => entry.name === name);
-    if (asset < 0) return { ticketId: ticket.id, status: 'rejected', detail: `No Hyperliquid market for ${name}` };
-
-    await exchange.updateLeverage({ asset, isCross: true, leverage: ticket.leverage });
-
+    // Perps index the main universe; spot pairs index 10000 + their spotMeta position.
     const mids = await info.allMids();
-    const mid = Number.parseFloat(mids[name] ?? '');
+    let asset: number;
+    let mid: number;
+    let name: string;
+    if (ticket.kind === 'perps') {
+      name = hlAssetName(ticket.symbol);
+      asset = (await info.meta()).universe.findIndex((entry) => entry.name === name);
+      if (asset < 0) return { ticketId: ticket.id, status: 'rejected', detail: `No Hyperliquid market for ${name}` };
+      mid = Number.parseFloat(mids[name] ?? '');
+      await exchange.updateLeverage({ asset, isCross: true, leverage: ticket.leverage });
+    } else {
+      const spotMeta = await info.spotMeta();
+      name = hlAssetName(ticket.symbol);
+      const pair =
+        spotMeta.universe.find((entry) => entry.name === `${name}/USDC`) ??
+        spotMeta.universe.find((entry) => entry.name.startsWith(`${name}/`));
+      if (pair === undefined) return { ticketId: ticket.id, status: 'rejected', detail: `No Hyperliquid spot market for ${name}` };
+      asset = 10_000 + pair.index;
+      mid = Number.parseFloat(mids[`@${pair.index}`] ?? '');
+    }
     if (!Number.isFinite(mid) || mid <= 0) return { ticketId: ticket.id, status: 'rejected', detail: 'No Hyperliquid mid price' };
 
     // Market idiom: IOC limit cushioned by slippage on the execution side.
-    const isBuy = ticket.side === 'long';
+    const isBuy = ticket.side === 'long' || ticket.side === 'buy';
     const price = isBuy ? mid * (1 + MARKET_SLIPPAGE) : mid * (1 - MARKET_SLIPPAGE);
     // Notional → base size at the cushioned price; 5 significant digits fits the venue's lot rules.
     const size = (ticket.sizeUsd / price).toPrecision(5);

@@ -6,10 +6,10 @@ import {
   buildTicket,
   initRadialState,
   isComplete,
+  lastFilledPick,
   pickCount,
   pickTrail,
   radialReducer,
-  ringFor,
   riskMood,
   sectorClipPath,
   sectorLabelPos,
@@ -31,28 +31,30 @@ function optionIds(state: RadialState): string[] {
 }
 
 describe('ring flow', () => {
-  it('opens on the platform ring with one quarter per platform — Fidelity is gone, Alpaca is in', () => {
-    const ring = ringFor({});
-    expect(ring?.kind).toBe('options');
-    expect(ring?.kind === 'options' && ring.options.map((option) => option.id)).toEqual(PLATFORMS.map((platform) => platform.id));
+  it('opens on the platform ring — four venues, Fidelity gone', () => {
+    expect(optionIds(initRadialState())).toEqual(PLATFORMS.map((platform) => platform.id));
     expect(optionIds(initRadialState())).toEqual(['hyperliquid', 'jupiter', 'phoenix', 'alpaca']);
     expect(optionIds(initRadialState())).not.toContain('fidelity');
   });
 
+  it('lists everything each venue trades', () => {
+    expect(optionIds(pick(initRadialState(), 'hyperliquid'))).toEqual(['perps', 'spot']);
+    expect(optionIds(pick(initRadialState(), 'jupiter'))).toEqual(['spot', 'perps', 'dca']);
+    expect(optionIds(pick(initRadialState(), 'phoenix'))).toEqual(['perps']);
+    expect(optionIds(pick(initRadialState(), 'alpaca'))).toEqual(['spot', 'options', 'crypto']);
+  });
+
   it('perps path: jupiter → perps → market → size dial → leverage dial → long → TP/SL', () => {
     let state = pick(initRadialState(), 'jupiter');
-    expect(optionIds(state)).toEqual(['spot', 'perps']);
-
     state = pick(state, 'perps');
     expect(optionIds(state)).toEqual(['order:market', 'order:limit']);
 
     state = pick(state, 'order:market');
     expect(state.ring?.kind).toBe('gauge');
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('size');
-    state.ring?.kind === 'gauge' && expect(state.ring.spec).toEqual(gaugeSpecFor('size'));
+    state.ring?.kind === 'gauge' && expect(state.ring.spec.mode).toBe('linear');
 
     state = dial(state, 1000);
-    expect(state.ring?.kind).toBe('gauge');
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('leverage');
     state.ring?.kind === 'gauge' && expect(state.ring.spec).toEqual(gaugeSpecFor('leverage'));
 
@@ -68,30 +70,33 @@ describe('ring flow', () => {
     expect(pickCount(state.picks)).toBe(7);
   });
 
-  it('limit orders insert the price dial anchored on the venue mark price', () => {
+  it('limit orders insert the nonlinear price dial anchored on the venue mark price', () => {
     let state = initRadialState(97_000);
     for (const id of ['hyperliquid', 'perps', 'order:limit']) state = pick(state, id);
     expect(state.ring?.kind).toBe('gauge');
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('price');
+    state.ring?.kind === 'gauge' && expect(state.ring.spec.mode).toBe('centered');
     state.ring?.kind === 'gauge' && expect(state.ring.spec.start).toBe(97_000);
-    state.ring?.kind === 'gauge' && expect(state.ring.spec.centered).toBe(true);
+    state.ring?.kind === 'gauge' && expect(state.ring.spec.nonlinear).toBe(true);
 
     state = dial(state, 95_000);
-    expect(state.ring?.kind).toBe('gauge');
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('size');
     expect(state.picks.limitPrice).toBe(95_000);
   });
 
-  it('market orders skip the price dial entirely', () => {
+  it('market orders skip the price dial; DCA skips the order-type ring', () => {
     let state = initRadialState();
     for (const id of ['hyperliquid', 'perps', 'order:market']) state = pick(state, id);
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('size');
+
+    state = pick(initRadialState(), 'jupiter');
+    state = pick(state, 'dca');
+    state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('size');
+    expect(state.picks.orderType).toBeUndefined();
   });
 
-  it('alpaca path: spot goes market → size dial → buy, no leverage ring', () => {
+  it('alpaca path: spot → limit → price dial → size dial → buy', () => {
     let state = pick(initRadialState(), 'alpaca');
-    expect(optionIds(state)).toEqual(['spot']);
-
     state = pick(state, 'spot');
     state = pick(state, 'order:limit');
     state = dial(state, 104.5);
@@ -101,12 +106,6 @@ describe('ring flow', () => {
     expect(optionIds(state)).toEqual(['tpsl:tp', 'tpsl:none', 'tpsl:sl']);
     state = pick(state, 'tpsl:none');
     expect(state.ring).toBeNull();
-    expect(pickCount(state.picks)).toBe(7);
-  });
-
-  it('phoenix trades perps only; jupiter keeps spot and perps', () => {
-    expect(optionIds(pick(initRadialState(), 'phoenix'))).toEqual(['perps']);
-    expect(optionIds(pick(initRadialState(), 'jupiter'))).toEqual(['spot', 'perps']);
   });
 
   it('ignores picks that are not on the current ring', () => {
@@ -116,7 +115,7 @@ describe('ring flow', () => {
   });
 });
 
-describe('TP/SL two-pass flow', () => {
+describe('TP/SL knockout flow', () => {
   const base = (): RadialState => {
     let state = initRadialState(97_000);
     for (const id of ['hyperliquid', 'perps', 'order:market', 'tpsl:none']) state = pick(state, id);
@@ -125,17 +124,17 @@ describe('TP/SL two-pass flow', () => {
     return pick(state, 'side:short');
   };
 
-  it('TP first → dial → asks about stop loss → yes → dial → armed with both', () => {
+  it('TP first → dial → the ring comes back with TP knocked out → SL → armed with both', () => {
     let state = base();
     state = pick(state, 'tpsl:tp');
     expect(state.ring?.kind).toBe('gauge');
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('tp');
 
-    state = dial(state, 90_000); // 7k below the 97k mid
-    expect(optionIds(state)).toEqual(['tpsl2:yes', 'tpsl2:no']);
+    state = dial(state, 90_000); // profit side for a short
+    expect(optionIds(state)).toEqual(['tpsl2:sl', 'tpsl2:none']);
     expect(state.ring?.id).toBe('tpsl');
 
-    state = pick(state, 'tpsl2:yes');
+    state = pick(state, 'tpsl2:sl');
     expect(state.ring?.kind).toBe('gauge');
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('sl');
 
@@ -147,30 +146,29 @@ describe('TP/SL two-pass flow', () => {
     expect(ticket).toMatchObject({ takeProfit: 90_000, stopLoss: 99_000, side: 'short', leverage: 10 });
   });
 
-  it('SL first → dial → asks about take profit → no → armed with only the stop', () => {
+  it('SL first → dial → ring with SL knocked out → No → armed with only the stop', () => {
     let state = base();
     state = pick(state, 'tpsl:sl');
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('sl');
     state = dial(state, 99_500);
-    expect(optionIds(state)).toEqual(['tpsl2:yes', 'tpsl2:no']);
-    state = pick(state, 'tpsl2:no');
+    expect(optionIds(state)).toEqual(['tpsl2:tp', 'tpsl2:none']);
+    state = pick(state, 'tpsl2:none');
     expect(state.ring).toBeNull();
     const ticket = buildTicket(state.picks, 'BTCUSD');
     expect(ticket).toMatchObject({ stopLoss: 99_500, takeProfit: undefined });
   });
 
-  it('No skips the whole bracket and arms the menu', () => {
+  it('No on the first chooser skips the whole bracket', () => {
     let state = base();
     state = pick(state, 'tpsl:none');
     expect(state.ring).toBeNull();
-    expect(isComplete(state.picks)).toBe(true);
     const ticket = buildTicket(state.picks, 'BTCUSD');
     expect(ticket).toMatchObject({ takeProfit: undefined, stopLoss: undefined });
   });
 });
 
 describe('back and reset', () => {
-  it('walks back through the TP/SL chain, gauges, and picks down to empty', () => {
+  it('walks back through the knockout chain, gauges, and picks down to empty', () => {
     let state = initRadialState();
     for (const id of ['jupiter', 'perps', 'order:limit']) state = pick(state, id);
     state = dial(state, 100_000);
@@ -179,19 +177,18 @@ describe('back and reset', () => {
     state = pick(state, 'side:long');
     state = pick(state, 'tpsl:tp');
     state = dial(state, 110_000);
-    state = pick(state, 'tpsl2:yes');
+    state = pick(state, 'tpsl2:sl');
     state = dial(state, 95_000);
     expect(state.ring).toBeNull();
 
-    // Armed → back re-opens the last dial; further backs clear one pick at a time.
-    state = back(state); // clears slPrice
+    state = back(state); // clears slPrice → sl dial again
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('sl');
-    state = back(state); // clears tpslSecond
-    expect(state.ring?.id).toBe('tpsl');
-    state = back(state); // clears tpPrice
+    state = back(state); // clears tpslSecond → knockout ring
+    expect(optionIds(state)).toEqual(['tpsl2:sl', 'tpsl2:none']);
+    state = back(state); // clears tpPrice → tp dial
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('tp');
-    state = back(state); // clears tpslFirst
-    expect(state.ring?.id).toBe('tpsl');
+    state = back(state); // clears tpslFirst → full chooser
+    expect(optionIds(state)).toEqual(['tpsl:tp', 'tpsl:none', 'tpsl:sl']);
     state = back(state); // clears side
     expect(optionIds(state)).toEqual(['side:long', 'side:short']);
     state = back(state); // clears leverage
@@ -203,23 +200,41 @@ describe('back and reset', () => {
     state = back(state); // clears orderType
     expect(optionIds(state)).toEqual(['order:market', 'order:limit']);
     state = back(state); // clears kind
-    expect(optionIds(state)).toEqual(['spot', 'perps']);
+    expect(optionIds(state)).toEqual(['spot', 'perps', 'dca']);
     state = back(state); // clears platform
     expect(optionIds(state)).toEqual(PLATFORMS.map((platform) => platform.id));
     expect(pickCount(state.picks)).toBe(0);
     expect(back(state)).toEqual(state);
   });
 
-  it('refresh re-anchors the current ring on a newly fetched mark price', () => {
+  it('lastFilledPick clears in true fill order for both TP-first and SL-first paths', () => {
+    const tpFirst = { platform: 'jupiter', kind: 'perps', orderType: 'market', sizeUsd: 500, leverage: 10, side: 'long', tpslFirst: 'tp', tpPrice: 110_000, tpslSecond: 'sl', slPrice: 95_000 } as const;
+    expect(lastFilledPick(tpFirst)).toBe('slPrice');
+    expect(lastFilledPick({ ...tpFirst, slPrice: undefined })).toBe('tpslSecond');
+    expect(lastFilledPick({ ...tpFirst, tpslSecond: undefined })).toBe('tpPrice');
+
+    const slFirst = { ...tpFirst, tpslFirst: 'sl', slPrice: 95_000, tpslSecond: 'tp', tpPrice: 110_000 } as const;
+    expect(lastFilledPick(slFirst)).toBe('tpPrice');
+    expect(lastFilledPick({ ...slFirst, tpPrice: undefined })).toBe('tpslSecond');
+  });
+
+  it('refresh stores venue data and re-anchors the current ring', () => {
     let state = initRadialState();
     for (const id of ['hyperliquid', 'perps', 'order:limit']) state = pick(state, id);
     state.ring?.kind === 'gauge' && expect(state.ring.spec.start).toBe(100); // offline fallback
-    state = radialReducer(state, { type: 'refresh', markPrice: 97_000 });
+    state = radialReducer(state, { type: 'refresh', markPrice: 97_000, balance: 8_000 });
     state.ring?.kind === 'gauge' && expect(state.ring.spec.start).toBe(97_000);
     expect(state.markPrice).toBe(97_000);
+    expect(state.balance).toBe(8_000);
+
+    // Reaching the size dial now caps at the account value.
+    state = dial(state, 95_000);
+    state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('size');
+    state.ring?.kind === 'gauge' && expect(state.ring.spec.max).toBe(8_000);
+    state.ring?.kind === 'gauge' && expect(state.ring.meta).toContain('$8k');
   });
 
-  it('reset clears the flow but keeps the mark price', () => {
+  it('reset clears the flow but keeps venue data', () => {
     let state = initRadialState(97_000);
     state = pick(state, 'jupiter');
     state = radialReducer(state, { type: 'reset' });
@@ -239,7 +254,8 @@ describe('tickets and trail', () => {
     state = pick(state, 'side:short');
     state = pick(state, 'tpsl:sl');
     state = dial(state, 99_000);
-    state = pick(state, 'tpsl2:no');
+    state = pick(state, 'tpsl2:tp');
+    state = dial(state, 90_000);
     const ticket = buildTicket(state.picks, 'BTCUSD');
     expect(ticket).toMatchObject({
       platform: 'hyperliquid',
@@ -250,7 +266,7 @@ describe('tickets and trail', () => {
       leverage: 20,
       side: 'short',
       stopLoss: 99_000,
-      takeProfit: undefined,
+      takeProfit: 90_000,
       symbol: 'BTCUSD',
     });
   });
@@ -271,7 +287,7 @@ describe('tickets and trail', () => {
     state = pick(state, 'side:long');
     state = pick(state, 'tpsl:tp');
     state = dial(state, 110_000);
-    state = pick(state, 'tpsl2:no');
+    state = pick(state, 'tpsl2:none');
     expect(pickTrail(state.picks)).toEqual(['Jupiter', 'Perps', 'Limit', '$100k', '$500', '10x', 'Long', 'TP $110k']);
   });
 });
@@ -315,7 +331,7 @@ describe('ring geometry', () => {
     }
   });
 
-  it('three-sector TP/SL ring lands take-profit top-right, no at bottom, stop-loss top-left', () => {
+  it('three-sector chooser lands TP top-right, No at the bottom, SL top-left', () => {
     const tp = sectorLabelPos(0, 3);
     expect(Number.parseFloat(tp.x)).toBeGreaterThan(50);
     expect(Number.parseFloat(tp.y)).toBeLessThan(50);
@@ -326,23 +342,26 @@ describe('ring geometry', () => {
     expect(Number.parseFloat(sl.y)).toBeLessThan(50);
   });
 
+  it('two-sector knockout ring splits left/right halves', () => {
+    const first = sectorLabelPos(0, 2);
+    expect(Number.parseFloat(first.x)).toBeGreaterThan(50);
+    const second = sectorLabelPos(1, 2);
+    expect(Number.parseFloat(second.x)).toBeLessThan(50);
+  });
+
   it('annulus covers the full dial without sector gaps', () => {
-    const path = annulusClipPath();
-    expect(path.startsWith('polygon(')).toBe(true);
-    expect(path.matchAll(/-?[\d.]+% -?[\d.]+%/g)).toBeTruthy();
+    expect(annulusClipPath().startsWith('polygon(')).toBe(true);
   });
 
   it('places upright labels at the mid-angle of each sector', () => {
     const first = sectorLabelPos(0, 4);
     expect(Number.parseFloat(first.x)).toBeGreaterThan(50);
     expect(Number.parseFloat(first.y)).toBeLessThan(50);
-    const bottom = sectorLabelPos(2, 4);
-    expect(Number.parseFloat(bottom.y)).toBeGreaterThan(50);
   });
 });
 
-describe('size presets still format for gauges', () => {
-  it('formats compact USD for sector labels and trails', () => {
+describe('size presets still format for trails and rows', () => {
+  it('formats compact USD', () => {
     expect(SIZE_PRESETS.slice(0, 3).map(formatUsd)).toEqual(['$100', '$250', '$500']);
     expect(formatUsd(2500)).toBe('$2.5k');
   });

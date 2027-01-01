@@ -366,6 +366,11 @@
 
 :root {
   --accent-warn: var(--pl-warn, #f59e0b);
+  /* Directional signal blue for the price-dial ladder (white → blue → green/red).
+     Content signal color like bull/bear, not chrome — constant across themes. */
+  --signal-blue: #4f8dff;
+  /* Gauge readout numerals: much bigger than --fs-display (Kev: big and clear). */
+  --fs-gauge: clamp(2rem, 1.1rem + 2.3vw, 3.25rem);
 
   /* Anodized console plate gradient: subtle top-to-bottom machined sheen that
    * follows --pl-panel / --pl-bg / --pl-accent on every theme. */

@@ -126,3 +126,15 @@ export function previewBankSwitch(bank: HTMLElement): void {
   const outKey = keys[inIndex - 1] ?? keys[inIndex + 1] ?? null;
   animateBankSwitch(inKey, outKey, bank);
 }
+
+/**
+ * Glides a fixed-position overlay element (like the trade menu's virtual
+ * reticle) to an absolute page point on the shared --m-calm curve. One motion,
+ * transform-only; callers keep 1:1 tracking on their own pointermove paths.
+ */
+export function glideOverlayTo(el: HTMLElement, x: number, y: number, durationMs = 170): void {
+  const ease = getComputedStyle(document.documentElement).getPropertyValue('--m-calm').trim() || 'ease-out';
+  const target = `translate3d(${x}px, ${y}px, 0)`;
+  el.animate([{ transform: el.style.transform }, { transform: target }], { duration: durationMs, easing: ease });
+  el.style.transform = target;
+}

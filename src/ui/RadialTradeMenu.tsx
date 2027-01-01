@@ -1,15 +1,14 @@
-import { useEffect, useReducer, useState, type CSSProperties } from 'react';
+import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { executorFor } from '../trading/executor';
-import { formatGauge, gaugeAngleOf, gaugeTone, gaugeValueAtAngle, tpslTone } from '../trading/gauge';
-import { formatUsd, platformFor, requiresWallet, SIDE_LABEL, TRADE_KIND_LABEL } from '../trading/platforms';
+import { dialColor, formatGauge, gaugeAngleOf, gaugeFillOf, gaugeValueAtAngle, pctOff, tpslTone } from '../trading/gauge';
+import { formatUsd, platformFor, SIDE_LABEL, TRADE_KIND_LABEL } from '../trading/platforms';
 import { getLastChartPrice } from '../trading/lastPrice';
 import {
   annulusClipPath,
   buildTicket,
   initRadialState,
   pickCount,
-  pickTrail,
   radialReducer,
   riskMood,
   sectorClipPath,
@@ -17,14 +16,56 @@ import {
   type RadialOption,
   type RadialRing,
 } from '../trading/radialMenu';
-import { connectEvm, connectSolana } from '../trading/wallet';
 import type { PlatformId } from '../types/trading';
+import { glideOverlayTo } from './bankMotion';
 
 /**
- * Brand marks for the platform ring — simple monogram chips (logo imagery,
- * not chrome, so brand hues are data like ThemeMenu swatches). Swap in real
- * vector marks when the adapters land.
+ * CS2-style radial buy menu (Shift+T): one ring per decision, numeric rings
+ * are speedometer gauges with a dead zone at the bottom, and a side panel
+ * builds the ticket up live. In pointer-lock mode the OS cursor hides and a
+ * virtual reticle takes over — it recenters on every ring advance, so
+ * repeated flicks in one direction pick down a whole ring (true CS2 feel).
+ * Lighting is steady-state only: tone and intensity glide, nothing pulses.
  */
+
+/** Minimal lucide-style stroke icons, inline + currentColor. */
+function Glyph({ d, size = 13 }: { d: string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+const GLYPHS: Partial<Record<string, string>> = {
+  market: 'M13 2 3 14h9l-1 8 10-12h-9l1-8z',
+  limit: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M22 12h-4M6 12H2M12 6V2M12 22v-4',
+  long: 'M7 7h10v10M7 17 17 7',
+  short: 'm7 7 10 10M17 7v10H7',
+  tp: 'M22 7 13.5 15.5 8.5 10.5 2 17M16 7h6v6',
+  sl: 'M22 17 13.5 8.5 8.5 13.5 2 7M16 17h6v-6',
+  none: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M5 5l14 14',
+  yes: 'M20 6 9 17l-5-5',
+};
+
+function SectorGlyph({ id }: { id: string | undefined }) {
+  const d = id === undefined ? undefined : GLYPHS[id];
+  return d === undefined ? null : <Glyph d={d} />;
+}
+
+/** Icon id for option sectors that carry one. */
+function glyphIdFor(ring: RadialRing, option: RadialOption): string | undefined {
+  if (ring.id === 'orderType') return option.id === 'order:market' ? 'market' : 'limit';
+  if (ring.id === 'side') return option.id === 'side:long' || option.id === 'side:buy' ? 'long' : 'short';
+  if (ring.id === 'tpsl' || ring.id === 'tp' || ring.id === 'sl') {
+    if (option.id.endsWith(':tp')) return 'tp';
+    if (option.id.endsWith(':sl')) return 'sl';
+    if (option.id.endsWith(':none')) return 'none';
+    if (option.id.endsWith(':yes')) return 'yes';
+  }
+  return undefined;
+}
+
+/** Brand marks for the platform ring — monogram chips for now, big in the quadrant and bigger in the center. */
 const PLATFORM_BRAND: Record<PlatformId, { color: string; letter: string }> = {
   hyperliquid: { color: '#6fe3cd', letter: 'H' },
   jupiter: { color: '#5fd4a5', letter: 'J' },
@@ -36,8 +77,8 @@ function PlatformMark({ id, size }: { id: PlatformId; size: number }) {
   const { color, letter } = PLATFORM_BRAND[id];
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="1" y="1" width="22" height="22" rx="6" fill={color} />
-      <text x="12" y="13" textAnchor="middle" dominantBaseline="middle" fontWeight="700" fontSize="13" fill="#10141a">
+      <rect x="1" y="1" width="22" height="22" rx="5" fill={color} />
+      <text x="12" y="13" textAnchor="middle" dominantBaseline="middle" fontWeight="700" fontSize="12" fill="#10141a">
         {letter}
       </text>
     </svg>
@@ -60,12 +101,8 @@ interface TicketRow {
   tone?: 'bull' | 'bear';
 }
 
-/**
- * CS2-style radial buy menu (Shift+T): one ring per decision, numeric rings
- * are continuous gauges, and a side panel builds the ticket up live. Flow
- * logic is pure (src/trading/radialMenu.ts); lighting is steady-state only —
- * intensity and tone glide, nothing ever pulses, flashes, or blinks.
- */
+const clampViewport = (value: number, max: number): number => Math.max(0, Math.min(max, value));
+
 export function RadialTradeMenu() {
   const open = useWorkspaceStore((state) => state.tradeMenuOpen);
   const wallets = useWorkspaceStore((state) => state.wallets);
@@ -74,74 +111,237 @@ export function RadialTradeMenu() {
   const [state, dispatch] = useReducer(radialReducer, undefined, () => initRadialState(getLastChartPrice() ?? undefined));
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [gaugeValue, setGaugeValue] = useState<number | null>(null);
-  const [connecting, setConnecting] = useState(false);
+  const [locked, setLocked] = useState(false);
   const [lastExec, setLastExec] = useState<{ tone: 'bull' | 'bear' | null; text: string } | null>(null);
+
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const plateRef = useRef<HTMLDivElement | null>(null);
+  const veilRef = useRef<HTMLDivElement | null>(null);
+  const reticleRef = useRef<HTMLDivElement | null>(null);
+  const virtualRef = useRef<{ x: number; y: number } | null>(null);
+  const lockedRef = useRef(false);
+  const hoverRef = useRef<string | null>(null);
 
   const ring = state.ring;
   const armed = ring === null;
   const hovered = ring?.kind === 'options' ? (ring.options.find((option) => option.id === hoveredId) ?? null) : null;
-  const trail = pickTrail(state.picks);
   const mood = riskMood(state.picks);
   const platform = state.picks.platform;
   const platformName = platform !== undefined ? platformFor(platform).name : null;
-  const walletChain = platform !== undefined && requiresWallet(platform) ? (platform === 'hyperliquid' ? ('evm' as const) : ('solana' as const)) : null;
-  const needsConnect = armed && walletChain !== null && wallets[walletChain] === null;
 
-  // Fresh flow every time the menu opens; the mark price refetches after the venue is picked.
+  const setHover = (id: string | null): void => {
+    if (hoverRef.current !== id) {
+      hoverRef.current = id;
+      setHoveredId(id);
+    }
+  };
+
+  // Fresh flow every time the menu opens; venue data refetches after the venue pick.
   useEffect(() => {
     if (open) {
       dispatch({ type: 'reset' });
-      setHoveredId(null);
+      setHover(null);
       setGaugeValue(null);
     }
   }, [open]);
 
-  // Capture-phase keys while open: Esc walks back a ring (closing once the
-  // flow is empty), Shift+T closes, and everything else is swallowed so chart
-  // hotkeys never fire underneath the menu.
+  // Pointer lock: hide the OS cursor and drive a virtual reticle (CS2 model).
+  // Requested synchronously inside the Shift+T keydown so the gesture counts.
+  const requestLock = (): void => {
+    const el = overlayRef.current;
+    if (el === null || document.pointerLockElement !== null) return;
+    try {
+      const request = el.requestPointerLock() as unknown;
+      if (request instanceof Promise) request.catch(() => undefined);
+    } catch {
+      // Firefox without pointer lock support: absolute-pointer fallback stays.
+    }
+  };
+
   useEffect(() => {
-    if (!open) return;
+    const onLockChange = (): void => {
+      const active = document.pointerLockElement === overlayRef.current;
+      lockedRef.current = active;
+      setLocked(active);
+      if (active) {
+        const rect = plateRef.current?.getBoundingClientRect();
+        if (rect !== undefined) {
+          virtualRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+          moveReticle(virtualRef.current, true);
+        }
+      } else {
+        virtualRef.current = null;
+      }
+    };
+    document.addEventListener('pointerlockchange', onLockChange);
+    return () => document.removeEventListener('pointerlockchange', onLockChange);
+  }, []);
+
+  const moveReticle = (pos: { x: number; y: number }, immediate = false): void => {
+    const el = reticleRef.current;
+    if (el === null) return;
+    if (immediate) {
+      el.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
+      return;
+    }
+    // 1:1 tracking while moving; the ring-advance recenter glides instead.
+    el.style.transitionProperty = 'none';
+    el.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
+  };
+
+  const glideReticleTo = (pos: { x: number; y: number }): void => {
+    const el = reticleRef.current;
+    if (el === null) return;
+    glideOverlayTo(el, pos.x, pos.y);
+  };
+
+  /** Sector under the virtual cursor: radius band + angle math, no DOM hit tests. */
+  const hitTest = (pos: { x: number; y: number }): { angle: number; radius: number } | null => {
+    const rect = plateRef.current?.getBoundingClientRect();
+    if (rect === undefined) return null;
+    const dx = pos.x - (rect.left + rect.width / 2);
+    const dy = pos.y - (rect.top + rect.height / 2);
+    const radius = Math.hypot(dx, dy) / (rect.width / 2);
+    const angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
+    return { angle, radius };
+  };
+
+  const applyVirtualPointer = (pos: { x: number; y: number }): void => {
+    moveReticle(pos);
+    veilRef.current?.style.setProperty('--mx', `${pos.x}px`);
+    veilRef.current?.style.setProperty('--my', `${pos.y}px`);
+    const hit = hitTest(pos);
+    if (hit === null) return;
+    if (ring?.kind === 'options') {
+      if (hit.radius >= 0.31 && hit.radius <= 0.99) {
+        const count = ring.options.length;
+        const index = Math.floor((((hit.angle % 360) + 360) % 360) / (360 / count)) % count;
+        setHover(ring.options[index]?.id ?? null);
+      } else setHover(null);
+    } else if (ring?.kind === 'gauge') {
+      if (hit.radius >= 0.31 && hit.radius <= 0.99) {
+        const value = gaugeValueAtAngle(ring.spec, hit.angle);
+        setGaugeValue((previous) => (previous === value ? previous : value));
+      }
+    }
+  };
+
+  // Virtual-cursor tracking + backdrop tone position (both pointer modes).
+  useEffect(() => {
+    const onMove = (event: PointerEvent): void => {
+      if (lockedRef.current) {
+        const pos = virtualRef.current;
+        if (pos === null) return;
+        pos.x = clampViewport(pos.x + event.movementX, window.innerWidth);
+        pos.y = clampViewport(pos.y + event.movementY, window.innerHeight);
+        applyVirtualPointer(pos);
+        return;
+      }
+      veilRef.current?.style.setProperty('--mx', `${event.clientX}px`);
+      veilRef.current?.style.setProperty('--my', `${event.clientY}px`);
+    };
+    const onDown = (event: PointerEvent): void => {
+      if (!lockedRef.current) return;
+      event.preventDefault();
+      if (event.button === 2) {
+        // Right click walks back a ring, CS2-style.
+        if (pickCount(state.picks) > 0) dispatch({ type: 'back' });
+        else useWorkspaceStore.getState().setTradeMenuOpen(false);
+        return;
+      }
+      if (event.button !== 0) return;
+      if (armed) fire();
+      else if (ring?.kind === 'options') {
+        if (hoverRef.current !== null) dispatch({ type: 'pick', optionId: hoverRef.current });
+      } else if (ring?.kind === 'gauge' && gaugeValue !== null) {
+        dispatch({ type: 'pickValue', value: gaugeValue });
+      }
+    };
+    const onContext = (event: MouseEvent): void => {
+      if (lockedRef.current) event.preventDefault();
+    };
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('contextmenu', onContext, true);
+    return () => {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('contextmenu', onContext, true);
+    };
+  });
+
+  // Keys: open+lock on Shift+T, Esc walks back (closing when empty), swallow everything else while open.
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.shiftKey && event.code === 'KeyT' && !event.repeat) {
+        event.preventDefault();
+        event.stopPropagation();
+        const store = useWorkspaceStore.getState();
+        if (store.tradeMenuOpen) {
+          store.setTradeMenuOpen(false);
+          if (document.pointerLockElement !== null) document.exitPointerLock();
+        } else {
+          store.setTradeMenuOpen(true);
+          requestLock();
+        }
+        return;
+      }
+      if (!open) return;
       event.stopPropagation();
       if (event.key === 'Escape' && !event.repeat) {
+        // Esc also drops pointer lock (browser-reserved); the menu then runs in fallback mode.
+        if (document.pointerLockElement !== null) {
+          document.exitPointerLock();
+          return;
+        }
         if (pickCount(state.picks) === 0) useWorkspaceStore.getState().setTradeMenuOpen(false);
         else dispatch({ type: 'back' });
-      } else if (event.shiftKey && event.code === 'KeyT') {
-        useWorkspaceStore.getState().setTradeMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [open, state.picks]);
+  }, [open, state.picks, armed, ring, gaugeValue]);
 
-  // Fetch the venue's mark price once the platform is picked; the chart's
-  // last close is the offline fallback. The dial re-anchors when it lands.
+  // Venue data: mark price + account balance, fetched once the platform is picked.
   useEffect(() => {
     if (!open || platform === undefined || state.markPrice !== undefined) return;
     let cancelled = false;
     void (async () => {
-      let price: number | undefined;
-      try {
-        const response = await fetch(`/api/trade/mark?platform=${platform}&symbol=${useWorkspaceStore.getState().symbol}`);
-        if (response.ok) {
-          const payload = (await response.json()) as { price?: unknown };
-          if (typeof payload.price === 'number' && payload.price > 0) price = payload.price;
-        }
-      } catch {
-        // Offline: fall back to the chart's last close below.
-      }
+      const wallet = useWorkspaceStore.getState().wallets;
+      const [mark, balance] = await Promise.all([
+        fetch(`/api/trade/mark?platform=${platform}&symbol=${useWorkspaceStore.getState().symbol}`)
+          .then((response) => (response.ok ? (response.json() as Promise<{ price?: number }>) : null))
+          .then((payload) => (payload !== null && typeof payload.price === 'number' && payload.price > 0 ? payload.price : undefined))
+          .catch(() => undefined),
+        wallet.solana === null && wallet.evm === null && platform !== 'alpaca'
+          ? Promise.resolve(undefined)
+          : fetch(
+              `/api/trade/balance?platform=${platform}${wallet.evm !== null && platform === 'hyperliquid' ? `&wallet=${wallet.evm}` : ''}`,
+            )
+              .then((response) => (response.ok ? (response.json() as Promise<{ balance?: number }>) : null))
+              .then((payload) => (payload !== null && typeof payload.balance === 'number' && payload.balance > 0 ? payload.balance : undefined))
+              .catch(() => undefined),
+      ]);
       if (cancelled) return;
-      price ??= getLastChartPrice() ?? undefined;
-      dispatch({ type: 'refresh', markPrice: price });
+      dispatch({ type: 'refresh', markPrice: mark ?? getLastChartPrice() ?? undefined, balance });
     })();
     return () => {
       cancelled = true;
     };
-  }, [open, platform, state.markPrice]);
+  }, [open, platform, state.markPrice, wallets]);
 
-  // A new ring starts its dial from the spec's anchor, never the last ring's value.
+  // A new ring starts its dial from the spec's anchor and recenters the reticle.
   useEffect(() => {
     setGaugeValue(null);
+    setHover(null);
+    if (lockedRef.current) {
+      const rect = plateRef.current?.getBoundingClientRect();
+      if (rect !== undefined) {
+        const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        virtualRef.current = center;
+        glideReticleTo(center);
+      }
+    }
   }, [ring?.id]);
 
   const fire = (): void => {
@@ -153,75 +353,68 @@ export function RadialTradeMenu() {
     void executorFor(ticket.platform)
       .execute(ticket, store.wallets, store.liveTrading)
       .then((result) => {
-        const tone = result.status === 'submitted' ? 'bull' : result.status === 'rejected' ? 'bear' : null;
+        const tone = result.status === 'submitted' ? ('bull' as const) : result.status === 'rejected' ? ('bear' as const) : null;
         setLastExec({ tone, text: `${result.status}: ${result.detail}` });
       });
     store.setTradeMenuOpen(false);
-  };
-
-  const connect = (): void => {
-    if (walletChain === null || connecting) return;
-    setConnecting(true);
-    const provider = walletChain === 'evm' ? connectEvm() : connectSolana();
-    void provider.then((address) => {
-      setConnecting(false);
-      if (address !== null) useWorkspaceStore.getState().setWallet({ [walletChain]: address } as Partial<typeof wallets>);
-    });
-  };
-
-  const coreAction = (): void => {
-    if (!armed) return;
-    if (needsConnect) connect();
-    else fire();
+    if (document.pointerLockElement !== null) document.exitPointerLock();
   };
 
   // --- Center readout -------------------------------------------------------
+  const gauge = ring?.kind === 'gauge' ? ring : null;
+  const gaugeCurrent = gauge !== null ? (gaugeValue ?? gauge.spec.start) : null;
   let bigLine: string;
   let metaLine: string;
   let readoutTone: 'bull' | 'bear' | undefined;
+  let readoutColor: string | undefined;
   let platformMark: PlatformId | null = null;
   if (armed) {
-    bigLine = needsConnect ? 'CONNECT' : 'FIRE';
-    metaLine = needsConnect
-      ? connecting
-        ? 'Waiting for Phantom…'
-        : `Link ${walletChain === 'evm' ? 'EVM' : 'Solana'} wallet`
-      : [
-          state.picks.side !== undefined ? SIDE_LABEL[state.picks.side] : '',
-          formatUsd(state.picks.sizeUsd ?? 0),
-          state.picks.leverage !== undefined && state.picks.leverage > 1 ? `${state.picks.leverage}x` : '',
-        ]
-          .filter(Boolean)
-          .join(' · ');
-  } else if (ring.kind === 'gauge') {
-    const current = gaugeValue ?? ring.spec.start;
-    bigLine = formatGauge(ring.spec, current);
-    metaLine = ring.meta;
-    if (ring.id === 'price') readoutTone = gaugeTone(ring.spec, current);
-    if (ring.id === 'tp' || ring.id === 'sl') readoutTone = tpslTone(ring.id, state.picks.side, current, ring.spec.start);
+    bigLine = 'FIRE';
+    metaLine = [
+      state.picks.side !== undefined ? SIDE_LABEL[state.picks.side] : '',
+      formatUsd(state.picks.sizeUsd ?? 0),
+      state.picks.leverage !== undefined && state.picks.leverage > 1 ? `${state.picks.leverage}x` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  } else if (gauge !== null && gaugeCurrent !== null) {
+    bigLine = formatGauge(gauge.spec, gaugeCurrent);
+    metaLine = gauge.meta;
+    if (gauge.id === 'price') {
+      const pct = pctOff(gauge.spec, gaugeCurrent);
+      readoutTone = pct > 0.01 ? 'bull' : pct < -0.01 ? 'bear' : undefined;
+      readoutColor = dialColor(pct);
+    }
+    if (gauge.id === 'tp' || gauge.id === 'sl') {
+      readoutTone = tpslTone(gauge.id, state.picks.side, gaugeCurrent, gauge.spec.start);
+      readoutColor = readoutTone === 'bull' ? 'var(--bull)' : 'var(--bear)';
+    }
   } else {
-    bigLine = hovered !== null ? hovered.centerLabel : ring.title;
+    bigLine = hovered !== null ? hovered.centerLabel : (ring?.title ?? '');
     metaLine = hovered !== null ? hovered.centerMeta : 'Hover a slot';
-    if (ring.id === 'platform' && hovered !== null) platformMark = hovered.id as PlatformId;
+    if (ring?.kind === 'options' && ring.id === 'platform' && hovered !== null) platformMark = hovered.id as PlatformId;
   }
-  const readoutKey = ring?.kind === 'options' ? (hovered?.id ?? ring.id) : armed ? (needsConnect ? 'connect' : 'armed') : `g-${ring?.id}`;
+  const readoutKey = ring?.kind === 'options' ? (hovered?.id ?? ring.id) : armed ? 'armed' : `g-${ring?.id}`;
 
-  // --- Gauge dial -----------------------------------------------------------
-  const gauge = ring?.kind === 'gauge' ? ring : null;
-  const gaugeCurrent = gauge !== null ? (gaugeValue ?? gauge.spec.start) : null;
-  const markerAngle = gauge !== null && gaugeCurrent !== null ? gaugeAngleOf(gauge.spec, gaugeCurrent) : 0;
+  // --- Gauge dial values ----------------------------------------------------
+  const fillDeg = gauge !== null && gaugeCurrent !== null ? gaugeFillOf(gauge.spec, gaugeCurrent) : 0;
+  const fillSide = gauge === null ? 'cw' : gauge.spec.mode === 'linear' ? 'linear' : fillDeg >= 0 ? 'cw' : 'ccw';
+  const needleAngle = gauge !== null && gaugeCurrent !== null ? gaugeAngleOf(gauge.spec, gaugeCurrent) : 0;
+  const needleColor =
+    gauge !== null && gauge.id === 'price' && gaugeCurrent !== null
+      ? dialColor(pctOff(gauge.spec, gaugeCurrent))
+      : readoutTone === 'bull'
+        ? 'var(--bull)'
+        : readoutTone === 'bear'
+          ? 'var(--bear)'
+          : 'var(--ring-color, var(--accent))';
 
-  const dialTo = (event: { clientX: number; clientY: number }, element: HTMLElement): void => {
+  const dialTo = (element: HTMLElement, clientX: number, clientY: number): void => {
     if (gauge === null) return;
     const rect = element.getBoundingClientRect();
-    const angle = Math.atan2(event.clientX - (rect.left + rect.width / 2), -(event.clientY - (rect.top + rect.height / 2)));
-    const value = gaugeValueAtAngle(gauge.spec, (angle * 180) / Math.PI);
+    const angle = (Math.atan2(clientX - (rect.left + rect.width / 2), -(clientY - (rect.top + rect.height / 2))) * 180) / Math.PI;
+    const value = gaugeValueAtAngle(gauge.spec, angle);
     setGaugeValue((previous) => (previous === value ? previous : value));
-  };
-
-  const commitDial = (): void => {
-    if (gauge === null || gaugeCurrent === null) return;
-    dispatch({ type: 'pickValue', value: gaugeCurrent });
   };
 
   // --- Ticket panel rows ----------------------------------------------------
@@ -247,63 +440,51 @@ export function RadialTradeMenu() {
   if (state.picks.slPrice !== undefined) rows.push({ label: 'Stop loss', value: formatUsd(state.picks.slPrice), tone: 'bear' });
 
   const moodColor = mood.tone === 'bull' ? 'var(--bull)' : mood.tone === 'bear' ? 'var(--bear)' : 'var(--accent)';
+  const veilColor = readoutColor ?? moodColor;
   const title = armed ? 'Armed' : ring.title;
 
   return (
-    <div className="pl-radial" data-open={open}>
+    <div className="pl-radial" data-open={open} ref={overlayRef} data-locked={locked}>
+      <div ref={veilRef} className="pl-radial-veil" style={{ '--veil-color': veilColor } as CSSProperties} aria-hidden="true" />
       <div className="pl-radial-layout">
         <div className="pl-radial-stack">
           <div key={ring?.id ?? 'armed'} className="pl-radial-title" aria-hidden={!open}>
             {title}
           </div>
-          <div className="pl-radial-plate" role="dialog" aria-label="Trade execution">
+          <div className="pl-radial-plate" role="dialog" aria-label="Trade execution" ref={plateRef}>
             <div
               className="pl-radial-aura"
               data-extreme={mood.extreme}
               style={{ '--glow': mood.intensity, '--glow-color': moodColor } as CSSProperties}
             />
-            {ring?.kind === 'options' && (
-              <div key={ring.id} className="pl-radial-ring" data-lens={lensFor(ring, hovered)} onPointerLeave={() => setHoveredId(null)}>
-                {ring.options.map((option, index) => {
-                  const pos = sectorLabelPos(index, ring.options.length);
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      className="pl-radial-seg"
-                      style={{ clipPath: sectorClipPath(index, ring.options.length) }}
-                      onPointerEnter={() => setHoveredId(option.id)}
-                      onFocus={() => setHoveredId(option.id)}
-                      onBlur={() => setHoveredId(null)}
-                      onClick={() => {
-                        dispatch({ type: 'pick', optionId: option.id });
-                        setHoveredId(null);
-                      }}
-                      aria-label={option.label}
-                    >
-                      <span className="pl-radial-seg-label" style={{ left: pos.x, top: pos.y }}>
-                        {ring.id === 'platform' && <PlatformMark id={option.id as PlatformId} size={18} />}
-                        {option.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
             {gauge !== null && (
               <div key={gauge.id} className="pl-radial-ring" data-lens={lensFor(gauge, null)}>
                 <div
+                  className="pl-radial-fill"
+                  data-side={fillSide}
+                  style={{ clipPath: annulusClipPath(), '--_fill': fillDeg, '--fill-color': needleColor } as CSSProperties}
+                  aria-hidden="true"
+                />
+                <div className="pl-radial-dead" style={{ clipPath: annulusClipPath() }} aria-hidden="true" />
+                <div
                   className="pl-radial-gauge"
                   role="slider"
-                  tabIndex={open ? 0 : -1}
+                  tabIndex={open && !locked ? 0 : -1}
                   aria-label={gauge.title}
                   aria-valuemin={gauge.spec.min}
                   aria-valuemax={gauge.spec.max}
                   aria-valuenow={gaugeCurrent ?? gauge.spec.start}
                   style={{ clipPath: annulusClipPath() }}
-                  onPointerMove={(event) => dialTo(event, event.currentTarget)}
-                  onClick={commitDial}
+                  onPointerMove={(event) => {
+                    if (lockedRef.current) return;
+                    dialTo(event.currentTarget, event.clientX, event.clientY);
+                  }}
+                  onClick={() => {
+                    if (lockedRef.current || gaugeCurrent === null) return;
+                    dispatch({ type: 'pickValue', value: gaugeCurrent });
+                  }}
                   onKeyDown={(event) => {
+                    if (lockedRef.current || gaugeCurrent === null) return;
                     const step = event.shiftKey ? gauge.spec.step * 10 : gauge.spec.step;
                     const bump =
                       event.key === 'ArrowRight' || event.key === 'ArrowUp'
@@ -313,50 +494,70 @@ export function RadialTradeMenu() {
                           : 0;
                     if (bump !== 0) {
                       event.preventDefault();
-                      const raw = (gaugeCurrent ?? gauge.spec.start) + bump;
+                      const raw = gaugeCurrent + bump;
                       const snapped = Math.round((raw - gauge.spec.start) / gauge.spec.step) * gauge.spec.step + gauge.spec.start;
                       setGaugeValue(Math.max(gauge.spec.min, Math.min(gauge.spec.max, Number.parseFloat(snapped.toFixed(6)))));
                     } else if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
-                      commitDial();
+                      dispatch({ type: 'pickValue', value: gaugeCurrent });
                     }
                   }}
-                >
-                  <span className="pl-radial-anchor" aria-hidden="true" />
-                </div>
+                />
                 <div
-                  className="pl-radial-marker"
-                  style={{ transform: `rotate(${markerAngle.toFixed(2)}deg)` }}
+                  className="pl-radial-needle"
+                  style={{ transform: `rotate(${needleAngle.toFixed(2)}deg)`, '--needle-color': needleColor } as CSSProperties}
                   aria-hidden="true"
-                >
-                  <span
-                    className="pl-radial-marker-dot"
-                    data-tone={readoutTone ?? (mood.tone === 'neutral' ? undefined : mood.tone)}
-                  />
-                </div>
+                />
+              </div>
+            )}
+            {ring?.kind === 'options' && (
+              <div key={ring.id} className="pl-radial-ring" data-lens={lensFor(ring, hovered)} onPointerLeave={() => setHover(null)}>
+                {ring.options.map((option, index) => {
+                  const pos = sectorLabelPos(index, ring.options.length);
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className="pl-radial-seg"
+                      style={{ clipPath: sectorClipPath(index, ring.options.length) }}
+                      onPointerEnter={() => {
+                        if (!lockedRef.current) setHover(option.id);
+                      }}
+                      onFocus={() => setHover(option.id)}
+                      onBlur={() => setHover(null)}
+                      onClick={() => {
+                        if (lockedRef.current) return;
+                        dispatch({ type: 'pick', optionId: option.id });
+                        setHover(null);
+                      }}
+                      aria-label={option.label}
+                    >
+                      <span className="pl-radial-seg-label" style={{ left: pos.x, top: pos.y }}>
+                        {ring.id === 'platform' && <PlatformMark id={option.id as PlatformId} size={56} />}
+                        <SectorGlyph id={glyphIdFor(ring, option)} />
+                        {option.label}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
             <button
               type="button"
               className="pl-radial-core"
               data-fire={armed}
-              onClick={coreAction}
-              aria-label={armed ? (needsConnect ? 'Connect wallet' : 'Fire trade') : 'Trade summary'}
+              onClick={() => {
+                if (lockedRef.current) return;
+                if (armed) fire();
+              }}
+              aria-label={armed ? 'Fire trade' : 'Trade summary'}
             >
-              <span key={readoutKey} className="pl-radial-readout" data-tone={readoutTone}>
-                {platformMark !== null && <PlatformMark id={platformMark} size={52} />}
+              <span key={readoutKey} className="pl-radial-readout" data-tone={readoutTone} style={readoutColor !== undefined ? { color: readoutColor } : undefined}>
+                {platformMark !== null && <PlatformMark id={platformMark} size={72} />}
                 <span className="pl-radial-big">{bigLine}</span>
                 <span className="pl-radial-readout-meta">{metaLine}</span>
               </span>
             </button>
-          </div>
-          <div className="pl-radial-trail">
-            {trail.length > 0 && (
-              <span key={trail.length} className="pl-radial-trail-picks">
-                {trail.join(' · ')}
-              </span>
-            )}
-            <span className="pl-radial-trail-hint">Esc back · Shift+T close</span>
           </div>
         </div>
         <aside className="pl-radial-ticket" aria-label="Ticket">
@@ -380,12 +581,11 @@ export function RadialTradeMenu() {
                 {lastExec.text}
               </span>
             )}
-            <span className="pl-radial-ticket-hint">
-              {needsConnect ? 'Click CONNECT to link Phantom' : armed ? 'Click FIRE to send' : (title as string)}
-            </span>
+            <span className="pl-radial-ticket-hint">{armed ? 'Click FIRE to send' : title}</span>
           </div>
         </aside>
       </div>
+      <div className="pl-radial-reticle" ref={reticleRef} data-on={locked} aria-hidden="true" />
     </div>
   );
 }
