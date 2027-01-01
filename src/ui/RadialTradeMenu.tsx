@@ -65,23 +65,27 @@ function glyphIdFor(ring: RadialRing, option: RadialOption): string | undefined 
   return undefined;
 }
 
-/** Brand marks for the platform ring — monogram chips for now, big in the quadrant and bigger in the center. */
-const PLATFORM_BRAND: Record<PlatformId, { color: string; letter: string }> = {
-  hyperliquid: { color: '#6fe3cd', letter: 'H' },
-  jupiter: { color: '#5fd4a5', letter: 'J' },
-  phoenix: { color: '#f2803b', letter: 'P' },
-  alpaca: { color: '#f2b63b', letter: 'A' },
+/** Real platform logos: official vector marks (Jupiter, Phoenix) + official
+ * raster marks (Hyperliquid, Alpaca) committed as static assets. Brand colors
+ * are logo imagery — data, not chrome (same rule as ThemeMenu swatches). */
+import jupiterSvg from '../assets/jupiter.svg?raw';
+import phoenixSvg from '../assets/phoenix.svg?raw';
+
+const LOGO_PATH: Record<'hyperliquid' | 'alpaca', string> = {
+  hyperliquid: '/logos/hyperliquid.png',
+  alpaca: '/logos/alpaca.png',
 };
 
 function PlatformMark({ id, size }: { id: PlatformId; size: number }) {
-  const { color, letter } = PLATFORM_BRAND[id];
+  if (id === 'hyperliquid' || id === 'alpaca') {
+    return <img src={LOGO_PATH[id]} width={size} height={size} alt="" className="shrink-0 object-contain" />;
+  }
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="1" y="1" width="22" height="22" rx="5" fill={color} />
-      <text x="12" y="13" textAnchor="middle" dominantBaseline="middle" fontWeight="700" fontSize="12" fill="#10141a">
-        {letter}
-      </text>
-    </svg>
+    <span
+      className="pl-logo-svg shrink-0"
+      style={{ width: size, height: size }}
+      dangerouslySetInnerHTML={{ __html: id === 'jupiter' ? jupiterSvg : phoenixSvg }}
+    />
   );
 }
 
@@ -533,7 +537,7 @@ export function RadialTradeMenu() {
                       aria-label={option.label}
                     >
                       <span className="pl-radial-seg-label" style={{ left: pos.x, top: pos.y }}>
-                        {ring.id === 'platform' && <PlatformMark id={option.id as PlatformId} size={56} />}
+                        {ring.id === 'platform' && <PlatformMark id={option.id as PlatformId} size={76} />}
                         <SectorGlyph id={glyphIdFor(ring, option)} />
                         {option.label}
                       </span>
@@ -553,7 +557,7 @@ export function RadialTradeMenu() {
               aria-label={armed ? 'Fire trade' : 'Trade summary'}
             >
               <span key={readoutKey} className="pl-radial-readout" data-tone={readoutTone} style={readoutColor !== undefined ? { color: readoutColor } : undefined}>
-                {platformMark !== null && <PlatformMark id={platformMark} size={72} />}
+                {platformMark !== null && <PlatformMark id={platformMark} size={110} />}
                 <span className="pl-radial-big">{bigLine}</span>
                 <span className="pl-radial-readout-meta">{metaLine}</span>
               </span>

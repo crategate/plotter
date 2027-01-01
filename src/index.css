@@ -293,32 +293,39 @@ body {
   }
 }
 
-/* Backdrop: a soft dark veil plus a radial glow parked at the pointer (or the
-   virtual reticle). The color follows the dial ladder / risk mood. */
+/* Backdrop: NO darkening — just a pointer-following colored radial glow on the
+   untouched screen. The color follows the dial ladder / risk mood. */
 .pl-radial-veil {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background:
-    radial-gradient(
-      560px circle at var(--mx, -50%) var(--my, -50%),
-      color-mix(in oklab, var(--veil-color, var(--accent)) 26%, transparent) 0%,
-      transparent 70%
-    ),
-    color-mix(in srgb, var(--surface-0) 30%, transparent);
-  transition: background-color var(--d-feather) var(--m-feather);
+  background: radial-gradient(
+    640px circle at var(--mx, -50%) var(--my, -50%),
+    color-mix(in oklab, var(--veil-color, var(--accent)) 42%, transparent) 0%,
+    color-mix(in oklab, var(--veil-color, var(--accent)) 16%, transparent) 45%,
+    transparent 72%
+  );
 }
 
 .pl-radial[data-locked='true'] {
   cursor: none;
 }
 
+/* Raw brand SVGs (Jupiter, Phoenix) scale to the wrapper box. */
+.pl-logo-svg {
+  display: inline-flex;
+}
+.pl-logo-svg svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* The dial owns the exact middle of the screen; the ticket panel docks beside it. */
 .pl-radial-layout {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-gutter);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
 }
 
 .pl-radial-stack {
@@ -642,9 +649,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Ticket panel: a recessed side bay on the console. Fixed width, always
-   mounted while open, so rows appearing never shift the plate. */
+/* Ticket panel: a recessed side bay docked just right of the centered dial.
+   Fixed width, always mounted while open, so rows appearing never shift the plate. */
 .pl-radial-ticket {
+  position: absolute;
+  left: calc(50% + min(28vh, 235px) + var(--sp-gutter));
+  top: 50%;
+  transform: translateY(-50%);
   display: flex;
   flex-direction: column;
   width: 264px;
