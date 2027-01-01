@@ -10,12 +10,12 @@ Requires Node.js >= 22.13 and pnpm 11.1.2. pnpm 11 imports `node:sqlite`, which 
 
 | Command | What it does |
 | :--- | :--- |
-| `pnpm dev` | Starts Vite on fixed port `5199` (`strictPort: true`) with file workspaces and server-side market routes |
+| `pnpm dev` | Starts Vite on fixed port `5201` (`strictPort: true`) with file workspaces and server-side market routes |
 | `pnpm typecheck` | Runs `tsc --noEmit` on `src` and `tsc -p tsconfig.node.json` on config, `vite.config.ts`, and `dev/` |
 | `pnpm test` | Runs the Vitest suite in Node. No browser needed |
 | `pnpm test:watch` | Runs Vitest in watch mode |
 | `pnpm build` | Runs typecheck then builds the production bundle to `dist/` |
-| `pnpm preview` | Serves the production bundle on port `5199` with the same server plugins and proxies |
+| `pnpm preview` | Serves the production bundle on port `5201` with the same server plugins and proxies |
 
 `pnpm-workspace.yaml` allows build scripts only for `esbuild` (pnpm 11 blocks dependency build scripts by default).
 
@@ -34,10 +34,10 @@ Never add a `VITE_` prefix to these. Vite plugins in `dev/marketDataApi.ts` read
 
 | URL | Effect |
 | :--- | :--- |
-| `http://localhost:5199/` | Loads workspace `default` from disk, restoring its saved symbol and timeframe |
-| `http://localhost:5199/?symbol=NVDA&tf=15m` | Boots on the given symbol and timeframe after hydration, and keeps the URL pinned to the tab's current symbol/timeframe |
-| `http://localhost:5199/?gallery=1` | Renders all 17 chart palettes in `ThemeGallery` |
-| `http://localhost:5199/?gallery=1&only=<id>` | Renders one palette full screen |
+| `http://localhost:5201/` | Loads workspace `default` from disk, restoring its saved symbol and timeframe |
+| `http://localhost:5201/?symbol=NVDA&tf=15m` | Boots on the given symbol and timeframe after hydration, and keeps the URL pinned to the tab's current symbol/timeframe |
+| `http://localhost:5201/?gallery=1` | Renders all 17 chart palettes in `ThemeGallery` |
+| `http://localhost:5201/?gallery=1&only=<id>` | Renders one palette full screen |
 
 ## Desktop launcher and hotkey
 
@@ -46,7 +46,7 @@ Sway launches Plotter with `Super+P` or `Alt+P` (Mac `Cmd` arrives as `Alt` in t
 | Piece | Path | Role |
 | :--- | :--- | :--- |
 | Sway bindings | `~/.config/sway/config` (`bindsym $mod+p`, `bindsym Mod1+p`) | Runs `~/.local/bin/plotter-launch` via `exec --no-startup-id` |
-| Launcher script | `~/.local/bin/plotter-launch` (symlink to `~/dotfiles/plotter/.local/bin/plotter-launch`) | Prepends nvm Node 24 to `PATH`, starts `pnpm dev` if port `5199` is not serving, then opens a new Firefox window |
+| Launcher script | `~/.local/bin/plotter-launch` (symlink to `~/dotfiles/plotter/.local/bin/plotter-launch`) | Prepends nvm Node 24 to `PATH`, starts `pnpm dev` if port `5201` is not serving, then opens a new Firefox window |
 | Launcher log | `~/.local/state/plotter/dev-server.log` | stdout/stderr of the on-demand dev server. Check here first when the hotkey fails |
 | Desktop entry | `~/.local/share/applications/plotter.desktop` | App-menu / launcher entry pointing at `plotter-launch` |
 | Firefox profile | `~/.local/share/plotter/firefox-profile/` | Dedicated profile, separate from daily Firefox |
@@ -65,7 +65,7 @@ All paths are relative to `/home/kev/dev/plotter` unless marked absolute.
 | File | What it owns |
 | :--- | :--- |
 | `index.html` | HTML shell mounting `#root` |
-| `vite.config.ts` | Vite plugins (`plotterWorkspacePlugin`, `plotterBarCachePlugin`, `plotterMarketDataPlugin`), fixed port `5199`, public `/api/backpack` and `/api/fred` proxies |
+| `vite.config.ts` | Vite plugins (`plotterWorkspacePlugin`, `plotterBarCachePlugin`, `plotterMarketDataPlugin`), fixed port `5201`, public `/api/backpack` and `/api/fred` proxies |
 | `vitest.config.ts` | Vitest config (Node environment) |
 | `tsconfig.json` | Strict browser TypeScript project (`noUnusedLocals`, `noUnusedParameters`) |
 | `tsconfig.node.json` | Node-side TypeScript project covering `vite.config.ts` and `dev/` |
@@ -265,7 +265,7 @@ Run `pnpm test` for all Node tests. Run `pnpm typecheck` for both TypeScript pro
 
 ## Known limits and sharp edges
 
-- **Storage and sync scope**: file storage and `BroadcastChannel` sync only reach windows on the same machine, browser profile, and origin (`localhost:5199`). Two different browsers or machines do not sync. Concurrent edits to different shared slices merge cleanly; simultaneous writes to the exact same slice within one message round-trip are last-write-wins per slice. On disk, `symbol` and `timeframe` are last-saver-wins, which only affects the default view of a brand-new tab opened without `?symbol=`.
+- **Storage and sync scope**: file storage and `BroadcastChannel` sync only reach windows on the same machine, browser profile, and origin (`localhost:5201`). Two different browsers or machines do not sync. Concurrent edits to different shared slices merge cleanly; simultaneous writes to the exact same slice within one message round-trip are last-write-wins per slice. On disk, `symbol` and `timeframe` are last-saver-wins, which only affects the default view of a brand-new tab opened without `?symbol=`.
 - **Relative strength is shelved**: `relative_strength` stays in `IndicatorConfig` and `parseIndicator` so older saved workspaces still parse. `IndicatorManager` and `IndicatorMenu` do not render it and `ChartCanvas` does not fetch benchmark bars. Re-enabling it means wiring benchmark bars into `IndicatorManager.update` and rendering a series, not flipping a flag.
 - **Not built yet**: editing custom fib retracement levels, multi-select, hosted multi-user backend, Tauri wrapper. Watchlist attribution link must stay (Apache-2.0 requirement for `lightweight-charts`, since chart `attributionLogo` is off).
 - **Internal DOM dependency**: `ChartCanvas` attaches pointer events to `chart.panes()[0].getHTMLElement()`, and `PaneSurfaceFx.hostForPane` locates pane plot wrappers by walking `<tr>` children (`<td style="position:relative">` holding a `canvas`). These are `lightweight-charts` internals. After upgrading `lightweight-charts`, verify in a real browser and check `node_modules/lightweight-charts/dist/typings.d.ts`.

@@ -30,8 +30,10 @@ export default defineConfig(({ mode }) => {
   return {
     // File-backed workspaces and server-side market credentials stay out of the browser bundle.
     plugins: [react(), tailwindcss(), plotterWorkspacePlugin(), plotterBarCachePlugin(), plotterMarketDataPlugin({ env }), plotterTradeApiPlugin({ env })],
-    // Fixed port: the sway hotkey and .desktop launcher deep-link http://localhost:5199.
-    server: { port: 5199, strictPort: true, proxy: publicProxies },
-    preview: { port: 5199, strictPort: true, proxy: publicProxies },
+    // Fixed port: the sway hotkey and .desktop launcher deep-link http://localhost:5201.
+    // 5199 was abandoned — the jobhunter project's rigs also grab spare 51xx ports,
+    // and a foreign server on 5199 made the launcher open the wrong app.
+    server: { port: 5201, strictPort: true, proxy: publicProxies },
+    preview: { port: 5201, strictPort: true, proxy: publicProxies },
   };
 });

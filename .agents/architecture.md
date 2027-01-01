@@ -53,11 +53,11 @@ Controller and primitive tests run in Node against the fakes in `src/test/chartF
 - Chart + drawings re-theme imperatively inside ChartCanvas's store subscription (chart.applyOptions + primitive.setTheme + indicators.setTheme/update). Never a React re-render.
 - Theme state is durable in the workspace snapshot (`themeId`, `themeRotation`, schema v3). A manual pick turns rotation off; `advanceDailyTheme` is the tick. The theme-day rolls over at 03:00 local (`themeIdForDate`).
 - Per-drawing overrides (`Drawing.style`: line/fill/text/fillOpacity/lineWidth) beat the theme; absent keys follow it. `parseDrawingStyle` re-validates at the storage boundary. Indicator `config.color` is schema-retained but palette colors win at render.
-- Gallery: `http://localhost:5199/?gallery=1` renders one live mockup per palette; `?only=<id>` shows one full-screen. Renderings saved in `~/Pictures/plotter-themes/`.
+- Gallery: `http://localhost:5201/?gallery=1` renders one live mockup per palette; `?only=<id>` shows one full-screen. Renderings saved in `~/Pictures/plotter-themes/`.
 - Attribution: chart `attributionLogo: false`; the required Apache-2.0 notice is the small link at the bottom of the Watchlist.
 
 ## Desktop Integration
-- Dev/preview server is pinned to port 5199 (`vite.config.ts`, strictPort) — the launcher deep-links it.
+- Dev/preview server is pinned to port 5201 (`vite.config.ts`, strictPort) — the launcher deep-links it.
 - Launcher `~/.local/bin/plotter-launch` (symlink to `~/dotfiles/plotter/.local/bin/plotter-launch`): prepends nvm Node 24 (`~/.nvm/versions/node/v24.10.0/bin`) to `PATH` because Sway's minimal PATH resolves `node` to `/usr/bin/node` v20 while pnpm 11 needs `node:sqlite` (Node >= 22.13). Starts the dev server on demand (log `~/.local/state/plotter/dev-server.log`), then `firefox --new-window` — every invocation is another window.
 - Sway: `bindsym $mod+p` and `bindsym Mod1+p` both run it. `.desktop` entry `plotter.desktop` exposes it to fuzzel/rofi.
 - URL params: `?symbol=NVDA&tf=15m` boots a window straight onto a symbol/timeframe (applied after hydration); `?gallery=1`, `?only=<id>` for the gallery.
