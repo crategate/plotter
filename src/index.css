@@ -258,16 +258,30 @@ body {
    No full-screen fog: a transparent stage with a pointer-following radial glow
    (color-driven by the dial tone / risk mood) and a machined plate. Lighting
    is STEADY-STATE only — tone and intensity glide via registered numeric
-   properties (--_lens, --_glow, --_fill); there are no animation loops. */
+   properties (--_lens, --_glow, --_fill-cw/--_fill-ccw, --needle-color);
+   there are no animation loops. The caret blink is Kev's explicit ask. */
 @property --_glow {
   syntax: '<number>';
   inherits: false;
   initial-value: 0;
 }
-@property --_fill {
+/* Dial fill extents FROM THE ANCHOR: ccw = degrees below the anchor, cw =
+   degrees above it. Registered so the mask reveal glides instead of snapping. */
+@property --_fill-cw {
   syntax: '<number>';
   inherits: false;
   initial-value: 0;
+}
+@property --_fill-ccw {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+/* Needle tone: registered <color> so ladder steps (white→blue→side) crossfade. */
+@property --needle-color {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
 }
 .pl-radial {
   position: fixed;
@@ -478,8 +492,11 @@ body {
 }
 
 /* Gauge dial: one continuous engraved band with a dead wedge at the bottom.
-   The arc fill and needle read the dial tone; the boundary degree is a
-   registered numeric property so the fill glides instead of snapping (M6). */
+   The paint is a FIXED ladder anchored at the top (white at the anchor,
+   quickly through blue, solid side color outward — dialPaintGradient); the
+   value only moves the mask reveal (dialMaskGradient) over registered
+   extents, so the fill glides and crossing the anchor collapses through
+   the white line instead of jumping sides (M6). */
 .pl-radial-gauge {
   position: absolute;
   inset: 3.5%;
@@ -501,24 +518,22 @@ body {
 .pl-radial-fill {
   position: absolute;
   inset: 3.5%;
-  --_fill: var(--fill, 0);
   pointer-events: none;
-  opacity: 0.6;
-  background: conic-gradient(
-    from 210deg,
-    var(--fill-color, var(--accent)) 0deg calc(var(--_fill) * 1deg),
-    transparent calc(var(--_fill) * 1deg) 300deg,
-    transparent 300deg 360deg
-  );
-  transition: --_fill var(--d-feather) var(--m-feather);
+  opacity: 0.85;
+  transition:
+    --_fill-cw var(--d-feather) var(--m-feather),
+    --_fill-ccw var(--d-feather) var(--m-feather);
 }
 
-/* Needle: one full-length line across the whole band at the current angle. */
+/* Needle: one full-length line across the whole band at the current angle.
+   At the anchor it is the straight white line Kev described. */
 .pl-radial-needle {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  transition: transform var(--d-feather) var(--m-feather);
+  transition:
+    transform var(--d-feather) var(--m-feather),
+    --needle-color var(--d-feather) var(--m-feather);
 }
 .pl-radial-needle::before {
   content: '';
@@ -606,8 +621,38 @@ body {
   font-weight: 700;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap; /* keep the typing caret glued after the last digit */
   text-shadow: 0 0 16px color-mix(in oklab, currentColor 40%, transparent);
   transition: color var(--d-feather) var(--m-feather);
+}
+
+/* Typing caret: sits right of the last digit, bright phosphor. Blinking is
+   Kev's explicit ask ([M8] carve-out) — one property, hard steps, terminal
+   style; reduced motion keeps it steady-lit instead of blinking. */
+.pl-radial-caret {
+  --_caret-t: 1.08s;
+  display: inline-block;
+  width: 0.13em;
+  height: 1.02em;
+  margin-left: 0.09em;
+  vertical-align: -0.12em;
+  border-radius: 1px;
+  background: currentColor;
+  box-shadow: 0 0 12px color-mix(in oklab, currentColor 70%, transparent);
+  animation: pl-caret-blink var(--_caret-t) steps(1, end) infinite;
+}
+@keyframes pl-caret-blink {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-radial-caret {
+    animation: none;
+  }
 }
 
 

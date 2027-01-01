@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEAD_ZONE_DEG, SWEEP_DEG, SWEEP_START_DEG, dialColor, formatGauge, gaugeAngleOf, gaugeFillOf, gaugeSpecFor, gaugeValueAtAngle, pctOff, tickFor, tpslTone } from './gauge';
+import { DEAD_ZONE_DEG, SWEEP_DEG, SWEEP_START_DEG, degFromPct, dialColor, dialLadderColor, dialMaskGradient, dialPaintGradient, dialToneFor, formatGauge, gaugeAngleOf, gaugeSpecFor, gaugeSpanOf, gaugeValueAtAngle, pctOff, tickFor, tpslTone } from './gauge';
 
 describe('geometry constants', () => {
   it('reserves the bottom sixth as the dead wedge', () => {
@@ -58,10 +58,21 @@ describe('continuous sweep (min at lower-left → max at lower-right through the
     expect(gaugeAngleOf(price, price.min)).toBeCloseTo(210, 5);
   });
 
-  it('fills clockwise from the sweep start: min → 0°, max → 300°', () => {
-    expect(gaugeFillOf(price, price.min)).toBe(0);
-    expect(gaugeFillOf(price, price.start)).toBeCloseTo(150, 5);
-    expect(gaugeFillOf(price, price.max)).toBeCloseTo(300, 5);
+  it('reveals from the anchor: min → nothing, anchor → nothing, max → the whole above-side', () => {
+    expect(gaugeSpanOf(price, price.min)).toEqual({ ccw: 150, cw: 0 });
+    expect(gaugeSpanOf(price, price.start)).toEqual({ ccw: 0, cw: 0 });
+    expect(gaugeSpanOf(price, price.max)).toEqual({ ccw: 0, cw: 150 });
+  });
+
+  it('reveals ccw below the anchor and cw above it', () => {
+    const below = gaugeSpanOf(price, price.start * 0.95);
+    expect(below.cw).toBe(0);
+    expect(below.ccw).toBeGreaterThan(0);
+    expect(below.ccw).toBeLessThan(150);
+    const above = gaugeSpanOf(price, price.start * 1.05);
+    expect(above.ccw).toBe(0);
+    expect(above.cw).toBeGreaterThan(0);
+    expect(above.cw).toBeLessThan(150);
   });
 
   it('reports signed percent off the anchor', () => {
@@ -105,12 +116,13 @@ describe('size and leverage: same sweep, linear scale', () => {
     expect(gaugeValueAtAngle(leverage, 180)).toBe(50);
   });
 
-  it('reports needle angles and fill in place', () => {
+  it('reports needle angles and span in place', () => {
     expect(gaugeAngleOf(size, 25)).toBe(210);
     expect(gaugeAngleOf(leverage, 50)).toBe(150);
     expect(gaugeAngleOf(leverage, 25)).toBeCloseTo(356.94, 1); // just shy of the top
-    expect(gaugeFillOf(size, 25)).toBe(0);
-    expect(gaugeFillOf(size, 25_000)).toBeCloseTo(300, 5);
+    expect(gaugeSpanOf(size, 25)).toEqual({ ccw: 0, cw: 0 });
+    expect(gaugeSpanOf(size, 25_000).cw).toBeCloseTo(300, 5);
+    expect(gaugeSpanOf(size, 12_512).cw).toBeCloseTo(150, 0);
   });
 
   it('caps the size dial at the account balance when known', () => {
@@ -132,13 +144,74 @@ describe('tone ladder: white → blue → green/red', () => {
     expect(dialColor(0.999)).toBe('color-mix(in oklab, var(--signal-blue) 100%, var(--ink))');
   });
 
-  it('fades blue to green above 1% and to red below -1%, solid past 5%', () => {
-    expect(dialColor(3)).toContain('var(--bull)');
-    expect(dialColor(3)).toContain('var(--signal-blue)');
-    expect(dialColor(-3)).toContain('var(--bear)');
-    expect(dialColor(5)).toBe('var(--bull)');
-    expect(dialColor(-5)).toBe('var(--bear)');
+  it('blue hands off to the side color by ~2.5% (Kev: saturated by 2-3%)', () => {
+    expect(dialColor(1.5)).toContain('var(--bull)');
+    expect(dialColor(1.5)).toContain('var(--signal-blue)');
+    expect(dialColor(-1.5)).toContain('var(--bear)');
+    expect(dialColor(2.5)).toBe('var(--bull)');
+    expect(dialColor(-2.5)).toBe('var(--bear)');
     expect(dialColor(9)).toBe('var(--bull)');
+  });
+
+  it('reuses the ladder with an explicit side voice for TP/SL', () => {
+    expect(dialLadderColor(0, 'var(--bear)')).toBe('var(--ink)');
+    expect(dialLadderColor(3, 'var(--bear)')).toBe('var(--bear)');
+    expect(dialLadderColor(1.5, 'var(--bear)')).toContain('var(--signal-blue)');
+  });
+
+  it('maps ladder thresholds to arc degrees past the anchor', () => {
+    const price = gaugeSpecFor('price', 97_000);
+    expect(degFromPct(price, 0)).toBe(0);
+    expect(degFromPct(price, 1)).toBeCloseTo(30, 0); // 1% ≈ 30° of dial
+    expect(degFromPct(price, 2.5)).toBeCloseTo(57, 0);
+    expect(degFromPct(price, 99)).toBe(150); // clamps at the sweep ends
+    const tp = gaugeSpecFor('tp', 100);
+    expect(degFromPct(tp, 1)).toBeCloseTo(16, 0); // wider span → tighter degrees
+  });
+});
+
+describe('dial paint + mask: the ladder lives at the top, the mask reveals it', () => {
+  const price = gaugeSpecFor('price', 97_000);
+  const tone = dialToneFor('price', 'long');
+
+  it('paint is a fixed two-sided ladder anchored at 150° (12 o\'clock)', () => {
+    const paint = dialPaintGradient(price, tone);
+    expect(paint).toContain('var(--ink) 150deg');
+    expect(paint).toContain('transparent 300deg');
+    // Below-side color leads into the anchor, above-side follows it.
+    expect(paint.indexOf('var(--bear)')).toBeLessThan(paint.indexOf('var(--ink)'));
+    expect(paint.indexOf('var(--bull)')).toBeGreaterThan(paint.indexOf('var(--ink)'));
+  });
+
+  it('paint puts blue one ladder-step out and solid side by the far step', () => {
+    const paint = dialPaintGradient(price, tone);
+    const blue = degFromPct(price, 1).toFixed(2);
+    expect(paint).toContain(`var(--signal-blue) ${(150 - Number(blue)).toFixed(2)}deg`);
+    expect(paint).toContain(`var(--signal-blue) ${(150 + Number(blue)).toFixed(2)}deg`);
+    expect(paint).toContain(`${tone.above} ${(150 + degFromPct(price, 2.5)).toFixed(2)}deg`);
+  });
+
+  it('linear dials paint one flat ring color across the sweep', () => {
+    const paint = dialPaintGradient(gaugeSpecFor('size'), tone);
+    expect(paint).toContain('var(--ring-color, var(--accent)) 0deg 300deg');
+    expect(paint).not.toContain('var(--signal-blue)');
+  });
+
+  it('mask stop positions run through the registered numbers so the reveal glides', () => {
+    const mask = dialMaskGradient(price);
+    expect(mask).toContain('var(--_fill-ccw)');
+    expect(mask).toContain('var(--_fill-cw)');
+    expect(dialMaskGradient(gaugeSpecFor('size'))).not.toContain('--_fill-ccw');
+  });
+
+  it('tone voices: price reads market direction, TP reads profit, SL burns both ways', () => {
+    expect(dialToneFor('price', 'long')).toEqual({ above: 'var(--bull)', below: 'var(--bear)' });
+    expect(dialToneFor('tp', 'long').above).toBe('var(--bull)');
+    expect(dialToneFor('tp', 'long').below).toBe('var(--bear)');
+    expect(dialToneFor('tp', 'short').above).toBe('var(--bear)');
+    expect(dialToneFor('tp', 'short').below).toBe('var(--bull)');
+    expect(dialToneFor('sl', 'short')).toEqual({ above: 'var(--bear)', below: 'var(--bear)' });
+    expect(dialToneFor('sl', 'long')).toEqual({ above: 'var(--bear)', below: 'var(--bear)' });
   });
 });
 

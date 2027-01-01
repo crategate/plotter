@@ -1,7 +1,8 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { executorFor } from '../trading/executor';
-import { dialColor, formatGauge, gaugeAngleOf, gaugeFillOf, gaugeValueAtAngle, pctOff, tpslTone } from '../trading/gauge';
+import { dialColor, dialLadderColor, dialMaskGradient, dialPaintGradient, dialToneFor, formatGauge, gaugeAngleOf, gaugeSpanOf, gaugeValueAtAngle, pctOff, tpslTone } from '../trading/gauge';
+import { applyGaugeEditKey, parseDraft } from '../trading/gaugeInput';
 import { formatUsd, platformFor, SIDE_LABEL, TRADE_KIND_LABEL } from '../trading/platforms';
 import { getLastChartPrice } from '../trading/lastPrice';
 import {
@@ -25,6 +26,10 @@ import { glideOverlayTo } from './bankMotion';
  * builds the ticket up live. In pointer-lock mode the OS cursor hides and a
  * virtual reticle takes over — it recenters on every ring advance, so
  * repeated flicks in one direction pick down a whole ring (true CS2 feel).
+ * Gauges are also text fields: the readout carries a blinking caret, and
+ * digits/'.'/Backspace edit the value (first digit replaces it all). The
+ * dial paint is a fixed ladder anchored at the top (white → blue → side);
+ * a masked reveal glides from the anchor out to the dialed value.
  * Lighting is steady-state only: tone and intensity glide, nothing pulses.
  */
 
@@ -126,6 +131,7 @@ export function RadialTradeMenu() {
   const [state, dispatch] = useReducer(radialReducer, undefined, () => initRadialState(getLastChartPrice() ?? undefined));
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [gaugeValue, setGaugeValue] = useState<number | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
   const [lastExec, setLastExec] = useState<{ tone: 'bull' | 'bear' | null; text: string } | null>(null);
 
@@ -135,9 +141,11 @@ export function RadialTradeMenu() {
   const virtualRef = useRef<{ x: number; y: number } | null>(null);
   const lockedRef = useRef(false);
   const hoverRef = useRef<string | null>(null);
+  const draftRef = useRef<string | null>(null);
 
   const ring = state.ring;
   const armed = ring === null;
+  const gauge = ring?.kind === 'gauge' ? ring : null;
   const hovered = ring?.kind === 'options' ? (ring.options.find((option) => option.id === hoveredId) ?? null) : null;
   const mood = riskMood(state.picks);
   const platform = state.picks.platform;
@@ -156,6 +164,8 @@ export function RadialTradeMenu() {
       dispatch({ type: 'reset' });
       setHover(null);
       setGaugeValue(null);
+      draftRef.current = null;
+      setDraft(null);
     }
   }, [open]);
 
@@ -233,6 +243,10 @@ export function RadialTradeMenu() {
       setHover(ring.options[index]?.id ?? null);
     } else if (ring?.kind === 'gauge') {
       const value = gaugeValueAtAngle(ring.spec, angle);
+      if (draftRef.current !== null) {
+        draftRef.current = null;
+        setDraft(null);
+      }
       setGaugeValue((previous) => (previous === value ? previous : value));
     }
   };
@@ -302,17 +316,61 @@ export function RadialTradeMenu() {
       if (!open) return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.key === 'Backspace' && !event.repeat) {
-        if (pickCount(state.picks) === 0) useWorkspaceStore.getState().setTradeMenuOpen(false);
-        else dispatch({ type: 'back' });
-        return;
-      }
       if (event.key === 'Escape' && !event.repeat) {
         // Esc also drops pointer lock (browser-reserved); the menu then runs in fallback mode.
         if (document.pointerLockElement !== null) {
           document.exitPointerLock();
           return;
         }
+        if (pickCount(state.picks) === 0) useWorkspaceStore.getState().setTradeMenuOpen(false);
+        else dispatch({ type: 'back' });
+        return;
+      }
+      // Gauge rings are a text field first: digits / '.' / Backspace edit the
+      // draft (the FIRST digit replaces the whole value), Enter commits.
+      // Walking back a ring from a dial is Esc or right-click only.
+      if (ring?.kind === 'gauge') {
+        const spec = ring.spec;
+        const isEditKey = event.key === 'Backspace' || /^[0-9.]$/.test(event.key);
+        if (isEditKey) {
+          const next = applyGaugeEditKey(draftRef.current, event.key, `${gaugeValue ?? spec.start}`);
+          draftRef.current = next;
+          setDraft(next);
+          const parsed = parseDraft(next);
+          // Out-of-range partial input keeps the needle parked (no slams);
+          // the readout still shows exactly what was typed.
+          if (parsed !== null && parsed >= spec.min && parsed <= spec.max) setGaugeValue(parsed);
+          return;
+        }
+        if (event.key === 'Enter' && !event.repeat) {
+          if (draftRef.current !== null) {
+            const parsed = parseDraft(draftRef.current);
+            // Only a finished, in-range value commits — half-typed or
+            // out-of-range drafts never clamp into a ticket.
+            if (parsed === null || parsed < spec.min || parsed > spec.max) return;
+            draftRef.current = null;
+            setDraft(null);
+            setGaugeValue(parsed);
+            dispatch({ type: 'pickValue', value: parsed });
+            return;
+          }
+          if (gaugeValue !== null) dispatch({ type: 'pickValue', value: gaugeValue });
+          return;
+        }
+        if (event.key.startsWith('Arrow')) {
+          // Arrows nudge the dial and cancel any draft.
+          const step = event.shiftKey ? spec.step * 10 : spec.step;
+          const bump = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? step : -step;
+          const raw = (gaugeValue ?? spec.start) + bump;
+          const snapped = Math.round((raw - spec.start) / spec.step) * spec.step + spec.start;
+          draftRef.current = null;
+          setDraft(null);
+          setGaugeValue(Math.max(spec.min, Math.min(spec.max, Number.parseFloat(snapped.toFixed(6)))));
+        }
+        return;
+      }
+      // Options/armed rings: Backspace keeps its ring-walk role.
+      if (event.key === 'Backspace' && !event.repeat) {
         if (pickCount(state.picks) === 0) useWorkspaceStore.getState().setTradeMenuOpen(false);
         else dispatch({ type: 'back' });
         return;
@@ -356,10 +414,15 @@ export function RadialTradeMenu() {
     };
   }, [open, platform, state.markPrice, wallets]);
 
-  // A new ring starts its dial from the spec's anchor and recenters the reticle.
+  // A new ring starts its dial from the spec's anchor and recenters the
+  // reticle. The spec identity is a dep too: a late venue refresh re-anchors
+  // the dial (mark price arrives), and the stale dialed value must not be
+  // reinterpreted against the new anchor.
   useEffect(() => {
     setGaugeValue(null);
     setHover(null);
+    draftRef.current = null;
+    setDraft(null);
     if (lockedRef.current) {
       const rect = plateRef.current?.getBoundingClientRect();
       if (rect !== undefined) {
@@ -368,7 +431,7 @@ export function RadialTradeMenu() {
         glideReticleTo(center);
       }
     }
-  }, [ring?.id]);
+  }, [ring?.id, gauge?.spec]);
 
   const fire = (): void => {
     const store = useWorkspaceStore.getState();
@@ -387,7 +450,6 @@ export function RadialTradeMenu() {
   };
 
   // --- Center readout -------------------------------------------------------
-  const gauge = ring?.kind === 'gauge' ? ring : null;
   const gaugeCurrent = gauge !== null ? (gaugeValue ?? gauge.spec.start) : null;
   let bigLine: string;
   let readoutTone: 'bull' | 'bear' | undefined;
@@ -396,7 +458,8 @@ export function RadialTradeMenu() {
   if (armed) {
     bigLine = 'FIRE';
   } else if (gauge !== null && gaugeCurrent !== null) {
-    bigLine = formatGauge(gauge.spec, gaugeCurrent);
+    // While typing, show the raw draft (unit prefix only); the caret marks it.
+    bigLine = draft !== null ? `${gauge.spec.id === 'leverage' ? '' : '$'}${draft}` : formatGauge(gauge.spec, gaugeCurrent);
     if (gauge.id === 'price') {
       const pct = pctOff(gauge.spec, gaugeCurrent);
       readoutTone = pct > 0.01 ? 'bull' : pct < -0.01 ? 'bear' : undefined;
@@ -404,7 +467,8 @@ export function RadialTradeMenu() {
     }
     if (gauge.id === 'tp' || gauge.id === 'sl') {
       readoutTone = tpslTone(gauge.id, state.picks.side, gaugeCurrent, gauge.spec.start);
-      readoutColor = readoutTone === 'bull' ? 'var(--bull)' : 'var(--bear)';
+      const sideColor = readoutTone === 'bull' ? 'var(--bull)' : 'var(--bear)';
+      readoutColor = dialLadderColor(pctOff(gauge.spec, gaugeCurrent), sideColor);
     }
   } else {
     // Platform ring: the logo alone, big and clean. Other rings: the big word.
@@ -417,22 +481,24 @@ export function RadialTradeMenu() {
   const readoutKey = ring?.kind === 'options' ? (hovered?.id ?? ring.id) : armed ? 'armed' : `g-${ring?.id}`;
 
   // --- Gauge dial values ----------------------------------------------------
-  const fillDeg = gauge !== null && gaugeCurrent !== null ? gaugeFillOf(gauge.spec, gaugeCurrent) : 0;
+  // Span is measured from the ANCHOR: nothing painted on the market price —
+  // the white needle line IS the anchor — then ccw/cw outward from the top.
+  const span = gauge !== null && gaugeCurrent !== null ? gaugeSpanOf(gauge.spec, gaugeCurrent) : { ccw: 0, cw: 0 };
   const needleAngle = gauge !== null && gaugeCurrent !== null ? gaugeAngleOf(gauge.spec, gaugeCurrent) : 0;
   const needleColor =
-    gauge !== null && gauge.id === 'price' && gaugeCurrent !== null
-      ? dialColor(pctOff(gauge.spec, gaugeCurrent))
-      : readoutTone === 'bull'
-        ? 'var(--bull)'
-        : readoutTone === 'bear'
-          ? 'var(--bear)'
-          : 'var(--ring-color, var(--accent))';
+    gauge !== null && gauge.spec.nonlinear && gaugeCurrent !== null
+      ? (readoutColor ?? 'var(--ink)')
+      : 'var(--ring-color, var(--accent))';
 
   const dialTo = (element: HTMLElement, clientX: number, clientY: number): void => {
     if (gauge === null) return;
     const rect = element.getBoundingClientRect();
     const angle = (Math.atan2(clientX - (rect.left + rect.width / 2), -(clientY - (rect.top + rect.height / 2))) * 180) / Math.PI;
     const value = gaugeValueAtAngle(gauge.spec, angle);
+    if (draftRef.current !== null) {
+      draftRef.current = null;
+      setDraft(null);
+    }
     setGaugeValue((previous) => (previous === value ? previous : value));
   };
 
@@ -477,11 +543,6 @@ export function RadialTradeMenu() {
             {gauge !== null && (
               <div key={gauge.id} className="pl-radial-ring" data-lens={lensFor(gauge, null)}>
                 <div
-                  className="pl-radial-fill"
-                  style={{ clipPath: dialClipPath(), '--_fill': fillDeg, '--fill-color': needleColor } as CSSProperties}
-                  aria-hidden="true"
-                />
-                <div
                   className="pl-radial-gauge"
                   role="slider"
                   tabIndex={open && !locked ? 0 : -1}
@@ -489,6 +550,7 @@ export function RadialTradeMenu() {
                   aria-valuemin={gauge.spec.min}
                   aria-valuemax={gauge.spec.max}
                   aria-valuenow={gaugeCurrent ?? gauge.spec.start}
+                  aria-valuetext={draft ?? undefined}
                   style={{ clipPath: dialClipPath() }}
                   onPointerMove={(event) => {
                     if (lockedRef.current) return;
@@ -517,6 +579,21 @@ export function RadialTradeMenu() {
                       dispatch({ type: 'pickValue', value: gaugeCurrent });
                     }
                   }}
+                />
+                {/* Paint sits AFTER the gauge face: the band background is
+                    opaque, so the ladder wedge must render on top of it.
+                    Clipped to the same annulus as the face itself. */}
+                <div
+                  className="pl-radial-fill"
+                  style={{
+                    clipPath: dialClipPath(),
+                    background: dialPaintGradient(gauge.spec, dialToneFor(gauge.spec.id, state.picks.side)),
+                    maskImage: dialMaskGradient(gauge.spec),
+                    WebkitMaskImage: dialMaskGradient(gauge.spec),
+                    '--_fill-ccw': span.ccw.toFixed(3),
+                    '--_fill-cw': span.cw.toFixed(3),
+                  } as CSSProperties}
+                  aria-hidden="true"
                 />
                 <div
                   className="pl-radial-needle"
@@ -569,7 +646,12 @@ export function RadialTradeMenu() {
             >
               <span key={readoutKey} className="pl-radial-readout" data-tone={readoutTone} style={readoutColor !== undefined ? { color: readoutColor } : undefined}>
                 {platformMark !== null && <PlatformMark id={platformMark} size={110} />}
-                {bigLine !== '' && <span className="pl-radial-big">{bigLine}</span>}
+                {bigLine !== '' && (
+                  <span className="pl-radial-big">
+                    {bigLine}
+                    {gauge !== null && <span className="pl-radial-caret" aria-hidden="true" />}
+                  </span>
+                )}
               </span>
             </button>
           </div>

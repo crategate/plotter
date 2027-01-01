@@ -13,7 +13,9 @@
  * wider percent span.
  *
  * Tone ladder for price dials: white at the anchor → fades to blue over the
- * first 1% → blue fades to green/red over 1%..5% → solid green/red past 5%.
+ * first 1% → blue fades to green/red over 1%..2.5% → solid side past 2.5%.
+ * The ladder is painted INTO the band as a gradient anchored at the top; the
+ * value only controls how much of it the mask reveals (gaugeSpanOf).
  */
 
 export type GaugeId = 'price' | 'size' | 'leverage' | 'tp' | 'sl';
@@ -83,33 +85,117 @@ export function gaugeAngleOf(spec: GaugeSpec, value: number): number {
   return (SWEEP_START_DEG + t * SWEEP_DEG) % 360;
 }
 
-/** Arc the fill layer sweeps clockwise from the sweep start, in degrees (0..300). */
-export function gaugeFillOf(spec: GaugeSpec, value: number): number {
-  const t =
-    spec.nonlinear
-      ? (() => {
-          const pct = spec.start === 0 ? 0 : ((value - spec.start) / spec.start) * 100;
-          const signed = Math.sign(pct) * Math.pow(Math.min(1, Math.abs(pct) / spec.maxPct), 1 / NONLINEAR_GAMMA);
-          return (signed + 1) / 2;
-        })()
-      : (value - spec.min) / (spec.max - spec.min || 1);
-  return t * SWEEP_DEG;
+/**
+ * Degrees of arc from the anchor where a signed percent lands on a nonlinear
+ * dial (clamped to ±150°). Inverse of the pct-at-angle response curve.
+ */
+export function degFromPct(spec: GaugeSpec, pct: number): number {
+  if (!spec.nonlinear) return 0;
+  const t = Math.min(1, Math.abs(pct) / spec.maxPct) ** (1 / NONLINEAR_GAMMA);
+  return t * (SWEEP_DEG / 2);
+}
+
+export interface DialSpan {
+  /** Arc degrees revealed counterclockwise (below-anchor side) from the top. */
+  ccw: number;
+  /** Arc degrees revealed clockwise (above-anchor side) from the anchor. */
+  cw: number;
+}
+
+/**
+ * Fill extent measured FROM THE ANCHOR, not the sweep start: on the anchor
+ * nothing is painted (the white needle IS the anchor line); below extends
+ * ccw, above extends cw. Linear dials anchor at min, so cw spans the sweep.
+ */
+export function gaugeSpanOf(spec: GaugeSpec, value: number): DialSpan {
+  if (!spec.nonlinear) {
+    const t = Math.max(0, Math.min(1, (value - spec.min) / (spec.max - spec.min || 1)));
+    return { ccw: 0, cw: t * SWEEP_DEG };
+  }
+  const pct = pctOff(spec, value);
+  const deg = degFromPct(spec, pct);
+  return pct >= 0 ? { ccw: 0, cw: deg } : { ccw: deg, cw: 0 };
+}
+
+export interface DialTone {
+  /** Ladder end color above / below the anchor (CSS color strings). */
+  above: string;
+  below: string;
+}
+
+/** Ladder end voices per dial family: price reads market direction, TP reads
+ * profit per side, SL burns red on both sides. Linear dials never use it. */
+export function dialToneFor(kind: GaugeId, side: 'long' | 'short' | 'buy' | 'sell' | undefined): DialTone {
+  if (kind === 'price') return { above: 'var(--bull)', below: 'var(--bear)' };
+  if (kind === 'sl') return { above: 'var(--bear)', below: 'var(--bear)' };
+  if (kind === 'tp') {
+    const aboveIsProfit = side !== 'short' && side !== 'sell';
+    return {
+      above: aboveIsProfit ? 'var(--bull)' : 'var(--bear)',
+      below: aboveIsProfit ? 'var(--bear)' : 'var(--bull)',
+    };
+  }
+  return { above: 'var(--accent)', below: 'var(--accent)' };
+}
+
+/**
+ * Fixed paint for the dial band: a two-sided ladder ANCHORED AT THE TOP —
+ * white at 12 o'clock, quickly through blue, solid side color from ±2.5%
+ * outward. The paint never changes with the value; dialMaskGradient reveals
+ * anchor → value so the white→blue fade stays put at the top.
+ */
+export function dialPaintGradient(spec: GaugeSpec, tone: DialTone): string {
+  const from = `conic-gradient(from ${SWEEP_START_DEG}deg`;
+  if (!spec.nonlinear) {
+    return `${from}, var(--ring-color, var(--accent)) 0deg ${SWEEP_DEG}deg, transparent ${SWEEP_DEG}deg)`;
+  }
+  const blue = degFromPct(spec, 1);
+  const far = degFromPct(spec, 2.5);
+  const f = (deg: number): string => deg.toFixed(2);
+  return (
+    `${from}, ${tone.below} 0deg ${f(150 - far)}deg, ` +
+    `var(--signal-blue) ${f(150 - blue)}deg, var(--ink) 150deg, ` +
+    `var(--signal-blue) ${f(150 + blue)}deg, ${tone.above} ${f(150 + far)}deg ${SWEEP_DEG}deg, ` +
+    `transparent ${SWEEP_DEG}deg)`
+  );
+}
+
+/**
+ * Mask revealing the painted ladder from the anchor out to the dialed value.
+ * Stop positions are calc() over the registered --_fill-ccw/--_fill-cw
+ * numbers, so the reveal glides (M6) and crossing the anchor collapses
+ * through the white line instead of jumping sides.
+ */
+export function dialMaskGradient(spec: GaugeSpec): string {
+  if (!spec.nonlinear) {
+    return `conic-gradient(from ${SWEEP_START_DEG}deg, white 0deg calc(var(--_fill-cw) * 1deg), transparent calc(var(--_fill-cw) * 1deg))`;
+  }
+  return (
+    `conic-gradient(from ${SWEEP_START_DEG}deg, ` +
+    `transparent 0deg calc((150 - var(--_fill-ccw)) * 1deg), ` +
+    `white calc((150 - var(--_fill-ccw)) * 1deg) calc((150 + var(--_fill-cw)) * 1deg), ` +
+    `transparent calc((150 + var(--_fill-cw)) * 1deg))`
+  );
 }
 
 /**
  * Price-dial tone ladder: white at the anchor, fading to blue over the first
- * 1%, blue to green/red over 1%..5% (side decides), solid green/red past 5%.
- * Returns a CSS color built from theme tokens so every palette keeps contrast.
+ * 1%, blue to the side color over 1%..2.5%, solid side past 2.5% (blue owns
+ * ~1%, fully saturated by 2-3%). `dialLadderColor` takes the side color so
+ * TP/SL dials reuse the same ladder with their profit/loss voice.
  */
-export function dialColor(pct: number): string {
+export function dialLadderColor(pct: number, side: string): string {
   const a = Math.abs(pct);
-  const side = pct > 0 ? 'var(--bull)' : 'var(--bear)';
   const mix = (to: string, t: number): string =>
     `color-mix(in oklab, ${to} ${Math.round(Math.min(1, Math.max(0, t)) * 100)}%, var(--ink))`;
   if (a <= 0.01) return 'var(--ink)';
   if (a < 1) return mix('var(--signal-blue)', a);
-  if (a < 5) return `color-mix(in oklab, ${side} ${Math.round(((a - 1) / 4) * 100)}%, var(--signal-blue))`;
+  if (a < 2.5) return `color-mix(in oklab, ${side} ${Math.round(((a - 1) / 1.5) * 100)}%, var(--signal-blue))`;
   return side;
+}
+
+export function dialColor(pct: number): string {
+  return dialLadderColor(pct, pct > 0 ? 'var(--bull)' : 'var(--bear)');
 }
 
 /** Signed percent off the anchor for a centered price-family dial. */
