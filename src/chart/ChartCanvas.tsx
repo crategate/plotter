@@ -1,4 +1,4 @@
-import { CandlestickSeries, ColorType, createChart, PriceScaleMode, type IChartApi, type IPriceScaleApi, type ISeriesApi } from 'lightweight-charts';
+import { CandlestickSeries, ColorType, createChart, PriceScaleMode, type IChartApi, type ISeriesApi } from 'lightweight-charts';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { setLastChartPrice } from '../trading/lastPrice';
 import { datafeed } from '../data';
@@ -76,11 +76,43 @@ const TICK_MS = 16;
  */
 const MAIN_SCALE_MARGINS = { top: 0.05, bottom: 0.05 } as const;
 
-interface GutterPlan {
-  scale: IPriceScaleApi;
+export interface GutterPlan {
+  scale: GutterScale;
   originalMin: number;
   startWidth: number;
   appliedMin: number;
+}
+
+/** Structural view of a price-scale API — enough for capture/apply, testable without the library. */
+export interface GutterScale {
+  applyOptions(options: { minimumWidth: number }): void;
+  options(): { minimumWidth: number };
+  width(): number;
+}
+
+/**
+ * Re-capture gutter plans after a swap. `IPriceScaleApi` freezes its paneIndex at
+ * construction, and a swap can prune/recreate indicator panes — applying options
+ * through a stale handle then throws "incorrect pane index" and kills the flatten
+ * rAF loop (the chart freezes mid-animation). Plans are re-resolved by pane index;
+ * `originalMin`/`startWidth` carry over so the relax curve stays continuous, and
+ * `appliedMin` reflects whatever the surviving scale currently has applied.
+ */
+export function recaptureGutters(previous: GutterPlan[], panes: unknown[], scaleAt: (index: number) => GutterScale | undefined): GutterPlan[] {
+  const result: GutterPlan[] = [];
+  for (let index = 0; index < panes.length; index++) {
+    const before = previous[index];
+    const scale = scaleAt(index);
+    if (scale === undefined) break;
+    const current = scale.options().minimumWidth;
+    result.push({
+      scale,
+      originalMin: before !== undefined ? before.originalMin : current,
+      startWidth: before !== undefined ? before.startWidth : scale.width(),
+      appliedMin: current,
+    });
+  }
+  return result;
 }
 
 /**
@@ -191,15 +223,9 @@ function startFlattenRun(args: {
   const { chart, container, swap, settleLogical, hasPriorBars } = args;
   const flushDraw = () => { chart.takeScreenshot(false, true); };
 
-  const gutterPlans = new Map<IPriceScaleApi, GutterPlan>();
-  const captureGutters = (): GutterPlan[] => {
-    const result: GutterPlan[] = [];
-    for (let i = 0; i < chart.panes().length; i++) {
-      const scale = chart.priceScale('right', i);
-      result.push({ scale, originalMin: scale.options().minimumWidth, startWidth: scale.width(), appliedMin: scale.options().minimumWidth });
-    }
-    return result;
-  };
+  const gutterPlans = new Map<GutterScale, GutterPlan>();
+  const captureGutters = (): GutterPlan[] =>
+    recaptureGutters([], chart.panes(), (index) => chart.priceScale('right', index));
   const preSwapGutters = hasPriorBars ? captureGutters() : [];
   const setGutterMin = (plan: GutterPlan, value: number) => {
     if (Math.abs(value - plan.appliedMin) < 0.5) return;
@@ -231,6 +257,11 @@ function startFlattenRun(args: {
     if (swapped) return;
     swapped = true;
     swap();
+    // The swap may prune/recreate indicator panes; stale handles would throw on
+    // apply and freeze the rAF loop. Re-resolve plans against the new topology.
+    const fresh = recaptureGutters(preSwapGutters, chart.panes(), (index) => chart.priceScale('right', index));
+    gutterPlans.clear();
+    for (const plan of fresh) gutterPlans.set(plan.scale, plan);
     canvasSets = collectChartCanvases(chart);
     canvasSets.plot.forEach((c) => touchedPlot.add(c));
     canvasSets.axis.forEach((c) => touchedAxis.add(c));
