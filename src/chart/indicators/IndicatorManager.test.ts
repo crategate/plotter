@@ -32,10 +32,10 @@ function chartFake() {
     return pane;
   };
   panes.push(makePane()); // main pane
-  const priceScaleModes: { paneIndex: number; mode: number | undefined }[] = [];
+  const priceScaleApplies: { paneIndex: number; options: { mode?: number; autoScale?: boolean } }[] = [];
   const chart = {
     priceScale: vi.fn((_id: string, paneIndex = 0) => ({
-      applyOptions: vi.fn((options: { mode?: number }) => priceScaleModes.push({ paneIndex, mode: options.mode })),
+      applyOptions: vi.fn((options: { mode?: number; autoScale?: boolean }) => priceScaleApplies.push({ paneIndex, options })),
     })),
     addSeries: vi.fn((_definition: unknown, _options: unknown, pane = 0) => {
       const priceLineApplies: ReturnType<typeof vi.fn>[] = [];
@@ -60,7 +60,7 @@ function chartFake() {
     panes: vi.fn(() => panes),
     removePane: vi.fn((index: number) => { panes.splice(index, 1); }),
   };
-  return { chart: chart as unknown as IChartApi, added, removed, panes, priceScaleModes };
+  return { chart: chart as unknown as IChartApi, added, removed, panes, priceScaleApplies };
 }
 
 const bars: Candle[] = Array.from({ length: 300 }, (_, index) => ({
@@ -142,9 +142,31 @@ describe('IndicatorManager', () => {
     expect(fake.added.filter((series) => series.pane === 3)).toHaveLength(3); // MACD: histogram, MACD, Signal
     expect(fake.added.map((series) => series.pane)).toEqual([1, 2, 2, 2, 3, 3, 3]);
 
-    // Lower metric panes are pinned to Normal (linear) — never logarithmic, never pane 0.
-    expect(fake.priceScaleModes.length).toBeGreaterThan(0);
-    expect(fake.priceScaleModes.every((entry) => entry.paneIndex >= 1 && entry.mode === PriceScaleMode.Normal)).toBe(true);
+    // Lower metric panes are pinned to Normal (linear) with autoscale on —
+    // never logarithmic, never pane 0.
+    expect(fake.priceScaleApplies.length).toBeGreaterThan(0);
+    expect(fake.priceScaleApplies.every((entry) =>
+      entry.paneIndex >= 1 && entry.options.mode === PriceScaleMode.Normal && entry.options.autoScale === true,
+    )).toBe(true);
+  });
+
+  it('re-asserts autoScale on every pane update so a reordered pane never renders blank', () => {
+    const fake = chartFake();
+    const manager = new IndicatorManager(fake.chart);
+    // MACD first (appends cleanly), then DMI (the pane that must be moved into
+    // its fixed slot). The library's global rightPriceScale option pollution
+    // gives fresh panes the main pane's autoScale:false; without an explicit
+    // autoScale:true the moved pane keeps a null price range and paints nothing.
+    const withPane = (kind: 'macd' | 'dmi', enabled: boolean) =>
+      DEFAULT_INDICATORS.map((indicator) => ({ ...indicator, enabled: indicator.kind === kind ? enabled : false }));
+    manager.update(withPane('macd', true), bars);
+    manager.update(withPane('macd', true).map((c) => (c.kind === 'dmi' ? { ...c, enabled: true } : c)), bars);
+
+    const dmiPaneIndex = (fake.panes[1] as { paneIndex(): number }).paneIndex();
+    expect(dmiPaneIndex).toBe(1); // DMI moved above MACD into the fixed slot
+    const dmiApplies = fake.priceScaleApplies.filter((entry) => entry.paneIndex === 1);
+    expect(dmiApplies.length).toBeGreaterThan(0);
+    expect(dmiApplies.every((entry) => entry.options.autoScale === true && entry.options.mode === PriceScaleMode.Normal)).toBe(true);
   });
 });
 

@@ -68,6 +68,14 @@ const FLATTEN_OUT_MS = 175;
 const FLATTEN_IN_MS = 260;
 const TICK_MS = 16;
 
+/**
+ * Tight main-pane Y fit: highest high / lowest low of the visible range sit a
+ * whisker from the pane edges. NOTE: any applyOptions on a `right` scale also
+ * lands in the chart's global rightPriceScale options (see IndicatorManager),
+ * which is why indicator panes re-assert PANE_SCALE_MARGINS explicitly.
+ */
+const MAIN_SCALE_MARGINS = { top: 0.05, bottom: 0.05 } as const;
+
 interface GutterPlan {
   scale: IPriceScaleApi;
   originalMin: number;
@@ -395,7 +403,11 @@ export function ChartCanvas({ controllerRef }: Props) {
     if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__plotterChart = chart;
     const applyScaleModes = () => {
       const logScale = useWorkspaceStore.getState().logScale;
-      chart.priceScale('right', 0).applyOptions({ mode: logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal });
+      // Wick-to-wick fit: candles span ~90% of the pane height (library default
+      // margins are 0.2/0.1, which wastes ~a third of the pane). Margins are
+      // relative to the pane's height, so the fit holds as panes open/close and
+      // the main pane resizes; timeframe swaps re-autoscale in runSwap.
+      chart.priceScale('right', 0).applyOptions({ mode: logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal, scaleMargins: MAIN_SCALE_MARGINS });
       // Free Y panning requires autoScale off on the main price scale; the fitted range is captured below.
       chart.priceScale('right', 0).setAutoScale(false);
       for (let index = 1; index < chart.panes().length; index++) {

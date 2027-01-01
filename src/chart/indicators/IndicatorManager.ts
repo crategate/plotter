@@ -36,6 +36,9 @@ const BASE_OPTIONS = {
   crosshairMarkerVisible: false,
 } as const;
 
+/** Library-default margins (top 0.2 / bottom 0.1) re-asserted on lower panes so they never inherit the main pane's tight wick fit. */
+const PANE_SCALE_MARGINS = { top: 0.2, bottom: 0.1 } as const;
+
 function alignedData(bars: readonly Candle[], values: readonly (number | null)[]): IndicatorLineData[] {
   return bars.map((bar, index) => {
     const value = values[index];
@@ -213,10 +216,21 @@ export class IndicatorManager {
       const pane = this.paneByKind.get(kind);
       if (pane === undefined || pane.paneIndex() < 0) continue; // never reference a pruned pane
       const paneIndex = pane.paneIndex();
-      // Metric panes (RSI, MACD, DMI/ADX) are always linear, never logarithmic.
+      // Metric panes (RSI, MACD, DMI/ADX) are always linear and always autoscaled.
+      // autoScale must be re-asserted explicitly: applying options to any pane's
+      // `right` scale also writes them into the chart's global rightPriceScale
+      // options (library merges them there), so new panes are BORN with the main
+      // pane's autoScale:false. A pane born autoscale-off loses its one-shot
+      // creation autoscale when moveTo reorders it before its series attach,
+      // leaving a null price range — the blank-pane-with-no-axis bug.
       if (typeof this.chart.priceScale === 'function') {
         const scale = this.chart.priceScale('right', paneIndex);
-        if (scale !== undefined && typeof scale.applyOptions === 'function') scale.applyOptions({ mode: PriceScaleMode.Normal });
+        if (scale !== undefined && typeof scale.applyOptions === 'function') {
+          // Re-assert margins too: the main pane's tight fit is applied via the
+          // chart-global rightPriceScale options, and without this every lower
+          // pane would inherit wick-fit margins meant for candles only.
+          scale.applyOptions({ mode: PriceScaleMode.Normal, autoScale: true, scaleMargins: PANE_SCALE_MARGINS });
+        }
       }
       switch (config.kind) {
         case 'rsi': {
