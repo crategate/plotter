@@ -1,11 +1,14 @@
 /**
  * Execution seam for the radial trade menu — the trade-world analog of
- * `WorkspaceRepository`: UI and store only ever talk to this interface, so
- * wiring real brokers later (Fidelity OAuth, Jupiter API, Hyperliquid SDK,
- * Tauri IPC) touches only adapters, never the menu.
+ * `WorkspaceRepository`: UI and store only ever talk to `TradeExecutor`, so
+ * venue specifics live in src/trading/adapters/ and never in the menu.
  */
 
-import type { TradeTicket } from '../types/trading';
+import type { PlatformId, TradeTicket, WalletContext } from '../types/trading';
+import { executeHyperliquid } from './adapters/hyperliquid';
+import { executeJupiter } from './adapters/jupiter';
+import { executeAlpaca } from './adapters/alpaca';
+import { executePhoenix } from './adapters/phoenix';
 
 export interface ExecutionResult {
   ticketId: string;
@@ -14,16 +17,21 @@ export interface ExecutionResult {
 }
 
 export interface TradeExecutor {
-  execute(ticket: TradeTicket): Promise<ExecutionResult>;
+  /** `live` flips real-money paths on; the menu passes the store's session flag. */
+  execute(ticket: TradeTicket, wallet: WalletContext, live: boolean): Promise<ExecutionResult>;
 }
 
-/**
- * Today's adapter: an explicit dry run. Tickets are recorded in the store's
- * session log either way, so the paper trail exists before any real venue is
- * connected.
- */
-export const dryRunExecutor: TradeExecutor = {
-  async execute(ticket) {
-    return { ticketId: ticket.id, status: 'dry-run', detail: `${ticket.platform} adapter not wired yet` };
-  },
+/** Perps open as IOC limit orders at a slippage-cushioned price — the standard Hyperliquid market idiom. */
+export const MARKET_SLIPPAGE = 0.03;
+
+/** One executor per platform; the menu resolves through `executorFor`. */
+export const EXECUTORS: Record<PlatformId, TradeExecutor> = {
+  hyperliquid: { execute: (ticket, wallet, live) => executeHyperliquid(ticket, wallet, live) },
+  jupiter: { execute: (ticket, wallet, live) => executeJupiter(ticket, wallet, live) },
+  phoenix: { execute: (ticket) => executePhoenix(ticket) },
+  alpaca: { execute: (ticket) => executeAlpaca(ticket) },
 };
+
+export function executorFor(platform: PlatformId): TradeExecutor {
+  return EXECUTORS[platform];
+}

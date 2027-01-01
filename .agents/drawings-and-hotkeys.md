@@ -65,7 +65,7 @@ Rule: **Every tool that makes a mark on the chart uses `Alt+<key>`.** Edit comma
 | `1`–`6` | Timeframe slot (1m, 5m, 15m, 1h, 4h, 1D — toolbar order; bonds stay on 1D) |
 | `Alt+1`–`Alt+4` | Pane visibility: pane 1 is a consumed no-op (always shown); `Alt+2` RSI, `Alt+3` DMI/ADX, `Alt+4` MACD |
 | `Ctrl+J` / `Ctrl+K` | Step keyboard pane focus next / previous (wraps across candles + enabled lower panes) |
-| `Shift+T` | Radial trade menu (CS2-style buy ring — platform → contract → size → leverage → fire) |
+| `Shift+T` | Radial trade menu (platform → contract → order type → price/size/leverage gauges → direction → TP/SL → FIRE; ticket panel alongside) |
 | `Alt+Shift+T` | Next color theme |
 | `Mod+Z` | Undo |
 | `Mod+Shift+Z` / `Ctrl+Y` | Redo |

@@ -348,6 +348,7 @@ describe('hotkey actions', () => {
       id: 't1',
       platform: 'jupiter',
       kind: 'perps',
+      orderType: 'market',
       sizeUsd: 500,
       leverage: 10,
       side: 'long',
@@ -356,8 +357,10 @@ describe('hotkey actions', () => {
     });
     store.getState().recordTrade({
       id: 't2',
-      platform: 'fidelity',
+      platform: 'alpaca',
       kind: 'spot',
+      orderType: 'limit',
+      limitPrice: 104.5,
       sizeUsd: 250,
       leverage: 1,
       side: 'buy',

@@ -1,5 +1,6 @@
 import { CandlestickSeries, ColorType, createChart, PriceScaleMode, type IChartApi, type IPriceScaleApi, type ISeriesApi } from 'lightweight-charts';
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { setLastChartPrice } from '../trading/lastPrice';
 import { datafeed } from '../data';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { applyChromeVars, mixPalettes, paneSeparatorFor, paneSeparatorHoverFor, paletteFor, type ChartPalette } from '../theme/palettes';
@@ -546,6 +547,9 @@ export function ChartCanvas({ controllerRef }: Props) {
         for (let i = 0; i < chart.panes().length; i++) chart.priceScale('right', i).setAutoScale(true);
         series.applyOptions({ priceFormat });
         series.setData(loadedBars);
+        // Hand the last close to the trade menu's price-dial fallback (never enters the store).
+        const lastBar = loadedBars.at(-1);
+        if (lastBar !== undefined) setLastChartPrice(lastBar.close);
         interactionRef.current?.setBars(loadedBars);
         syncIndicatorsRef.current();
         timeScale.setVisibleLogicalRange(targetLogical as never);

@@ -25,7 +25,7 @@ import { DEFAULT_WATCHLIST, INSTRUMENTS } from '../data/instruments';
 import { isWatchlistMode, type WatchlistMode } from '../data/watchlistModes';
 import { DEFAULT_INDICATORS, defaultBenchmarkFor, PANE_INDICATORS, type IndicatorConfig, type PaneIndicatorKind } from '../types/indicator';
 import { isTimeframe, TIMEFRAME_SECONDS, type Timeframe } from '../types/market';
-import type { TradeTicket } from '../types/trading';
+import type { TradeTicket, WalletContext } from '../types/trading';
 import { DEFAULT_THEME_ID, harmonicPopColorForSlot, nextThemeId, paletteFor, themeIdForDate, type ChartPalette } from '../theme/palettes';
 
 export type MagnetMode = 'off' | 'on';
@@ -107,6 +107,10 @@ export interface WorkspaceState {
   tradeMenuOpen: boolean;
   /** Tickets fired this session, oldest first. The execution seam (src/trading/executor.ts) consumes them. */
   tradeTickets: TradeTicket[];
+  /** Connected wallet addresses (Phantom injects both chains). Session only. */
+  wallets: WalletContext;
+  /** Real-money gate for mainnet crypto venues; Alpaca stays paper server-side. Session only. */
+  liveTrading: boolean;
 
   setSymbol(symbol: string): void;
   setTimeframe(timeframe: Timeframe): void;
@@ -177,6 +181,10 @@ export interface WorkspaceState {
   setTradeMenuOpen(open: boolean): void;
   /** Appends a fired ticket to the session trade log. */
   recordTrade(ticket: TradeTicket): void;
+  /** Records connected wallet addresses from Phantom. */
+  setWallet(patch: Partial<WalletContext>): void;
+  /** Flips real-money crypto execution on/off for this session. */
+  setLiveTrading(live: boolean): void;
 }
 
 const sameAnchors = (a: AnchorPair, b: AnchorPair): boolean =>
@@ -302,6 +310,8 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     logScale: true,
     tradeMenuOpen: false,
     tradeTickets: [],
+    wallets: { solana: null, evm: null },
+    liveTrading: false,
 
     setSymbol: (symbol) => set((state) => {
       const previousClass = INSTRUMENTS.find((instrument) => instrument.symbol === state.symbol)?.assetClass;
@@ -664,6 +674,10 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     setTradeMenuOpen: (tradeMenuOpen) => set({ tradeMenuOpen }),
 
     recordTrade: (ticket) => set((state) => ({ tradeTickets: [...state.tradeTickets, ticket] })),
+
+    setWallet: (patch) => set((state) => ({ wallets: { ...state.wallets, ...patch } })),
+
+    setLiveTrading: (liveTrading) => set({ liveTrading }),
   };
 };
 

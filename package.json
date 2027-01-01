@@ -12,9 +12,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@nktkas/hyperliquid": "^0.33.3",
+    "@solana/web3.js": "^3.2.1",
     "lightweight-charts": "^5.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "viem": "^2.58.16",
     "zustand": "^5.0.0"
   },
   "devDependencies": {

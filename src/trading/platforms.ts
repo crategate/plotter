@@ -16,11 +16,16 @@ export interface PlatformSpec {
 }
 
 export const PLATFORMS: readonly PlatformSpec[] = [
-  { id: 'fidelity', name: 'Fidelity', kinds: ['spot', 'options'], supportsLeverage: false, blurb: 'Stocks & options' },
+  { id: 'hyperliquid', name: 'Hyperliquid', kinds: ['perps'], supportsLeverage: true, blurb: 'On-chain perps' },
   { id: 'jupiter', name: 'Jupiter', kinds: ['spot', 'perps'], supportsLeverage: true, blurb: 'Solana aggregator' },
-  { id: 'phoenix', name: 'Phoenix Trade', kinds: ['spot', 'perps'], supportsLeverage: true, blurb: 'Solana orderbook' },
-  { id: 'hyperliquid', name: 'Hyperliquid', kinds: ['spot', 'perps'], supportsLeverage: true, blurb: 'On-chain perps' },
+  { id: 'phoenix', name: 'Phoenix Trade', kinds: ['perps'], supportsLeverage: true, blurb: 'Solana orderbook' },
+  { id: 'alpaca', name: 'Alpaca', kinds: ['spot'], supportsLeverage: false, blurb: 'Stocks, paper API' },
 ];
+
+/** Crypto venues sign with the user's wallet; Alpaca executes through the dev server proxy with server-side keys. */
+export function requiresWallet(id: PlatformId): boolean {
+  return id !== 'alpaca';
+}
 
 export const TRADE_KIND_LABEL: Record<TradeKind, string> = { spot: 'Spot', perps: 'Perps', options: 'Options' };
 export const TRADE_KIND_META: Record<TradeKind, string> = {

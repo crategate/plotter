@@ -235,8 +235,13 @@ body {
 
 /* ---------- Radial trade menu (Shift+T) — CS2-style buy ring ---------- */
 /* Keep-mounted overlay, Lane A: data-open + @starting-style + allow-discrete.
-   The backdrop fades only (no travel); ring and readout swaps are keyed
-   remounts whose incoming content fades in — one monotonic glide, no blink. */
+   Lighting is STEADY-STATE only: risk tone and intensity glide via the
+   registered numeric --_glow property; there are no animation loops. */
+@property --_glow {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
 .pl-radial {
   position: fixed;
   inset: 0;
@@ -262,6 +267,13 @@ body {
   .pl-radial[data-open='true'] {
     opacity: 0;
   }
+}
+
+.pl-radial-layout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-gutter);
 }
 
 .pl-radial-stack {
@@ -296,6 +308,46 @@ body {
   user-select: none;
 }
 
+/* Risk aura: one steady radial glow behind the plate, tinted by direction and
+   brightened by intensity. `--_glow` is a registered numeric property so the
+   brightness glides; extreme tier only scales the same gradient (transform,
+   never a second gradient string — M6). */
+.pl-radial-aura {
+  --_glow: var(--glow, 0);
+  position: absolute;
+  inset: -8%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--glow-color, var(--accent)) calc(var(--_glow) * 30%), transparent) 0%,
+    color-mix(in oklab, var(--glow-color, var(--accent)) calc(var(--_glow) * 12%), transparent) 58%,
+    transparent 78%
+  );
+  transform: scale(1);
+  transition:
+    --_glow var(--d-calm) var(--m-calm),
+    transform var(--d-calm) var(--m-calm);
+}
+.pl-radial-aura[data-extreme='true'] {
+  transform: scale(1.16);
+}
+
+/* Ring lens: the accent voice of the current ring (warn for decisions,
+   bull/bear for direction). Segments and dials read --ring-color. */
+.pl-radial-ring {
+  --ring-color: var(--accent);
+}
+.pl-radial-ring[data-lens='warn'] {
+  --ring-color: var(--accent-warn);
+}
+.pl-radial-ring[data-lens='bull'] {
+  --ring-color: var(--bull);
+}
+.pl-radial-ring[data-lens='bear'] {
+  --ring-color: var(--bear);
+}
+
 .pl-radial-ring {
   position: absolute;
   inset: 0;
@@ -321,8 +373,8 @@ body {
   background-color: color-mix(in oklab, var(--surface-2) 46%, transparent);
   background-image: linear-gradient(
     180deg,
-    color-mix(in oklab, var(--accent) calc(var(--_lens) * 18%), color-mix(in oklab, var(--surface-2) 60%, var(--surface-1))) 0%,
-    color-mix(in oklab, var(--accent) calc(var(--_lens) * 9%), var(--surface-1)) 100%
+    color-mix(in oklab, var(--ring-color, var(--accent)) calc(var(--_lens) * 18%), color-mix(in oklab, var(--surface-2) 60%, var(--surface-1))) 0%,
+    color-mix(in oklab, var(--ring-color, var(--accent)) calc(var(--_lens) * 9%), var(--surface-1)) 100%
   );
   cursor: pointer;
   transition:
@@ -349,11 +401,79 @@ body {
   font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
-  color: color-mix(in oklab, var(--accent) calc(var(--_lens) * 45%), var(--ink));
-  text-shadow: 0 0 calc(var(--_lens) * 9px) color-mix(in oklab, var(--accent) calc(var(--_lens) * 55%), transparent);
+  color: color-mix(in oklab, var(--ring-color, var(--accent)) calc(var(--_lens) * 45%), var(--ink));
+  text-shadow: 0 0 calc(var(--_lens) * 9px) color-mix(in oklab, var(--ring-color, var(--accent)) calc(var(--_lens) * 55%), transparent);
   transition:
     color var(--d-feather) var(--m-feather),
     text-shadow var(--d-feather) var(--m-feather);
+}
+
+/* Gauge dial: one continuous engraved band instead of sectors. The pointer
+   angle IS the value; the 12 o'clock notch is the anchor (current price). */
+.pl-radial-gauge {
+  position: absolute;
+  inset: 3.5%;
+  cursor: pointer;
+  touch-action: none;
+  background-color: color-mix(in oklab, var(--surface-2) 46%, transparent);
+  background-image:
+    repeating-conic-gradient(
+      from -88deg at 50% 50%,
+      transparent 0 26.5deg,
+      color-mix(in srgb, var(--ink) 12%, transparent) 26.5deg 27.5deg
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--ring-color, var(--accent)) 9%, color-mix(in oklab, var(--surface-2) 60%, var(--surface-1))) 0%,
+      color-mix(in oklab, var(--ring-color, var(--accent)) 4%, var(--surface-1)) 100%
+    );
+  transition:
+    background-color var(--d-feather) var(--m-feather),
+    --_lens var(--d-feather) var(--m-feather);
+}
+.pl-radial-gauge:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.pl-radial-anchor {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 6.5%;
+  transform: translateX(-50%);
+  background: var(--ring-color, var(--accent));
+  box-shadow: 0 0 6px color-mix(in oklab, var(--ring-color, var(--accent)) 55%, transparent);
+}
+
+.pl-radial-marker {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: transform var(--d-feather) var(--m-feather);
+}
+.pl-radial-marker-dot {
+  position: absolute;
+  left: 50%;
+  top: 11.5%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: var(--ring-color, var(--accent));
+  border: 1px solid color-mix(in srgb, var(--surface-0) 70%, transparent);
+  box-shadow: 0 0 10px color-mix(in oklab, var(--ring-color, var(--accent)) 60%, transparent);
+  transition:
+    background-color var(--d-feather) var(--m-feather),
+    box-shadow var(--d-feather) var(--m-feather);
+}
+.pl-radial-marker-dot[data-tone='bull'] {
+  background: var(--bull);
+  box-shadow: 0 0 12px color-mix(in oklab, var(--bull) 65%, transparent);
+}
+.pl-radial-marker-dot[data-tone='bear'] {
+  background: var(--bear);
+  box-shadow: 0 0 12px color-mix(in oklab, var(--bear) 65%, transparent);
 }
 
 /* Center readout: recessed instrument well; phosphor numerals, Z31 style. */
@@ -459,9 +579,117 @@ body {
   color: color-mix(in oklab, var(--ink-muted) 72%, transparent);
 }
 
+/* Ticket panel: the trade builds up row by row beside the dial. Fixed width,
+   always mounted while open, so rows appearing never shift the plate. */
+.pl-radial-ticket {
+  display: flex;
+  flex-direction: column;
+  width: 236px;
+  max-height: min(62vh, 540px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-soft);
+  background-color: var(--surface-1);
+  background-image: var(--console-sheen), var(--console-grad);
+  box-shadow: var(--elev-pop);
+  user-select: none;
+  overflow: hidden;
+}
+.pl-radial-ticket-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: var(--sp-stack) var(--sp-panel);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+.pl-radial-ticket-symbol {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+.pl-radial-ticket-venue {
+  font-size: var(--fs-micro);
+  color: var(--ink-muted);
+}
+.pl-radial-ticket-rows {
+  flex: 1 1 auto;
+  display: grid;
+  align-content: start;
+  gap: var(--s-1);
+  padding: var(--sp-stack) var(--sp-panel);
+}
+.pl-radial-ticket-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2);
+  opacity: 1;
+  transition: opacity var(--d-feather) var(--m-feather);
+}
+@starting-style {
+  .pl-radial-ticket-row {
+    opacity: 0;
+  }
+}
+.pl-radial-ticket-label {
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+.pl-radial-ticket-value {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in oklab, var(--accent) 72%, var(--ink));
+}
+.pl-radial-ticket-row[data-tone='bull'] .pl-radial-ticket-value {
+  color: var(--bull);
+}
+.pl-radial-ticket-row[data-tone='bear'] .pl-radial-ticket-value {
+  color: var(--bear);
+}
+.pl-radial-ticket-empty {
+  font-size: var(--fs-micro);
+  color: color-mix(in oklab, var(--ink-muted) 70%, transparent);
+}
+.pl-radial-ticket-foot {
+  display: grid;
+  gap: var(--s-1);
+  padding: var(--sp-stack) var(--sp-panel);
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+.pl-radial-ticket-hint {
+  font-size: var(--fs-micro);
+  color: var(--ink-muted);
+}
+.pl-radial-ticket-exec {
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+.pl-radial-ticket-exec[data-tone='bull'] {
+  color: var(--bull);
+}
+.pl-radial-ticket-exec[data-tone='bear'] {
+  color: var(--bear);
+}
+.pl-radial-ticket-live {
+  justify-self: start;
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent-warn);
+  border: 1px solid color-mix(in oklab, var(--accent-warn) 55%, var(--line));
+  border-radius: var(--r-tight);
+  padding: 1px 5px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pl-radial-ring,
-  .pl-radial-readout {
+  .pl-radial-readout,
+  .pl-radial-aura {
     transform: none;
   }
 }
