@@ -16,7 +16,7 @@ export type AnchorPair = [ChartAnchor, ChartAnchor];
 export type HarmonicPoint = 'X' | 'A' | 'B' | 'C' | 'D';
 export type HarmonicAnchors = Partial<Record<HarmonicPoint, ChartAnchor>>;
 export const HARMONIC_POINTS: readonly HarmonicPoint[] = ['X', 'A', 'B', 'C', 'D'];
-export type TwoAnchorKind = 'trendline' | 'fib_retracement' | 'fib_timezone' | 'measure';
+export type TwoAnchorKind = 'trendline' | 'fib_retracement' | 'fib_timezone' | 'fib_speed_fan' | 'measure';
 export type AxisLineKind = 'horizontal_line' | 'vertical_line';
 export type DrawingKind = TwoAnchorKind | AxisLineKind | 'harmonic_xabcd' | 'fib_channel';
 /**
@@ -107,6 +107,13 @@ export interface FibRetracementDrawing extends DrawingBase {
   levels: number[];
 }
 
+/** Two anchors; fan rays radiate from anchor 0 at Fibonacci fractions of the anchor 0 -> 1 move. */
+export interface FibSpeedFanDrawing extends DrawingBase {
+  kind: 'fib_speed_fan';
+  anchors: AnchorPair;
+  levels: number[];
+}
+
 export interface FibTimezoneDrawing extends DrawingBase {
   kind: 'fib_timezone';
   anchors: AnchorPair;
@@ -143,11 +150,11 @@ export interface FibChannelDrawing extends DrawingBase {
   extendRight: boolean;
 }
 
-export type TwoAnchorDrawing = TrendlineDrawing | FibRetracementDrawing | FibTimezoneDrawing | MeasureDrawing;
+export type TwoAnchorDrawing = TrendlineDrawing | FibRetracementDrawing | FibTimezoneDrawing | FibSpeedFanDrawing | MeasureDrawing;
 export type AxisLineDrawing = HorizontalLineDrawing | VerticalLineDrawing;
 export type Drawing = TwoAnchorDrawing | AxisLineDrawing | HarmonicDrawing | FibChannelDrawing;
 
-export const TWO_ANCHOR_KINDS: readonly TwoAnchorKind[] = ['trendline', 'fib_retracement', 'fib_timezone', 'measure'];
+export const TWO_ANCHOR_KINDS: readonly TwoAnchorKind[] = ['trendline', 'fib_retracement', 'fib_timezone', 'fib_speed_fan', 'measure'];
 export const AXIS_LINE_KINDS: readonly AxisLineKind[] = ['horizontal_line', 'vertical_line'];
 export const DEFAULT_FIB_LEVELS: readonly number[] = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 export const DEFAULT_FIB_CHANNEL_LEVELS: readonly number[] = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618];
@@ -215,6 +222,8 @@ export function createTwoAnchorDrawing(
     case 'trendline':
       return { ...base, id: crypto.randomUUID(), kind, anchors, extendLeft: false, extendRight: false };
     case 'fib_retracement':
+      return { ...base, id: crypto.randomUUID(), kind, anchors, levels: [...DEFAULT_FIB_LEVELS] };
+    case 'fib_speed_fan':
       return { ...base, id: crypto.randomUUID(), kind, anchors, levels: [...DEFAULT_FIB_LEVELS] };
     case 'fib_timezone':
     case 'measure':

@@ -403,9 +403,9 @@ body {
   --ring-color: var(--bear);
 }
 
-/* Sector keycaps: hovering INVERTS the slot — solid lens-color face, contrast
-   glyph, tracking bloom, drop-shadow glow and raised z-index for depth (the
-   tf-selector language). */
+/* Sector keycaps: hovering INVERTS the slot — light face, contrast glyph,
+   tracking bloom and raised z-index, plus the tf-keycap back glow: two
+   drop-shadow layers bleeding out past the circle edge. */
 .pl-radial-seg {
   position: absolute;
   inset: 3.5%;
@@ -429,16 +429,22 @@ body {
 @media (hover: hover) and (pointer: fine) {
   .pl-radial-seg:hover {
     background-image: none;
-    background-color: var(--ring-color, var(--accent));
+    /* Inversion: the face goes to the palette's light key (ink is near-white
+       on dark themes, near-black on light ones), so the glyph flipping to
+       --surface-0 always contrasts. */
+    background-color: color-mix(in oklab, var(--ink) 88%, var(--surface-0));
     transform: scale(1.015);
     z-index: 3;
-    filter: drop-shadow(0 0 18px color-mix(in oklab, var(--ring-color, var(--accent)) 55%, transparent));
+    filter: drop-shadow(0 0 10px color-mix(in oklab, var(--ring-color, var(--accent)) 40%, transparent))
+      drop-shadow(0 0 26px color-mix(in oklab, var(--ring-color, var(--accent)) 28%, transparent));
   }
 }
 .pl-radial-seg:focus-visible {
   background-image: none;
-  background-color: var(--ring-color, var(--accent));
+  background-color: color-mix(in oklab, var(--ink) 88%, var(--surface-0));
   outline: none;
+  filter: drop-shadow(0 0 10px color-mix(in oklab, var(--ring-color, var(--accent)) 40%, transparent))
+    drop-shadow(0 0 26px color-mix(in oklab, var(--ring-color, var(--accent)) 28%, transparent));
 }
 .pl-radial-seg:active {
   transform: scale(0.995);

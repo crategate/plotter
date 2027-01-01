@@ -77,9 +77,9 @@ describe('hotkey chords', () => {
     expect(resolveHotkey(key('g'))).toBe('toggle_magnet');
     expect(resolveHotkey(key('g', { altKey: true }))).toBe('toggle_magnet');
     expect(resolveHotkey(key('w', { altKey: true }))).toBeNull();
-    // Shift+T opens the radial trade menu; theme cycling moved to Alt+Shift+T.
+    // Shift+T opens the radial trade menu; theme cycling moved to Shift+Y.
     expect(resolveHotkey(key('t', { shiftKey: true }))).toBe('trade_menu');
-    expect(resolveHotkey(key('t', { shiftKey: true, altKey: true, code: 'KeyT' }))).toBe('theme_next');
+    expect(resolveHotkey(key('y', { shiftKey: true, code: 'KeyY' }))).toBe('theme_next');
     expect(resolveHotkey(key('d', { shiftKey: true }))).toBe('duplicate_selected');
     expect(resolveHotkey(key('Escape'))).toBe('cancel');
     expect(resolveHotkey(key('Backspace'))).toBe('delete_selected');
@@ -213,6 +213,30 @@ describe('hotkey actions', () => {
     expect(steps).toEqual([-1, 5]);
     expect(commits).toBe(1);
   });
+  it('reroutes H/L to Extend Left/Right while a trendline is selected', () => {
+    const store = newStore();
+    const chart = { cancel: () => undefined, harmonicStep: () => false, harmonicCommit: () => false };
+    const id = store.getState().addTwoAnchorDrawing('trendline', [
+      { time: 1000 as UTCTimestamp, price: 100 },
+      { time: 2000 as UTCTimestamp, price: 120 },
+    ]);
+    store.getState().selectDrawing(id);
+
+    expect(applyHotkey('harmonic_left', store.getState(), chart)).toBe(true);
+    expect(store.getState().drawings[0]).toMatchObject({ extendLeft: true, extendRight: false });
+    expect(applyHotkey('harmonic_right', store.getState(), chart)).toBe(true);
+    expect(store.getState().drawings[0]).toMatchObject({ extendLeft: true, extendRight: true });
+    // Sticky: the next trendline inherits the flags.
+    const nextId = store.getState().addTwoAnchorDrawing('trendline', [
+      { time: 3000 as UTCTimestamp, price: 90 },
+      { time: 4000 as UTCTimestamp, price: 110 },
+    ]);
+    expect(store.getState().drawings.find((d) => d.id === nextId)).toMatchObject({ extendLeft: true, extendRight: true });
+
+    // No selection: the key falls through to harmonic motion (false here).
+    store.getState().selectDrawing(null);
+    expect(applyHotkey('harmonic_right', store.getState(), chart)).toBe(false);
+  });
   it('toggles the watchlist panel', () => {
     const store = newStore();
     expect(store.getState().watchlistOpen).toBe(false);
@@ -322,14 +346,14 @@ describe('hotkey actions', () => {
 
     store.getState().toggleThemeRotation();
     expect(store.getState().themeRotation).toBe(true);
-    // A manual pick (menu or Alt+Shift+T) snaps rotation off.
+    // A manual pick (menu or Shift+Y) snaps rotation off.
     store.getState().cycleTheme();
     expect(store.getState().themeRotation).toBe(false);
 
     store.getState().toggleThemeRotation();
-    store.getState().setTheme('nord');
+    store.getState().setTheme('dracula');
     expect(store.getState().themeRotation).toBe(false);
-    expect(store.getState().themeId).toBe('nord');
+    expect(store.getState().themeId).toBe('dracula');
   });
 
   it('toggles the radial trade menu with Shift+T', () => {

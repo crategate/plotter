@@ -23,13 +23,19 @@ const TINT_ALPHA = 0.09;
 /**
  * Bottom-to-top resting wash: a theme-accent phosphor floor rising behind the
  * grid and candles (grid/candles draw on canvas ABOVE this layer), easing into
- * clean base by 78%. Deliberately bottom-up — never top-down milky haze (Nord and
- * Everforest taught us top-lit haze reads as fog over candles).
+ * clean base by 88%. Deliberately bottom-up — never top-down milky haze (Nord
+ * taught us top-lit haze reads as fog over candles).
  */
 export function paneSurfaceGradient(palette: ChartPalette): string {
-  const floor = mix(palette.bg, palette.accent, palette.kind === 'dark' ? 0.8 : 0.9);
+  // `mix` ratio = weight of `bg` (accent weight = 1 - ratio) — getting this
+  // backwards once made every floor an 80%-accent neon pool. Kev: the floor is
+  // ALMOST the bg color, a hint of accent only, so the ramp reads as gradual,
+  // not a flip at the halfway point (hence the eased mid stop).
+  const accentWeight = palette.kind === 'dark' ? 0.08 : 0.04;
+  const floor = mix(palette.bg, palette.accent, 1 - accentWeight);
+  const mid = mix(palette.bg, palette.accent, 1 - accentWeight / 2);
   const crown = mix(palette.bg, palette.panel, 0.65);
-  return `linear-gradient(0deg, ${floor} 0%, ${palette.bg} 78%, ${crown} 100%)`;
+  return `linear-gradient(0deg, ${floor} 0%, ${mid} 45%, ${palette.bg} 88%, ${crown} 100%)`;
 }
 
 function mix(a: string, b: string, ratio: number): string {

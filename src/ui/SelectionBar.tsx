@@ -13,6 +13,7 @@ const KIND_LABELS: Record<DrawingKind, string> = {
   fib_retracement: 'Fib Retracement',
   fib_timezone: 'Fib Timezone',
   fib_channel: 'Fib Channel',
+  fib_speed_fan: 'Fib Speed Fan',
   measure: 'Measure',
   harmonic_xabcd: 'Harmonic XABCD',
 };
@@ -41,7 +42,7 @@ function hasFillArea(kind: DrawingKind): boolean {
 
 /** Drawings with text labels expose a text color control. */
 function hasLabels(kind: DrawingKind): boolean {
-  return hasFillArea(kind) || kind === 'fib_timezone';
+  return hasFillArea(kind) || kind === 'fib_timezone' || kind === 'fib_speed_fan';
 }
 
 const DEFAULT_FILL_OPACITY: Record<DrawingKind, number> = {
@@ -51,6 +52,7 @@ const DEFAULT_FILL_OPACITY: Record<DrawingKind, number> = {
   fib_retracement: 0,
   fib_timezone: 0,
   fib_channel: 0,
+  fib_speed_fan: 0,
   measure: 0.18,
   harmonic_xabcd: 0.16,
 };

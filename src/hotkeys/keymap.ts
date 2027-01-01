@@ -7,7 +7,7 @@
  * Windows and Linux and Cmd on macOS.
  */
 
-import type { ToolId } from '../types/drawing';
+import type { ToolId, TrendlineDrawing } from '../types/drawing';
 import type { WorkspaceState } from '../store/workspaceStore';
 import { TIMEFRAME_SLOTS } from '../types/market';
 
@@ -50,6 +50,7 @@ export type HotkeyAction =
   | 'tool_harmonic_w'
   | 'tool_harmonic_m'
   | 'tool_fib_channel'
+  | 'tool_fib_speed_fan'
   | 'harmonic_left'
   | 'harmonic_right'
   | 'harmonic_jump_left'
@@ -91,8 +92,8 @@ export const DEFAULT_KEYMAP: Keymap = {
   timeframe_5: ['5'],
   timeframe_6: ['6'],
   timeframe_7: ['7'],
-  // Shift+T opens the radial trade menu; theme cycling moved to Alt+Shift+T.
-  theme_next: ['Alt+Shift+T'],
+  // Shift+T opens the radial trade menu; theme cycling moved to Shift+Y.
+  theme_next: ['Shift+Y'],
   trade_menu: ['Shift+T'],
   // Pane focus stepping for the mode-based UX (settings target the focused pane).
   pane_focus_next: ['Ctrl+J'],
@@ -111,6 +112,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   tool_harmonic_w: ['W'],
   tool_harmonic_m: ['M'],
   tool_fib_channel: ['Alt+C'],
+  tool_fib_speed_fan: ['Alt+R'],
   // Only active while a harmonic is being placed (the controller says when).
   harmonic_left: ['H', 'ArrowLeft'],
   harmonic_right: ['L', 'ArrowRight'],
@@ -248,6 +250,8 @@ export type HotkeyStore = Pick<
   | 'cycleTheme'
   | 'cyclePaneFocus'
   | 'selectedDrawingId'
+  | 'drawings'
+  | 'updateTrendline'
   | 'removeDrawing'
   | 'undo'
   | 'redo'
@@ -256,6 +260,16 @@ export type HotkeyStore = Pick<
   | 'paste'
   | 'duplicateSelected'
 >;
+
+/**
+ * With a trendline selected, H/L flip its Extend Left/Right instead of moving
+ * the harmonic candle cursor (selection is cleared when a tool arms, so the two
+ * uses never collide). Returns false so harmonic placement still owns the keys.
+ */
+function selectedTrendline(store: Pick<HotkeyStore, 'selectedDrawingId' | 'drawings'>): TrendlineDrawing | undefined {
+  const drawing = store.drawings.find((candidate) => candidate.id === store.selectedDrawingId);
+  return drawing !== undefined && drawing.kind === 'trendline' ? drawing : undefined;
+}
 
 /**
  * Runs an action. Returns false when there was nothing to do, which leaves the
@@ -277,13 +291,27 @@ export function applyHotkey(
     case 'tool_harmonic_w':
     case 'tool_harmonic_m':
     case 'tool_fib_channel':
+    case 'tool_fib_speed_fan':
       store.setActiveTool(action.slice(TOOL_ACTION_PREFIX.length) as ToolId);
       return true;
-    // Harmonic motion keys are no-ops outside harmonic placement, so they stay with the browser.
-    case 'harmonic_left':
+    // Harmonic motion keys: a selected trendline reroutes H/L to its Extend
+    // Left/Right toggles; otherwise they are no-ops outside harmonic placement.
+    case 'harmonic_left': {
+      const trendline = selectedTrendline(store);
+      if (trendline !== undefined) {
+        store.updateTrendline(trendline.id, { extendLeft: !trendline.extendLeft });
+        return true;
+      }
       return chart?.harmonicStep(-1) ?? false;
-    case 'harmonic_right':
+    }
+    case 'harmonic_right': {
+      const trendline = selectedTrendline(store);
+      if (trendline !== undefined) {
+        store.updateTrendline(trendline.id, { extendRight: !trendline.extendRight });
+        return true;
+      }
       return chart?.harmonicStep(1) ?? false;
+    }
     case 'harmonic_jump_left':
       return chart?.harmonicStep(-5) ?? false;
     case 'harmonic_jump_right':

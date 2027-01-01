@@ -155,6 +155,24 @@ describe('workspace store history', () => {
     expect(store.getState().drawings[0]).toMatchObject({ kind: 'horizontal_line', anchor: { time: START, price: 120 } });
   });
 
+  it('seeds the next drawing of a kind with the last style overrides for that kind', () => {
+    const store = newStore();
+    const id = store.getState().addTwoAnchorDrawing('fib_retracement', pair());
+    store.getState().updateDrawingStyle(id, { lineWidth: 3, fillOpacity: 0.2 });
+
+    const nextId = store.getState().addTwoAnchorDrawing('fib_retracement', pair());
+    expect(store.getState().drawings.find((d) => d.id === nextId)?.style).toMatchObject({ lineWidth: 3, fillOpacity: 0.2 });
+
+    // A different kind does not inherit the retracement's picks.
+    const trendId = store.getState().addTwoAnchorDrawing('trendline', pair());
+    expect(store.getState().drawings.find((d) => d.id === trendId)?.style).toBeUndefined();
+
+    // Reset clears the sticky defaults for that kind.
+    store.getState().updateDrawingStyle(nextId, null);
+    const afterResetId = store.getState().addTwoAnchorDrawing('fib_retracement', pair());
+    expect(store.getState().drawings.find((d) => d.id === afterResetId)?.style).toBeUndefined();
+  });
+
   it('supports harmonic creation, anchor updates, and undoable trendline extensions', () => {
     const store = newStore();
     const lineId = store.getState().addTwoAnchorDrawing('trendline', pair());

@@ -131,6 +131,17 @@ export function hitTestDrawing(
       if (at.x < Math.min(from.x, to.x) - tolerance) return null;
       return drawing.levels.some((level) => Math.abs(from.y + level * (to.y - from.y) - at.y) <= tolerance) ? hit('body') : null;
     }
+    case 'fib_speed_fan': {
+      // Rays radiate from anchor 0 toward anchor 1's x at each level's fraction, extended to the right edge.
+      if (at.x < from.x - tolerance) return null;
+      return drawing.levels.some((level) => {
+        const through = { x: to.x, y: from.y + level * (to.y - from.y) };
+        const end = { x: viewport.width, y: from.y + ((through.y - from.y) / (through.x - from.x || 1e-9)) * (viewport.width - from.x) };
+        return distanceToSegment(at, from, end) <= tolerance;
+      })
+        ? hit('body')
+        : null;
+    }
     case 'fib_timezone':
       if (distanceToSegment(at, from, to) <= tolerance) return hit('body');
       return timezoneXs(drawing.anchors, project).some((x) => Math.abs(x - at.x) <= tolerance) ? hit('body') : null;

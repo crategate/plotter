@@ -28,6 +28,7 @@ import { DEFAULT_INDICATORS, defaultBenchmarkFor, PANE_INDICATORS, type Indicato
 import { isTimeframe, TIMEFRAME_SECONDS, type Timeframe } from '../types/market';
 import type { TradeTicket, WalletContext } from '../types/trading';
 import { DEFAULT_THEME_ID, harmonicPopColorForSlot, nextThemeId, paletteFor, themeIdForDate, type ChartPalette } from '../theme/palettes';
+import type { DrawingKind } from '../types/drawing';
 
 export type MagnetMode = 'off' | 'on';
 /** Whether the last change reached the repository. Driven by `bindWorkspacePersistence`. */
@@ -85,6 +86,14 @@ export interface WorkspaceState {
   drawings: Drawing[];
   /** Session-only sticky opacity for new drawings (set via a drawing's Opacity slider; colors never carry over). */
   defaultDrawingOpacity: number;
+  /**
+   * Session-only sticky per-kind style defaults: the overrides last picked on a
+   * drawing kind (colors, fill opacity, width — never the global Op) seed the
+   * next drawing of that same kind.
+   */
+  defaultStyleByKind: Partial<Record<DrawingKind, DrawingStyle>>;
+  /** Session-only sticky extension flags: the last trendline's Extend L/R seed the next trendline. */
+  defaultTrendlineExtend: { extendLeft: boolean; extendRight: boolean };
   /** Durable indicator settings. Bars and calculated values remain outside the store. */
   indicators: IndicatorConfig[];
   // Session only, never persisted.
@@ -246,6 +255,24 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     return opacity === 1 ? drawing : { ...drawing, style: { ...drawing.style, opacity } };
   };
 
+  /**
+   * Seeds a new drawing with its kind's sticky style defaults and, for
+   * trendlines, the last extension flags. Explicit keys on the fresh drawing
+   * (like the overlap style already merged onto harmonics) win.
+   */
+  const withStickyDefaults = <T extends Drawing>(drawing: T): T => {
+    const state = get();
+    const kindStyle = state.defaultStyleByKind[drawing.kind];
+    const style =
+      kindStyle === undefined || Object.keys(kindStyle).length === 0 ? drawing.style : { ...kindStyle, ...drawing.style };
+    const extend = drawing.kind === 'trendline' ? state.defaultTrendlineExtend : undefined;
+    return {
+      ...drawing,
+      ...(extend ?? {}),
+      style,
+    } as T;
+  };
+
   /** Which pop-color slot a harmonic occupies, matched by its stored stroke. */
   const harmonicSlotOf = (drawing: Drawing, palette: ChartPalette): number => {
     const line = drawing.style?.line;
@@ -303,6 +330,8 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     selectedDrawingId: null,
     drawings: [],
     defaultDrawingOpacity: 1,
+    defaultStyleByKind: {},
+    defaultTrendlineExtend: { extendLeft: false, extendRight: false },
     indicators: DEFAULT_INDICATORS.map((indicator) => ({ ...indicator })),
     past: [],
     future: [],
@@ -370,7 +399,7 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     selectDrawing: (selectedDrawingId) => set({ selectedDrawingId }),
 
     addTwoAnchorDrawing: (kind, anchors) => {
-      const drawing = withDefaultOpacity(createTwoAnchorDrawing(kind, anchors, drawingScope(get())));
+      const drawing = withStickyDefaults(withDefaultOpacity(createTwoAnchorDrawing(kind, anchors, drawingScope(get()))));
       commit([...get().drawings, drawing]);
       return drawing.id;
     },
@@ -475,6 +504,8 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
             ? { ...candidate, extendLeft, extendRight, updatedAt: Date.now() }
             : candidate,
         ),
+        // The next trendline starts from the flags just picked (session-only).
+        { defaultTrendlineExtend: { extendLeft, extendRight } },
       );
     },
 
@@ -608,7 +639,7 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
           if (candidate.id !== id) return candidate;
           const { style: _cleared, ...rest } = candidate;
           return { ...rest, updatedAt: Date.now() };
-        }), { defaultDrawingOpacity: 1 });
+        }), { defaultDrawingOpacity: 1, defaultStyleByKind: { ...state.defaultStyleByKind, [drawing.kind]: {} } });
         return;
       }
       const current = (drawing.style ?? {}) as Record<string, unknown>;
@@ -617,7 +648,14 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
       if (patchEntries.every(([key, value]) => current[key] === value) && nextDefault === state.defaultDrawingOpacity) return;
       commit(state.drawings.map((candidate) => (
         candidate.id === id ? { ...candidate, style: { ...(drawing.style ?? {}), ...patch }, updatedAt: Date.now() } : candidate
-      )), { defaultDrawingOpacity: nextDefault });
+      )), {
+        defaultDrawingOpacity: nextDefault,
+        // Color / fill / width picks stick per kind (the global Op stays the shared opacity default).
+        defaultStyleByKind: {
+          ...state.defaultStyleByKind,
+          [drawing.kind]: { ...state.defaultStyleByKind[drawing.kind], ...patch, opacity: undefined },
+        },
+      });
     },
 
     hydrateWorkspace: (data) => {

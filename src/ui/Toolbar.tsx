@@ -26,6 +26,7 @@ const TOOLS: readonly ToolItem[] = [
   { id: 'fib_retracement', label: 'Fib', action: 'tool_fib_retracement' },
   { id: 'fib_timezone', label: 'Fib TZ', action: 'tool_fib_timezone' },
   { id: 'fib_channel', label: 'Fib Ch', action: 'tool_fib_channel' },
+  { id: 'fib_speed_fan', label: 'Fib Fan', action: 'tool_fib_speed_fan' },
   { id: 'measure', label: 'Measure', action: 'tool_measure' },
   { id: 'harmonic_w', label: 'Harm W', action: 'tool_harmonic_w' },
   { id: 'harmonic_m', label: 'Harm M', action: 'tool_harmonic_m' },

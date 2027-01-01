@@ -138,14 +138,14 @@ describe('workspace persistence', () => {
       workspaceId: 'default',
       schemaVersion: WORKSPACE_SCHEMA_VERSION,
       drawings: [],
-      themeId: 'nord',
+      themeId: 'dracula',
       themeRotation: true,
       savedAt: 0,
     });
     const store = newStore();
     bindWorkspacePersistence(store, repository, 400, null);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(store.getState()).toMatchObject({ themeId: 'nord', themeRotation: true });
+    expect(store.getState()).toMatchObject({ themeId: 'dracula', themeRotation: true });
 
     store.getState().cycleTheme();
     await vi.advanceTimersByTimeAsync(400);

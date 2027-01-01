@@ -6,6 +6,7 @@ import {
   type AxisLineDrawing,
   type FibChannelDrawing,
   type FibRetracementDrawing,
+  type FibSpeedFanDrawing,
   type FibTimezoneDrawing,
   type HarmonicDrawing,
   type HarmonicAnchors,
@@ -238,14 +239,17 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
   const left = Math.max(0, Math.min(pa.x ?? 0, pb.x ?? 0));
   const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
   const op = frame.opacity ?? 1;
+  // Rainbow per level, same spectrum the fib channel walks (unless style.line pins one color).
+  const rainbow = frame.colors.channel;
+  const colorAt = (index: number): string => drawing.style?.line ?? rainbow[index % rainbow.length] ?? color;
   if (frame.phase === 'geometry' && pa.x !== null && pb.x !== null) {
-    // Band fills default OFF — a translucent wash across the chart reads as fog.
-    // Picking a Fill color in the style editor enables them (8% until the slider says otherwise).
-    const fillColor = drawing.style?.fill ?? color;
-    const fillAlpha = drawing.style?.fillOpacity ?? (drawing.style?.fill !== undefined ? 0.08 : 0);
+    // Bands default to a faint rainbow wash tinted per level; a Fill override
+    // in the style editor replaces both the color and the default alpha.
     for (let index = 0; index < drawing.levels.length - 1; index++) {
       const top = pa.y + drawing.levels[index]! * (pb.y - pa.y);
       const bottom = pa.y + drawing.levels[index + 1]! * (pb.y - pa.y);
+      const fillColor = drawing.style?.fill ?? colorAt(index);
+      const fillAlpha = drawing.style?.fillOpacity ?? (drawing.style?.fill !== undefined ? 0.08 : 0.07);
       if (Math.abs(bottom - top) < 1 || fillAlpha <= 0) continue;
       frame.ctx.globalAlpha = fillAlpha * op;
       frame.ctx.fillStyle = fillColor;
@@ -263,24 +267,77 @@ function drawFibRetracement(drawing: FibRetracementDrawing, pa: Projected, pb: P
     frame.ctx.setLineDash([]);
     frame.ctx.globalAlpha = frame.opacity ?? 1;
   }
-  const textColor = drawing.style?.text ?? frame.colors.label;
-  for (const level of drawing.levels) {
-    const y = pa.y + level * (pb.y - pa.y);
+  const ya = pa.y;
+  const yb = pb.y;
+  drawing.levels.forEach((level, index) => {
+    const y = ya! + level * (yb! - ya!);
     if (frame.phase === 'geometry') {
       const levelWidth = level === 0 || level === 1 ? width : Math.min(width, 1);
-      stroke(frame, color, levelWidth);
+      stroke(frame, colorAt(index), levelWidth);
       frame.ctx.setLineDash(level === 0 || level === 0.5 || level === 1 ? [] : [4 * frame.scale, 4 * frame.scale]);
       frame.ctx.beginPath();
       frame.ctx.moveTo(left, y);
       frame.ctx.lineTo(frame.width, y);
       frame.ctx.stroke();
       frame.ctx.setLineDash([]);
-      continue;
+      return;
     }
-    if (y < -frame.height || y > frame.height * 2) continue;
+    if (y < -frame.height || y > frame.height * 2) return;
     const price = drawing.anchors[0].price + level * (drawing.anchors[1].price - drawing.anchors[0].price);
-    drawLabel(frame, `${level}  ${formatPrice(price)}`, frame.width - 6 * frame.scale, y, 'right', textColor);
-  }
+    drawLabel(frame, `${level}  ${formatPrice(price)}`, frame.width - 6 * frame.scale, y, 'right', drawing.style?.text ?? colorAt(index));
+  });
+}
+
+/** Ray from `a` through `b`, extended to the right viewport edge. */
+function rayToEdge(a: Point, b: Point, width: number, height: number): Point {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (Math.abs(dx) < 1e-9) return { x: a.x, y: dy >= 0 ? height : 0 };
+  const endX = width;
+  return { x: endX, y: a.y + (dy / dx) * (endX - a.x) };
+}
+
+function drawFibSpeedFan(drawing: FibSpeedFanDrawing, pa: Projected, pb: Projected, frame: Frame): void {
+  const from = toPoint(pa);
+  const pivot = toPoint(pb);
+  if (frame.phase !== 'geometry' || from === null || pivot === null) return;
+  const { color, width } = strokeOf(frame, drawing, frame.colors.line, 1);
+  const op = frame.opacity ?? 1;
+  const rainbow = frame.colors.channel;
+  // Dashed trendline connecting the anchors, so the fan's basis is visible.
+  frame.ctx.globalAlpha = 0.55 * op;
+  stroke(frame, color, Math.min(width, 1));
+  frame.ctx.setLineDash([4 * frame.scale, 4 * frame.scale]);
+  frame.ctx.beginPath();
+  frame.ctx.moveTo(from.x, from.y);
+  frame.ctx.lineTo(pivot.x, pivot.y);
+  frame.ctx.stroke();
+  frame.ctx.setLineDash([]);
+  drawing.levels.forEach((level, index) => {
+    const colorAtLevel = drawing.style?.line ?? rainbow[index % rainbow.length] ?? color;
+    const through = { x: pivot.x, y: from.y + level * (pivot.y - from.y) };
+    const [start, end] = level === 0
+      ? [{ x: from.x, y: from.y }, rayToEdge(from, { x: pivot.x, y: from.y }, frame.width, frame.height)]
+      : [from, rayToEdge(from, through, frame.width, frame.height)];
+    stroke(frame, colorAtLevel, level === 0 || level === 1 ? width : Math.min(width, 1));
+    frame.ctx.globalAlpha = op;
+    frame.ctx.beginPath();
+    frame.ctx.moveTo(start.x, start.y);
+    frame.ctx.lineTo(end.x, end.y);
+    frame.ctx.stroke();
+  });
+  frame.ctx.globalAlpha = frame.opacity ?? 1;
+  // Level labels ride each ray's right-edge end, like the channel's level tags.
+  const textColor = drawing.style?.text ?? frame.colors.label;
+  drawing.levels.forEach((level, index) => {
+    const through = { x: pivot.x, y: from.y + level * (pivot.y - from.y) };
+    const end = level === 0
+      ? rayToEdge(from, { x: pivot.x, y: from.y }, frame.width, frame.height)
+      : rayToEdge(from, through, frame.width, frame.height);
+    if (end.y < -20 || end.y > frame.height + 20) return;
+    const colorAtLevel = drawing.style?.text ?? drawing.style?.line ?? rainbow[index % rainbow.length] ?? textColor;
+    drawLabel(frame, `${level}`, frame.width - 6 * frame.scale, end.y, 'right', colorAtLevel, { bgAlpha: 0 });
+  });
 }
 
 function drawFibTimezone(drawing: FibTimezoneDrawing, pa: Projected, pb: Projected, frame: Frame): void {
@@ -627,6 +684,9 @@ export function drawDrawing(drawing: Drawing, frame: Frame): void {
       break;
     case 'fib_retracement':
       drawFibRetracement(drawing, pa, pb, frame);
+      break;
+    case 'fib_speed_fan':
+      drawFibSpeedFan(drawing, pa, pb, frame);
       break;
     case 'fib_timezone':
       drawFibTimezone(drawing, pa, pb, frame);

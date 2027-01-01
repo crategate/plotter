@@ -73,7 +73,7 @@ export function isDrawing(value: unknown): value is Drawing {
   if (value.kind === 'horizontal_line' || value.kind === 'vertical_line') return isAnchor(value.anchor);
   if (!Array.isArray(value.anchors) || value.anchors.length !== 2 || !value.anchors.every(isAnchor)) return false;
   if (value.kind === 'trendline') return typeof value.extendLeft === 'boolean' && typeof value.extendRight === 'boolean';
-  if (value.kind === 'fib_retracement') {
+  if (value.kind === 'fib_retracement' || value.kind === 'fib_speed_fan') {
     return Array.isArray(value.levels) && value.levels.every(isFiniteNumber);
   }
   return true;

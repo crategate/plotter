@@ -109,8 +109,9 @@ export const PALETTES: readonly ChartPalette[] = [
     accent: '#fabd2f',
     accent2: '#d3869b',
     warn: '#fe8019',
+    // Kev: blue/yellow candle pair — gruvbox's own faded blue vs dark yellow.
     up: '#83a598',
-    down: '#fb4934',
+    down: '#d79921',
     indicators: { maFast: '#b8bb26', maSlow: '#d3869b' },
     grid: '#32302f',
     crosshair: '#928374',
@@ -132,10 +133,10 @@ export const PALETTES: readonly ChartPalette[] = [
     accent: '#89dceb',
     accent2: '#cba6f7',
     warn: '#fab387',
-    // Kev: darkened the pastel candles for more contrast against the bg.
-    up: '#5fd4c4',
-    down: '#e56ba6',
-    indicators: { maFast: '#a6e3a1', maSlow: '#f9e2af', rsi: '#e56ba6' },
+    // Kev: darkened the pastel candles for more contrast against the bg, now blue vs yellow.
+    up: '#89b4fa',
+    down: '#f9e2af',
+    indicators: { maFast: '#a6e3a1', maSlow: '#94e2d5', rsi: '#e56ba6' },
     backgroundGradient: 'linear-gradient(180deg, #23233a 0%, #1e1e2e 55%, #181825 100%)',
     grid: '#2a2a3c',
     crosshair: '#9399b2',
@@ -158,9 +159,9 @@ export const PALETTES: readonly ChartPalette[] = [
     accent: '#04a5e5',
     accent2: '#8839ef',
     warn: '#df8e1d',
-    up: '#179299',
-    down: '#ea76cb',
-    indicators: { maFast: '#40a02b', maSlow: '#7287fd' },
+    up: '#1e66f5',
+    down: '#df8e1d',
+    indicators: { maFast: '#40a02b', maSlow: '#8839ef' },
     grid: '#d9dce3',
     crosshair: '#9ca0b0',
     crosshairLabel: '#bcc0cc',
@@ -206,39 +207,16 @@ export const PALETTES: readonly ChartPalette[] = [
     accent: '#ffb86c',
     accent2: '#bd93f9',
     warn: '#f1fa8c',
-    up: '#8be9fd',
-    down: '#ff79c6',
-    indicators: { maFast: '#50fa7b', maSlow: '#ff79c6' },
+    // Kev: candles went green/purple — Dracula's own pair, cyan freed up for indicators.
+    up: '#50fa7b',
+    down: '#bd93f9',
+    indicators: { maFast: '#f1fa8c', maSlow: '#ff79c6' },
     backgroundGradient: 'linear-gradient(135deg, #302244 0%, #282a36 55%, #1f2029 100%)',
     grid: '#303341',
     crosshair: '#6272a4',
     crosshairLabel: '#44475a',
     axisText: '#bfbfbf',
     axisBorder: '#44475a',
-  },
-  {
-    id: 'nord',
-    name: 'Nord',
-    note: 'Cool arctic blues',
-    kind: 'dark',
-    bg: '#2e3440',
-    panel: '#3b4252',
-    panelHover: '#434c5e',
-    border: '#434c5e',
-    text: '#d8dee9',
-    muted: '#7b88a1',
-    accent: '#81a1c1',
-    accent2: '#b48ead',
-    warn: '#ebcb8b',
-    up: '#88c0d0',
-    down: '#d08770',
-    indicators: { maFast: '#a3be8c', maSlow: '#b48ead' },
-    // Kev: the top-lit gradient read as haze over the whole chart — removed.
-    grid: '#3b4252',
-    crosshair: '#616e81',
-    crosshairLabel: '#434c5e',
-    axisText: '#d8dee9',
-    axisBorder: '#434c5e',
   },
   {
     id: 'rose-pine',
@@ -263,30 +241,6 @@ export const PALETTES: readonly ChartPalette[] = [
     crosshairLabel: '#26233a',
     axisText: '#e0def4',
     axisBorder: '#26233a',
-  },
-  {
-    id: 'everforest-dark',
-    name: 'Everforest',
-    note: 'Warm soft-green forest',
-    kind: 'dark',
-    bg: '#2f383e',
-    panel: '#272e33',
-    panelHover: '#3d484d',
-    border: '#414b52',
-    text: '#d3c6aa',
-    muted: '#859289',
-    accent: '#dbbc88',
-    accent2: '#d699b6',
-    warn: '#e67e80',
-    up: '#a7c080',
-    down: '#e69875',
-    indicators: { maFast: '#83c092', maSlow: '#d699b6' },
-    // Kev: the top-lit gradient read as haze over the whole chart — removed.
-    grid: '#3d484d',
-    crosshair: '#859289',
-    crosshairLabel: '#3d484d',
-    axisText: '#d3c6aa',
-    axisBorder: '#414b52',
   },
   {
     id: 'kanagawa',
@@ -327,9 +281,9 @@ export const PALETTES: readonly ChartPalette[] = [
     accent: '#98c379',
     accent2: '#c678dd',
     warn: '#d19a66',
-    // Kev: candles a hair darker; SMA 20 was blue-on-blue with the candles.
-    up: '#41a5b2',
-    down: '#be5033',
+    // Kev: candles are now One Dark's own blue/yellow pair; MA green/purple stay clear of them.
+    up: '#61afef',
+    down: '#e5c07b',
     indicators: { maFast: '#98c379', maSlow: '#c678dd' },
     backgroundGradient: 'linear-gradient(135deg, #2e333d 0%, #282c34 55%, #21252b 100%)',
     grid: '#353b45',
@@ -352,8 +306,9 @@ export const PALETTES: readonly ChartPalette[] = [
     accent: '#d2a8ff',
     accent2: '#79c0ff',
     warn: '#e3b341',
+    // Kev: candles went blue/yellow — GitHub's own palette hues, max contrast on #0d1117.
     up: '#58a6ff',
-    down: '#f85149',
+    down: '#d29922',
     indicators: { maFast: '#a5d6ff', maSlow: '#bc8cff' },
     grid: '#1c2129',
     crosshair: '#6e7681',
@@ -574,7 +529,7 @@ export function paletteFor(themeId: string | undefined): ChartPalette {
   return PALETTES.find((palette) => palette.id === themeId) ?? PALETTES[0];
 }
 
-/** Cycle order for Alt+Shift+T and daily rotation. */
+/** Cycle order for Shift+Y and daily rotation. */
 export function nextThemeId(themeId: string): string {
   const index = PALETTES.findIndex((palette) => palette.id === themeId);
   const next = (index === -1 ? 0 : index + 1) % PALETTES.length;
