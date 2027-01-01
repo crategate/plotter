@@ -600,6 +600,8 @@ export interface DrawingColors {
   /** Per-level rainbow for fib channels, rotated to the palette's accent hue. */
   channel: string[];
   prz: string;
+  /** Color a harmonic placement tints toward while its ratios match no textbook pattern. */
+  invalid: string;
   label: string;
   labelBackground: string;
   up: string;
@@ -698,6 +700,9 @@ export function drawingColorsFor(palette: ChartPalette): DrawingColors {
     harmonicFill: harmonic,
     channel: channelColorsFor(palette),
     prz: palette.up,
+    // Candle-down red reads as "no" in every theme; the harmonic pop color is
+    // derived to sit far from this hue, so the invalid tint always contrasts.
+    invalid: palette.down,
     label: palette.text,
     labelBackground: palette.bg,
     up: palette.up,
@@ -761,6 +766,7 @@ export const DEFAULT_DRAW_COLORS: DrawingColors = {
   harmonicFill: '#22d3ee',
   channel: channelColorsFor({ kind: 'dark', accent: '#38bdf8' }),
   prz: '#22c55e',
+  invalid: '#ef4444',
   label: '#e4e4e7',
   labelBackground: '#18181b',
   up: '#22c55e',

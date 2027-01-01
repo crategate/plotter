@@ -22,7 +22,7 @@ import {
 } from '../types/drawing';
 import { barIntervalSeconds, type Candle } from '../types/market';
 import type { WorkspaceState } from '../store/workspaceStore';
-import { shiftAnchors, shiftFibChannelAnchors, shiftHarmonicAnchors, type ChartPosition } from './anchors';
+import { shiftAnchors, shiftFibChannelAnchors, type ChartPosition } from './anchors';
 import type { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
 import { snapAnglePoint, toPoint, type Point } from './render/geometry';
 
@@ -60,8 +60,8 @@ type AxisLineDrag = {
 type HarmonicDrag = {
   kind: 'harmonic';
   drawingId: string;
-  handle: HarmonicPoint | 'body';
-  originPosition: ChartPosition | null;
+  /** The grabbed vertex; harmonics have no whole-body drag — geometry clicks pass through to the chart. */
+  handle: HarmonicPoint;
   original: HarmonicAnchors;
   anchors: HarmonicAnchors;
 };
@@ -311,12 +311,11 @@ export class ChartInteractionController {
         original: copy,
         anchors: copy.map((anchor) => ({ ...anchor })) as FibChannelAnchors,
       };
-    } else if (isHarmonic(drawing) && (hit.handle === 'body' || (HARMONIC_POINTS as readonly string[]).includes(hit.handle))) {
+    } else if (isHarmonic(drawing) && (HARMONIC_POINTS as readonly string[]).includes(hit.handle)) {
       this.drag = {
         kind: 'harmonic',
         drawingId: drawing.id,
-        handle: hit.handle as HarmonicPoint | 'body',
-        originPosition: this.positionAt(at),
+        handle: hit.handle as HarmonicPoint,
         original: cloneHarmonicAnchors(drawing.anchors),
         anchors: cloneHarmonicAnchors(drawing.anchors),
       };
@@ -403,15 +402,9 @@ export class ChartInteractionController {
       return;
     }
 
-    if (drag.handle === 'body') {
-      const position = this.positionAt(at);
-      if (drag.originPosition !== null && position !== null) {
-        drag.anchors = shiftHarmonicAnchors(drag.original, drag.originPosition, position);
-      }
-    } else {
-      const snapped = this.snap(at);
-      if (snapped !== null) drag.anchors[drag.handle] = snapped;
-    }
+    // Vertex-only: the snapped point lands where the pointer is (magnet applies).
+    const snapped = this.snap(at);
+    if (snapped !== null) drag.anchors[drag.handle] = snapped;
     this.primitive.setOverride(drag.drawingId, drag.anchors);
   };
 

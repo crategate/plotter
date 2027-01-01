@@ -307,14 +307,17 @@ describe('ChartInteractionController', () => {
     expect(isHarmonic(afterVertex) ? afterVertex.anchors.D?.price : null).toBe(420);
     expect(isHarmonic(afterVertex) ? afterVertex.anchors.X?.price : null).toBe(500);
 
-    // Drag shaded XAB triangle body (inside the triangle, under the XB top edge) up 10px -> every anchor +10 price.
+    // A click on the shaded XAB triangle body (inside the triangle) no longer
+    // grabs the drawing: nothing is selected, nothing moves, and the chart
+    // pans freely instead.
     container.dispatchEvent(pointer('pointerdown', 150, 105));
     container.dispatchEvent(pointer('pointermove', 150, 95));
     container.dispatchEvent(pointer('pointerup', 150, 95));
     const afterBody = store.getState().drawings[0];
-    expect(isHarmonic(afterBody) ? afterBody.anchors.X?.price : null).toBe(510);
-    expect(isHarmonic(afterBody) ? afterBody.anchors.A?.price : null).toBe(490);
-    expect(isHarmonic(afterBody) ? afterBody.anchors.D?.price : null).toBe(430);
+    expect(store.getState().selectedDrawingId).toBeNull();
+    expect(isHarmonic(afterBody) ? afterBody.anchors.X?.price : null).toBe(500);
+    expect(isHarmonic(afterBody) ? afterBody.anchors.A?.price : null).toBe(480);
+    expect(isHarmonic(afterBody) ? afterBody.anchors.D?.price : null).toBe(420);
   });
 
   it('plots an M-shaped harmonic entirely from the keyboard: H/L move, Space locks', () => {

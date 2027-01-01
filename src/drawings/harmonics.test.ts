@@ -1,7 +1,7 @@
 import type { UTCTimestamp } from 'lightweight-charts';
 import { describe, expect, it } from 'vitest';
 import type { ChartAnchor } from '../types/drawing';
-import { assistHarmonic, computeLegRatios, matchPatterns, PATTERN_DEFINITIONS, projectDZone, type PatternDefinition } from './harmonics';
+import { assistHarmonic, computeLegRatios, harmonicStillValid, matchPatterns, PATTERN_DEFINITIONS, projectDZone, type PatternDefinition } from './harmonics';
 
 const point = (price: number): ChartAnchor => ({ time: 0 as UTCTimestamp, price });
 const points = (prices: number[]): ChartAnchor[] => prices.map(point);
@@ -54,6 +54,26 @@ describe('matchPatterns', () => {
     const [X, A, B] = points([100, 150, 140]);
     expect(matchPatterns({ X, A, B })).toEqual([]);
     expect(namesOf({ X, A, B })).toEqual([]);
+  });
+});
+
+describe('harmonicStillValid', () => {
+  it('is neutral (valid) before three points make any ratio computable', () => {
+    const [X, A] = points([100, 150]);
+    expect(harmonicStillValid({ X })).toBe(true);
+    expect(harmonicStillValid({ X, A })).toBe(true);
+  });
+
+  it('stays true while at least one textbook pattern is still possible, false once none are', () => {
+    // AB = 0.5 of XA: Bat/Crab/Cypher/Shark still open.
+    const [x1, a1, b1] = points([100, 150, 125]);
+    expect(harmonicStillValid({ X: x1, A: a1, B: b1 })).toBe(true);
+    // AB = 0.8 of XA: no textbook band reaches it.
+    const [x2, a2, b2] = points([100, 150, 140]);
+    expect(harmonicStillValid({ X: x2, A: a2, B: b2 })).toBe(false);
+    // A completed Bat.
+    const [X, A, B, C, D] = points([100, 150, 125, 147.15, 105.7]);
+    expect(harmonicStillValid({ X, A, B, C, D })).toBe(true);
   });
 });
 

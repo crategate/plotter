@@ -123,6 +123,17 @@ export interface HarmonicAssist {
 }
 
 /**
+ * True while the partial shape cannot be judged yet (fewer than three points,
+ * so no ratio is computable) or still matches at least one textbook pattern.
+ * False once the placed points have ruled every pattern out — the placement
+ * preview tints toward the palette's `invalid` color while this is false.
+ */
+export function harmonicStillValid(anchors: PartialAnchors, options: MatchOptions = {}): boolean {
+  if (countPlaced(anchors) < 3) return true;
+  return matchPatterns(anchors, options).length > 0;
+}
+
+/**
  * Live range assist for the plotter. Call it on every pointer move with the
  * anchors placed so far. Before B exists every pattern is still possible, so
  * all potential reversal zones (PRZs) are returned. Each new point narrows the list.

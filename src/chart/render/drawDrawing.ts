@@ -25,6 +25,8 @@ const PREVIEW_SLIDE_MS = 340;
 const RATIO_FADE_MS = 600;
 const LOCK_FLOURISH_MS = 600;
 const CELEBRATE_MS = 750;
+/** Fade duration for the placement preview's valid/invalid color change. Mirrored in DrawingsPrimitive. */
+const VALIDITY_FADE_MS = 400;
 
 const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
 /** Overshoots slightly past 1 then settles, for the lock-in boop. */
@@ -90,6 +92,11 @@ export interface HarmonicAnim {
   lockKey?: string;
   /** The whole-shape lock-in celebration: vertices pop outward, legs thicken, then settle. */
   celebrateT0?: number;
+  /** Whether the placed points still match at least one textbook pattern (always current, even when animations are settled). */
+  validNow?: boolean;
+  /** Timestamp of the last valid/invalid flip, and the tint level it faded from. */
+  validT0?: number;
+  validFadeFrom?: number;
 }
 
 export function formatPrice(price: number): string {
@@ -379,10 +386,20 @@ function drawHarmonic(drawing: HarmonicDrawing, frame: Frame): void {
   }
 
   const assist = assistHarmonic(drawing.anchors);
-  const { color: strokeColor, width: legWidth } = strokeOf(frame, drawing, frame.colors.harmonic, 1);
-  const fill = fillOf(drawing, frame.colors.harmonicFill, 0.24);
-  const textColor = drawing.style?.text ?? frame.colors.label;
+  const { color: kindColor, width: legWidth } = strokeOf(frame, drawing, frame.colors.harmonic, 1);
   const anim = frame.preview === true ? frame.anim : undefined;
+  // While placing, a partial shape that matches no textbook pattern fades
+  // toward the invalid color (and back) — a steady shift, never a flash.
+  let invalidTint = 0;
+  if (frame.preview === true) {
+    const target = anim?.validNow === false ? 1 : 0;
+    const from = anim?.validFadeFrom ?? target;
+    const age = anim?.validT0 !== undefined ? anim.now - anim.validT0 : Number.POSITIVE_INFINITY;
+    invalidTint = age < VALIDITY_FADE_MS ? from + (target - from) * easeOutCubic(Math.min(1, Math.max(0, age / VALIDITY_FADE_MS))) : target;
+  }
+  const strokeColor = invalidTint > 0 ? mixHex(kindColor, frame.colors.invalid, invalidTint) : kindColor;
+  const fill = fillOf(drawing, invalidTint > 0 ? mixHex(frame.colors.harmonicFill, frame.colors.invalid, invalidTint) : frame.colors.harmonicFill, 0.24);
+  const textColor = drawing.style?.text ?? frame.colors.label;
   const placingPoint = frame.preview === true ? lastPlacedPoint(drawing.anchors) : null;
   const diagonals: [HarmonicPoint, HarmonicPoint, number | null][] = [
     ['X', 'B', assist.ratios.ab],

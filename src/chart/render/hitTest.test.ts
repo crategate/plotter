@@ -99,7 +99,7 @@ describe('hitTestDrawing', () => {
     expect(hitTestDrawing(vertical, noHiddenPrice, { x: 40, y: 10 }, viewport)?.handle).toBe('body');
   });
 
-  it('hits harmonic points by name, plus legs and shaded triangles as body', () => {
+  it('hits harmonic vertex handles only — lines and triangles pass through to the chart', () => {
     const harmonic: HarmonicDrawing = {
       ...createTwoAnchorDrawing('measure', pair(0, 0, 0, 0), scope),
       kind: 'harmonic_xabcd',
@@ -111,13 +111,13 @@ describe('hitTestDrawing', () => {
         D: { time: 90 as UTCTimestamp, price: 30 },
       },
     };
-    // Vertex handles take priority.
+    // Vertex handles grab within their bonus radius.
     expect(hitAt(harmonic, 12, 78)).toBe('X');
     expect(hitAt(harmonic, 90, 70)).toBe('D');
-    // Inside shaded XAB triangle: X(10,80), A(30,20), B(50,55) -> centroid (30, 51.6)
-    expect(hitAt(harmonic, 30, 52)).toBe('body');
-    // Inside shaded BCD triangle: B(50,55), C(70,25), D(90,70) -> centroid (70, 50)
-    expect(hitAt(harmonic, 70, 50)).toBe('body');
+    // Inside the shaded XAB triangle: geometry never grabs — the click pans the chart.
+    expect(hitAt(harmonic, 30, 52)).toBeNull();
+    // On the XB leg itself (1px off at (22, 71.5)), also a pass-through.
+    expect(hitAt(harmonic, 22, 71.5)).toBeNull();
     // Far outside the pattern.
     expect(hitAt(harmonic, 5, 10)).toBeNull();
   });

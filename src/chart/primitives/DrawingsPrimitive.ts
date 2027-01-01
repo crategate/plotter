@@ -32,7 +32,7 @@ import type { Candle } from '../../types/market';
 import type { Viewport } from '../render/hitTest';
 import { hitTestDrawing, type HitResult } from '../render/hitTest';
 import { createProjector, scaleProjector, type Projector, type SeriesMeta } from '../render/projector';
-import { computeLegRatios } from '../../drawings/harmonics';
+import { computeLegRatios, harmonicStillValid } from '../../drawings/harmonics';
 import { HARMONIC_POINTS, type HarmonicPoint } from '../../types/drawing';
 
 /** Canvas target type, derived from the renderer signature so fancy-canvas types never need to be a direct dependency. */
@@ -46,6 +46,8 @@ const PREVIEW_SLIDE_MS = 340;
 const RATIO_FADE_MS = 600;
 /** Steady tint level of the live ratio label once its fade settles (mix toward the PRZ color). */
 const RATIO_TINT = 0.4;
+/** Fade duration for the placement preview's valid/invalid color change. Mirrored in drawDrawing. */
+const VALIDITY_FADE_MS = 400;
 const LOCK_FLOURISH_MS = 600;
 const CELEBRATE_MS = 750;
 const HIGHLIGHT_MS = 160;
@@ -84,7 +86,11 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     ratioFadeFrom: 0,
     lockT0: Number.NEGATIVE_INFINITY,
     lockKey: '',
+    validT0: Number.NEGATIVE_INFINITY,
+    validFadeFrom: 0,
   };
+  /** Whether the pending harmonic's placed points still match some textbook pattern. */
+  private valid = true;
   /** Signature of the last pending harmonic, so setPending can detect what changed. */
   private lastPendingSig: { placedCount: number; previewLogical: number | null; previewPrice: number | null; ratios: string } | null = null;
   /** The committed drawing playing its lock-in celebration, and when it started. */
@@ -267,6 +273,19 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       this.anim.ratioPulseT0 = now;
     }
     this.lastPendingSig = { placedCount, previewLogical, previewPrice: previewAnchor?.price ?? null, ratios: ratiosSig };
+
+    // Validity tint: once three points exist, a shape matching no textbook
+    // pattern fades toward the invalid color (and back), chasing like the
+    // ratio tint so rapid pointer moves never snap or flash.
+    const valid = harmonicStillValid(anchors);
+    if (valid !== this.valid) {
+      const age = now - this.anim.validT0;
+      const target = this.valid ? 0 : 1;
+      const settled = age < VALIDITY_FADE_MS ? this.anim.validFadeFrom + (target - this.anim.validFadeFrom) * easeOutCubic(Math.min(1, Math.max(0, age / VALIDITY_FADE_MS))) : target;
+      this.anim.validFadeFrom = settled;
+      this.anim.validT0 = now;
+      this.valid = valid;
+    }
     this.drive();
   }
 
@@ -301,15 +320,23 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     return (
       (this.anim.previewToLogical !== null && previewAge < PREVIEW_SLIDE_MS) ||
       now - this.anim.ratioPulseT0 < RATIO_FADE_MS ||
+      now - this.anim.validT0 < VALIDITY_FADE_MS ||
       now - this.anim.lockT0 < LOCK_FLOURISH_MS ||
       now - this.celebrateT0 < CELEBRATE_MS ||
       now - this.highlightT0 < HIGHLIGHT_MS
     );
   }
 
+  /**
+   * Animation timestamps for the renderer. The validity fields are always
+   * current even when animations are settled, so an invalid preview keeps its
+   * tint after the fade finishes (drawDrawing reads `now` to tell settled
+   * from mid-fade).
+   */
   private harmonicAnim(): HarmonicAnim {
+    const active = this.animActive();
     return {
-      now: typeof performance === 'undefined' ? Number.POSITIVE_INFINITY : performance.now(),
+      now: active && typeof performance !== 'undefined' ? performance.now() : Number.POSITIVE_INFINITY,
       previewFromLogical: this.anim.previewFromLogical ?? undefined,
       previewToLogical: this.anim.previewToLogical ?? undefined,
       previewFromPrice: this.anim.previewFromPrice ?? undefined,
@@ -320,6 +347,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       lockT0: this.anim.lockT0,
       lockKey: this.anim.lockKey,
       celebrateT0: this.celebrateId !== null ? this.celebrateT0 : undefined,
+      validNow: this.valid,
+      validT0: this.anim.validT0,
+      validFadeFrom: this.anim.validFadeFrom,
     };
   }
 
@@ -343,6 +373,10 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     if (kind === null || anchors === undefined) {
       this.pending = null;
       this.lastPendingSig = null;
+      // A fresh placement starts neutral, with no fade from the old one's tint.
+      this.valid = true;
+      this.anim.validFadeFrom = 0;
+      this.anim.validT0 = Number.NEGATIVE_INFINITY;
     } else if (kind === 'harmonic_xabcd' && !Array.isArray(anchors) && !('time' in anchors)) {
       this.pending = { ...createHarmonicDrawing(anchors, PENDING_SCOPE), id: PENDING_ID };
     } else if ((kind === 'horizontal_line' || kind === 'vertical_line') && !Array.isArray(anchors) && 'time' in anchors) {
@@ -466,7 +500,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       frame.preview = isPending;
       frame.opacity = drawing.style?.opacity ?? 1;
       const wantsAnim = (isPending && isHarmonic(drawing)) || drawing.id === this.celebrateId;
-      frame.anim = wantsAnim && isHarmonic(drawing) && this.animActive() ? this.harmonicAnim() : undefined;
+      frame.anim = wantsAnim && isHarmonic(drawing) ? this.harmonicAnim() : undefined;
       drawDrawing(drawing, frame);
       frame.ctx.restore();
     }

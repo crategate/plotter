@@ -1,5 +1,5 @@
 import type { UTCTimestamp } from 'lightweight-charts';
-import { HARMONIC_POINTS, type AnchorPair, type FibChannelAnchors, type HarmonicAnchors } from '../types/drawing';
+import { type AnchorPair, type FibChannelAnchors } from '../types/drawing';
 
 /** A position in chart coordinates. */
 export interface ChartPosition {
@@ -28,25 +28,4 @@ export function shiftFibChannelAnchors(anchors: FibChannelAnchors, from: ChartPo
     time: (Number(anchor.time) + timeDelta) as UTCTimestamp,
     price: anchor.price + priceDelta,
   })) as FibChannelAnchors;
-}
-
-/** Moves every placed point of a harmonic pattern by the same chart-coordinate delta from drag start. */
-export function shiftHarmonicAnchors(
-  anchors: HarmonicAnchors,
-  from: ChartPosition,
-  to: ChartPosition,
-): HarmonicAnchors {
-  const timeDelta = Number(to.time) - Number(from.time);
-  const priceDelta = to.price - from.price;
-  const shifted: HarmonicAnchors = {};
-  for (const point of HARMONIC_POINTS) {
-    const anchor = anchors[point];
-    if (anchor !== undefined) {
-      shifted[point] = {
-        time: (Number(anchor.time) + timeDelta) as UTCTimestamp,
-        price: anchor.price + priceDelta,
-      };
-    }
-  }
-  return shifted;
 }

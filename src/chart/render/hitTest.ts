@@ -6,7 +6,7 @@ import {
   type Drawing,
   type HarmonicPoint,
 } from '../../types/drawing';
-import { channelLevelLine, distanceToSegment, lineEndpoints, pointInTriangle, toPoint, type Point, type Projected } from './geometry';
+import { channelLevelLine, distanceToSegment, lineEndpoints, toPoint, type Point, type Projected } from './geometry';
 import type { Projector } from './projector';
 
 /** `start`/`end`/`top`, `anchor`, or `X`..`D` are draggable handles; `body` is the whole-drawing drag zone. */
@@ -33,17 +33,7 @@ export const HIT_TOLERANCE_PX = 6;
 /** Handles are easier to grab than lines. */
 const HANDLE_BONUS_PX = 6;
 
-const HARMONIC_LEGS: readonly [HarmonicPoint, HarmonicPoint][] = [
-  ['X', 'A'],
-  ['A', 'B'],
-  ['B', 'C'],
-  ['C', 'D'],
-];
 
-const HARMONIC_TRIANGLES: readonly [HarmonicPoint, HarmonicPoint, HarmonicPoint][] = [
-  ['X', 'A', 'B'],
-  ['B', 'C', 'D'],
-];
 
 /**
  * x positions of the projected Fibonacci time zone lines for a two-anchor pair.
@@ -88,27 +78,15 @@ export function hitTestDrawing(
   }
 
   if (drawing.kind === 'harmonic_xabcd') {
-    const projected: Partial<Record<HarmonicPoint, Point>> = {};
+    // Harmonics are handle-only: lines and shaded triangles pass clicks and
+    // drags straight through to the chart, so a stray click pans the view
+    // instead of yanking the whole pattern around. Only the XABCD vertices
+    // grab.
+    if (parts === 'body') return null;
     for (const name of HARMONIC_POINTS) {
       const anchor = drawing.anchors[name];
       if (anchor === undefined) continue;
-      const p = project.anchor(anchor);
-      if (parts !== 'body' && near(p, at, tolerance + HANDLE_BONUS_PX)) return hit(name);
-      const pt = toPoint(p);
-      if (pt !== null) projected[name] = pt;
-    }
-    if (parts === 'handle') return null;
-
-    for (const [fromKey, toKey] of HARMONIC_LEGS) {
-      const a = projected[fromKey];
-      const b = projected[toKey];
-      if (a !== undefined && b !== undefined && distanceToSegment(at, a, b) <= tolerance) return hit('body');
-    }
-    for (const [p1, p2, p3] of HARMONIC_TRIANGLES) {
-      const a = projected[p1];
-      const b = projected[p2];
-      const c = projected[p3];
-      if (a !== undefined && b !== undefined && c !== undefined && pointInTriangle(at, a, b, c)) return hit('body');
+      if (near(project.anchor(anchor), at, tolerance + HANDLE_BONUS_PX)) return hit(name);
     }
     return null;
   }
