@@ -1,6 +1,6 @@
 import type { UTCTimestamp } from 'lightweight-charts';
 
-export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1D';
+export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1D' | '1W';
 
 export const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
   '1m': 60,
@@ -9,14 +9,15 @@ export const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
   '1h': 3600,
   '4h': 14400,
   '1D': 86400,
+  '1W': 604800,
 };
 
 /**
  * Compact chart labels for the window title (Firefox tab strips show only the
- * title): minutes and hours keep their number (1M, 15M, 4H); the day chart is
- * just D. Add week/month timeframes here as `W` / `M` when they exist.
+ * title): minutes and hours keep their number (1M, 15M, 4H); the day and week
+ * charts are just D / W. Add month timeframes here as `M` when they exist.
  */
-/** Toolbar and hotkey slot order: number keys 1-6 select these timeframes. */
+/** Toolbar and hotkey slot order: number keys 1-7 select these timeframes. */
 export const TIMEFRAME_SLOTS = Object.keys(TIMEFRAME_SECONDS) as Timeframe[];
 
 export const TIMEFRAME_LABELS: Record<Timeframe, string> = {
@@ -26,6 +27,7 @@ export const TIMEFRAME_LABELS: Record<Timeframe, string> = {
   '1h': '1H',
   '4h': '4H',
   '1D': 'D',
+  '1W': 'W',
 };
 
 /** Window/tab title: bare ticker, one space, the active chart's compact label. */

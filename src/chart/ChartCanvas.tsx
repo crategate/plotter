@@ -9,7 +9,7 @@ import { ChartInteractionController } from './interactionController';
 import type { PlacementPulseDetail } from './interactionController';
 import { IndicatorManager } from './indicators/IndicatorManager';
 import { DrawingsPrimitive } from './primitives/DrawingsPrimitive';
-import { VerticalZoomController } from './verticalZoom';
+import { VerticalZoomController, resetZoomCalibration } from './verticalZoom';
 import { PaneSurfaceFx } from './paneSurfaceFx';
 import { MOTION } from './motion';
 import { axisLabelState, easeInOutCubic, flattenScaleAt, restingRange, swapCanvasOpacity, swapZoomStep } from './viewportGlide';
@@ -99,6 +99,9 @@ function collectChartCanvases(chart: IChartApi): { plot: HTMLCanvasElement[]; ax
   return { plot: [...plot], axis: [...axis] };
 }
 
+/** Last inline styles applied to a canvas, so per-frame writes only touch what actually changed. */
+const lastFrameStyles = new WeakMap<HTMLCanvasElement, { transform: string; opacity: string; filter: string }>();
+
 function applyPlotFrame(
   canvases: Iterable<HTMLCanvasElement>,
   frame: { scaleY: number; opacity: number; grayscale?: number; blurPx?: number },
@@ -112,11 +115,14 @@ function applyPlotFrame(
   if (blur > 0.01) filters.push(`blur(${blur.toFixed(2)}px)`);
   const filter = filters.length > 0 ? filters.join(' ') : '';
   for (const canvas of canvases) {
+    const previous = lastFrameStyles.get(canvas);
+    if (previous !== undefined && previous.transform === transform && previous.opacity === opacity && previous.filter === filter) continue;
+    lastFrameStyles.set(canvas, { transform, opacity, filter });
     canvas.style.transformOrigin = '50% 50%';
     canvas.style.transform = transform;
     canvas.style.opacity = opacity;
     canvas.style.filter = filter;
-    canvas.style.willChange = filter !== '' ? 'transform, opacity, filter' : 'transform, opacity';
+    canvas.style.willChange = 'transform, opacity, filter';
   }
 }
 
@@ -124,6 +130,9 @@ function applyAxisFrame(canvases: Iterable<HTMLCanvasElement>, state: { opacity:
   const opacity = state.opacity.toFixed(3);
   const filter = state.blurPx > 0.05 ? `blur(${state.blurPx.toFixed(2)}px)` : '';
   for (const canvas of canvases) {
+    const previous = lastFrameStyles.get(canvas);
+    if (previous !== undefined && previous.transform === '' && previous.opacity === opacity && previous.filter === filter) continue;
+    lastFrameStyles.set(canvas, { transform: '', opacity, filter });
     canvas.style.opacity = opacity;
     canvas.style.filter = filter;
     canvas.style.willChange = 'opacity, filter';
@@ -132,6 +141,7 @@ function applyAxisFrame(canvases: Iterable<HTMLCanvasElement>, state: { opacity:
 
 function resetAxisStyles(canvases: Iterable<HTMLCanvasElement>): void {
   for (const canvas of canvases) {
+    lastFrameStyles.delete(canvas);
     canvas.style.opacity = '';
     canvas.style.filter = '';
     canvas.style.willChange = '';
@@ -140,6 +150,7 @@ function resetAxisStyles(canvases: Iterable<HTMLCanvasElement>): void {
 
 function resetCanvasStyles(canvases: Iterable<HTMLCanvasElement>): void {
   for (const canvas of canvases) {
+    lastFrameStyles.delete(canvas);
     canvas.style.transform = '';
     canvas.style.transformOrigin = '';
     canvas.style.opacity = '';
@@ -194,6 +205,12 @@ function startFlattenRun(args: {
 
   const touchedPlot = new Set<HTMLCanvasElement>();
   const touchedAxis = new Set<HTMLCanvasElement>();
+  // Canvas set snapshot: recomputed only when the swap replaces canvases, never
+  // per frame — a full pane DOM walk on every rAF tick wasted the frame budget
+  // that the blur filter needs.
+  let canvasSets = collectChartCanvases(chart);
+  canvasSets.plot.forEach((c) => touchedPlot.add(c));
+  canvasSets.axis.forEach((c) => touchedAxis.add(c));
   const restoreGutters = () => {
     for (const plan of gutterPlans.values()) {
       plan.scale.applyOptions({ minimumWidth: plan.originalMin });
@@ -206,20 +223,18 @@ function startFlattenRun(args: {
     if (swapped) return;
     swapped = true;
     swap();
-    const sets = collectChartCanvases(chart);
-    sets.plot.forEach((c) => touchedPlot.add(c));
-    sets.axis.forEach((c) => touchedAxis.add(c));
-    applyPlotFrame(sets.plot, { scaleY: tune.peakScale, opacity: tune.peakOpacity });
-    applyAxisFrame(sets.axis, axisLabelState({ phase: 'in', eased: 0 }, tune.blur));
+    canvasSets = collectChartCanvases(chart);
+    canvasSets.plot.forEach((c) => touchedPlot.add(c));
+    canvasSets.axis.forEach((c) => touchedAxis.add(c));
+    applyPlotFrame(canvasSets.plot, { scaleY: tune.peakScale, opacity: tune.peakOpacity });
+    applyAxisFrame(canvasSets.axis, axisLabelState({ phase: 'in', eased: 0 }, tune.blur));
     flushDraw();
   };
 
   const applyState = (state: { phase: 'out' | 'in'; eased: number; raw?: number }) => {
     const tune: FlattenTuning = LOCKED_FLATTEN;
     if (state.phase === 'in' && !swapped) performSwap(tune);
-    const sets = collectChartCanvases(chart);
-    sets.plot.forEach((c) => touchedPlot.add(c));
-    sets.axis.forEach((c) => touchedAxis.add(c));
+    const sets = canvasSets;
     const fxMix = state.phase === 'out' ? state.eased : 1 - state.eased;
     applyPlotFrame(sets.plot, {
       scaleY: flattenScaleAt(state, tune.peakScale),
@@ -376,6 +391,8 @@ export function ChartCanvas({ controllerRef }: Props) {
       // Keep price-axis double-click from silently turning autoScale (and the Y lock) back on.
       handleScale: { axisDoubleClickReset: { price: false, time: true } },
     });
+    // Dev-only introspection handle for browser-console / e2e debugging.
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__plotterChart = chart;
     const applyScaleModes = () => {
       const logScale = useWorkspaceStore.getState().logScale;
       chart.priceScale('right', 0).applyOptions({ mode: logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal });
@@ -545,6 +562,8 @@ export function ChartCanvas({ controllerRef }: Props) {
         // Auto-fit once for the new bars, then freeze the price range so dragging
         // anywhere on a pane pans both X and Y (TradingView-style camera).
         for (let i = 0; i < chart.panes().length; i++) chart.priceScale('right', i).setAutoScale(true);
+        // A new data range can flip the log-scale formula category (sub-1 vs >= 1 prices).
+        resetZoomCalibration(chart);
         series.applyOptions({ priceFormat });
         series.setData(loadedBars);
         // Hand the last close to the trade menu's price-dial fallback (never enters the store).

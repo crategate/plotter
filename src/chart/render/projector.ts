@@ -21,8 +21,11 @@ export interface Projector {
 
 export interface SeriesMeta {
   barSeconds: number;
+  firstTime: UTCTimestamp | null;
   lastTime: UTCTimestamp | null;
   count: number;
+  /** Ascending bar open times in seconds. Lets anchors from other timeframes pin to the nearest real bar. */
+  times: readonly number[];
 }
 
 interface ScaleLike {
@@ -42,18 +45,44 @@ export type ProjectorChart = { timeScale(): ScaleLike };
 export type ProjectorSeries = SeriesLike;
 
 /**
- * Times beyond the loaded bars (future whitespace, or an anchor from another
- * timeframe) are placed by extrapolating the bar interval.
+ * Last bar index whose open time is <= `time`, or null when `time` sits outside
+ * the loaded range. This is what pins a drawing placed on another timeframe to
+ * the candle it actually belongs to, instead of drifting across session gaps.
  */
-function extrapolateLogical(time: UTCTimestamp, meta: SeriesMeta): number | null {
-  if (meta.lastTime === null || meta.barSeconds <= 0) return null;
-  return meta.count - 1 + (Number(time) - Number(meta.lastTime)) / meta.barSeconds;
+export function floorBarIndex(times: readonly number[], time: number): number | null {
+  if (times.length === 0) return null;
+  const last = times.length - 1;
+  if (time < times[0] || time > times[last]) return null;
+  let low = 0;
+  let high = last;
+  while (low < high) {
+    const mid = (low + high + 1) >>> 1;
+    if (times[mid] <= time) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
+/**
+ * Logical (bar index) position of a bar time. Inside the loaded data the anchor
+ * pins to the nearest bar at or before it — exact when the time is a bar open
+ * on this timeframe, floored when the anchor came from a different timeframe.
+ * Beyond either edge the bar interval extrapolates, so fib time zones and
+ * future anchors keep working past the data.
+ */
+export function logicalOfTime(time: UTCTimestamp, meta: SeriesMeta): number | null {
+  const { barSeconds, firstTime, lastTime, count, times } = meta;
+  if (barSeconds <= 0 || firstTime === null || lastTime === null) return null;
+  const at = Number(time);
+  if (at >= Number(firstTime) && at <= Number(lastTime)) return floorBarIndex(times, at);
+  if (at > Number(lastTime)) return count - 1 + (at - Number(lastTime)) / barSeconds;
+  return -(Number(firstTime) - at) / barSeconds;
 }
 
 export function createProjector(chart: ProjectorChart, series: SeriesLike, meta: () => SeriesMeta): Projector {
   const xOf = (time: UTCTimestamp): number | null => {
     const scale = chart.timeScale();
-    const logical = scale.timeToIndex(time, false) ?? extrapolateLogical(time, meta());
+    const logical = scale.timeToIndex(time, false) ?? logicalOfTime(time, meta());
     return logical === null ? null : scale.logicalToCoordinate(logical);
   };
   return {

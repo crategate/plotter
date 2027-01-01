@@ -198,7 +198,7 @@ export function harmonicWickSide(shape: HarmonicToolKind, index: number): 'high'
   return sides[Math.max(0, Math.min(index, sides.length - 1))];
 }
 
-interface DrawingScope {
+export interface DrawingScope {
   symbol: string;
   workspaceId: string;
   ownerId: string;

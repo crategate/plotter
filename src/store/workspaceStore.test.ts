@@ -24,6 +24,29 @@ const startTimeOf = (store: WorkspaceState, id: string | null | undefined): numb
 };
 
 describe('workspace store history', () => {
+  it('keeps committed drawings cloneable — no store actions leak into them', () => {
+    // A drawing that carries functions breaks BroadcastChannel structuredClone,
+    // which throws inside set() and aborts the rest of every commit (the
+    // "harmonics get stuck with the tool still armed" bug).
+    const store = newStore();
+    const harmonicAnchors: HarmonicAnchors = {
+      X: { time: START as UTCTimestamp, price: 100 },
+      A: { time: (START + 3600) as UTCTimestamp, price: 110 },
+      B: { time: (START + 7200) as UTCTimestamp, price: 95 },
+      C: { time: (START + 10800) as UTCTimestamp, price: 105 },
+      D: { time: (START + 14400) as UTCTimestamp, price: 90 },
+    };
+    const harmonicId = store.getState().addHarmonicDrawing(harmonicAnchors);
+    const trendlineId = store.getState().addTwoAnchorDrawing('trendline', pair());
+    for (const id of [harmonicId, trendlineId]) {
+      const drawing = store.getState().drawings.find((candidate) => candidate.id === id);
+      expect(drawing).toBeDefined();
+      if (drawing === undefined) throw new Error(`drawing ${id} missing`);
+      expect(Object.values(drawing).some((value) => typeof value === 'function')).toBe(false);
+      expect(() => structuredClone(drawing)).not.toThrow();
+    }
+  });
+
   it('walks back and forward through adds, drags and deletes', () => {
     const store = newStore();
     const first = store.getState().addTwoAnchorDrawing('trendline', pair());

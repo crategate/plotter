@@ -24,6 +24,7 @@ export const ALPACA_TIMEFRAMES: Readonly<Record<Timeframe, string>> = {
   '1h': '1Hour',
   '4h': '4Hour',
   '1D': '1Day',
+  '1W': '1Week',
 };
 
 export interface AlpacaCredentials {

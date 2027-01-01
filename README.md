@@ -76,7 +76,7 @@ All paths are relative to `/home/kev/dev/plotter` unless marked absolute.
 | File | What it owns |
 | :--- | :--- |
 | `src/types/drawing.ts` | `Drawing` union (`trendline`, `fib_retracement`, `fib_timezone`, `measure`, `horizontal_line`, `vertical_line`, `harmonic_xabcd`), `ChartAnchor`, `DrawingStyle`, `ToolId`, `create*` factories, `cloneDrawing`, type guards (`isTwoAnchor`, `isHarmonic`, `isAxisLine`, `isHarmonicTool`, ...), `DRAWING_SCHEMA_VERSION` |
-| `src/types/market.ts` | `Timeframe` (`1m`, `5m`, `15m`, `1h`, `4h`, `1D`), `TIMEFRAME_SLOTS`, `Candle`, `Quote`, `SymbolInfo`, `MarketDatafeed` interface, `chartTitle`, `chartUrlQuery`, `chartStateFromQuery` |
+| `src/types/market.ts` | `Timeframe` (`1m`, `5m`, `15m`, `1h`, `4h`, `1D`, `1W`), `TIMEFRAME_SLOTS`, `Candle`, `Quote`, `SymbolInfo`, `MarketDatafeed` interface, `chartTitle`, `chartUrlQuery`, `chartStateFromQuery` |
 | `src/types/indicator.ts` | `IndicatorConfig` discriminated union, `DEFAULT_INDICATORS`, `PANE_INDICATORS` (fixed order RSI, DMI, MACD), `defaultBenchmarkFor` |
 
 ### State and persistence
@@ -167,7 +167,7 @@ React components here are thin. They read store slices and dispatch store action
 | File | What it owns |
 | :--- | :--- |
 | `src/ui/Toolbar.tsx` | Top bar: symbol and logo, drawing tools, magnet, log/linear scale, indicator and theme menus |
-| `src/ui/TimeframeBar.tsx` | Timeframe slot buttons (keys `1`–`6`), sets `--tf-accent` custom property from active palette |
+| `src/ui/TimeframeBar.tsx` | Timeframe slot buttons (keys `1`–`7`), sets `--tf-accent` custom property from active palette |
 | `src/ui/TimeframeBleed.tsx` + `src/ui/timeframeBleedPlan.ts` | Timeframe label pop-and-bleed accent animation. Plan math is pure and unit-tested separately from the component |
 | `src/ui/Watchlist.tsx` | Watchlist drawer, mode tabs, add/remove symbol, logo, quote list, and the bottom TradingView attribution link (required by invariant 7) |
 | `src/ui/SelectionBar.tsx` | Floating bar for selected drawing: trendline extend toggles, style overrides (line/fill/text colors, fill opacity, line width, reset to theme) |
@@ -269,7 +269,7 @@ Run `pnpm test` for all Node tests. Run `pnpm typecheck` for both TypeScript pro
 - **Relative strength is shelved**: `relative_strength` stays in `IndicatorConfig` and `parseIndicator` so older saved workspaces still parse. `IndicatorManager` and `IndicatorMenu` do not render it and `ChartCanvas` does not fetch benchmark bars. Re-enabling it means wiring benchmark bars into `IndicatorManager.update` and rendering a series, not flipping a flag.
 - **Not built yet**: editing custom fib retracement levels, multi-select, hosted multi-user backend, Tauri wrapper. Watchlist attribution link must stay (Apache-2.0 requirement for `lightweight-charts`, since chart `attributionLogo` is off).
 - **Internal DOM dependency**: `ChartCanvas` attaches pointer events to `chart.panes()[0].getHTMLElement()`, and `PaneSurfaceFx.hostForPane` locates pane plot wrappers by walking `<tr>` children (`<td style="position:relative">` holding a `canvas`). These are `lightweight-charts` internals. After upgrading `lightweight-charts`, verify in a real browser and check `node_modules/lightweight-charts/dist/typings.d.ts`.
-- **Cross-timeframe drawings**: anchors persist as `{ time, price }` and the projector extrapolates missing bar times. This cross-timeframe behavior has unit math behind it but is not yet verified in a live browser.
+- **Cross-timeframe drawings**: anchors persist as `{ time, price }`; the projector pins a time inside the loaded data to its floor bar (`floorBarIndex` over the bar-time list) and only extrapolates past either edge, so anchors from other timeframes stay on their candle across session gaps (verified live in a browser 2026-12-31).
 - **Bundle size**: `pnpm build` emits one ~550 kB JS chunk (~173 kB gzip) and prints Vite's 500 kB chunk-size warning. Harmless for a local-first app.
 
 ## Deeper reference docs

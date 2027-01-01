@@ -151,7 +151,13 @@ export class ChartInteractionController {
 
   setBars(bars: Candle[]): void {
     this.bars = bars;
-    this.primitive.setSeriesMeta({ barSeconds: barIntervalSeconds(bars), lastTime: bars.at(-1)?.time ?? null, count: bars.length });
+    this.primitive.setSeriesMeta({
+      barSeconds: barIntervalSeconds(bars),
+      firstTime: bars[0]?.time ?? null,
+      lastTime: bars.at(-1)?.time ?? null,
+      count: bars.length,
+      times: bars.map((bar) => Number(bar.time)),
+    });
   }
 
   /** Esc, or any switch to the select tool: aborts an in-flight placement or drag, otherwise clears the selection. */
@@ -679,17 +685,19 @@ export class ChartInteractionController {
     return { time, price: bestPrice };
   }
 
-  /** Bar time at an x position, rounded to the bar grid. Past the last bar the interval is extrapolated. */
+  /** Bar time at an x position, rounded to the bar grid. Past either data edge the interval is extrapolated from the nearest edge bar, so session gaps never drift the anchor. */
   private timeAt(x: number): UTCTimestamp | null {
     const scale = this.chart.timeScale();
     const inData = scale.coordinateToTime(x);
     if (inData !== null) return typeof inData === 'number' ? (inData as UTCTimestamp) : null;
 
-    const last = this.bars.at(-1);
     const step = barIntervalSeconds(this.bars);
-    if (last === undefined || step <= 0) return null;
+    if (step <= 0 || this.bars.length === 0) return null;
     const logical = scale.coordinateToLogical(x);
     if (logical === null) return null;
+    if (logical < 0) return (Number(this.bars[0].time) + Math.round(logical) * step) as UTCTimestamp;
+    const last = this.bars.at(-1);
+    if (last === undefined) return null;
     const barsAhead = Math.round(logical - (this.bars.length - 1));
     return (Number(last.time) + barsAhead * step) as UTCTimestamp;
   }

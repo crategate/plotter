@@ -75,8 +75,6 @@ export function Toolbar() {
   const magnetMode = useWorkspaceStore((state) => state.magnetMode);
   const logScale = useWorkspaceStore((state) => state.logScale);
   const watchlistOpen = useWorkspaceStore((state) => state.watchlistOpen);
-  const canUndo = useWorkspaceStore((state) => state.past.length > 0);
-  const canRedo = useWorkspaceStore((state) => state.future.length > 0);
   const drawingCount = useWorkspaceStore((state) => state.drawings.length);
   const persistenceStatus = useWorkspaceStore((state) => state.persistenceStatus);
   const [symbols, setSymbols] = useState<SymbolInfo[]>([]);
@@ -105,7 +103,7 @@ export function Toolbar() {
 
   return (
     <header className="pl-toolbar pl-console flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-title">
-      <span className="mr-2 font-semibold tracking-tight text-ink">Plotter</span>
+      <span className="pl-brand mr-2 font-semibold tracking-tight text-ink">Plotter</span>
 
       <select
         aria-label="Symbol"
@@ -125,7 +123,9 @@ export function Toolbar() {
         ))}
       </select>
 
-      <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />
+      <SymbolLogo symbol={symbol} className="h-8 w-8" />
+
+      <div className="toolbar-divider mx-1 h-5 w-px bg-[var(--pl-border)]" />
 
       <IndicatorMenu />
 
@@ -143,7 +143,7 @@ export function Toolbar() {
         {logScale ? 'Log' : 'Linear'}
       </button>
 
-      <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />
+      <div className="toolbar-divider mx-1 h-5 w-px bg-[var(--pl-border)]" />
 
       <div ref={toolsBankRef} data-interlock className="pl-key-bank" role="group" aria-label="Drawing tools">
         {TOOLS.map((tool) => (
@@ -155,9 +155,9 @@ export function Toolbar() {
             data-on={tool.id === activeTool}
             aria-pressed={tool.id === activeTool}
             onClick={() => useWorkspaceStore.getState().setActiveTool(tool.id)}
-            className="pl-key flex w-20 min-w-0 flex-col items-center px-1 py-0.5 leading-tight disabled:opacity-40"
+            className="pl-key tool-key flex w-20 min-w-0 flex-col items-center px-1 py-0.5 leading-tight disabled:opacity-40"
           >
-            <span className="flex items-center gap-1 whitespace-nowrap"><ToolIcon id={tool.id} />{tool.label}</span>
+            <span className="flex items-center gap-1 whitespace-nowrap"><ToolIcon id={tool.id} /><span className="tool-label">{tool.label}</span></span>
             {tool.action !== undefined && <kbd>{badgeFor(tool.action)}</kbd>}
           </button>
         ))}
@@ -175,39 +175,14 @@ export function Toolbar() {
         <kbd>{badgeFor('toggle_magnet')}</kbd>
       </button>
 
-      <div className="mx-1 h-5 w-px bg-[var(--pl-border)]" />
+      <div className="toolbar-divider mx-1 h-5 w-px bg-[var(--pl-border)]" />
 
-      <div className="pl-key-bank" role="group" aria-label="Edit history">
-        <button
-          type="button"
-          disabled={!canUndo}
-          title={tooltipFor('Undo', 'undo')}
-          aria-label="Undo"
-          onClick={() => useWorkspaceStore.getState().undo()}
-          className="pl-key px-2 py-1 disabled:opacity-35"
-        >
-          Undo
-        </button>
-        <button
-          type="button"
-          disabled={!canRedo}
-          title={tooltipFor('Redo', 'redo')}
-          aria-label="Redo"
-          onClick={() => useWorkspaceStore.getState().redo()}
-          className="pl-key px-2 py-1 disabled:opacity-35"
-        >
-          Redo
-        </button>
-      </div>
-
-      <SymbolLogo symbol={symbol} className="h-8 w-8" />
-
-      <span className="ml-auto hidden text-body text-dim xl:inline">
+      <span className="ml-auto hidden text-body text-dim 2xl:inline">
         <Hint />
       </span>
 
       <span
-        className={`ml-auto text-body xl:ml-2 ${persistenceStatus === 'error' ? 'font-medium text-bear' : 'text-dim'}`}
+        className={`ml-auto text-body 2xl:ml-2 ${persistenceStatus === 'error' ? 'font-medium text-bear' : 'pl-saved text-dim'}`}
       >
         {persistenceStatus === 'error' ? 'Save failed' : `${drawingCount} saved`}
       </span>

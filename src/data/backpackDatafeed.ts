@@ -21,6 +21,7 @@ export const BACKPACK_INTERVALS: Readonly<Record<Timeframe, string>> = {
   '1h': '1h',
   '4h': '4h',
   '1D': '1d',
+  '1W': '1w',
 };
 
 export interface BackpackDatafeedOptions {

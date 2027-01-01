@@ -20,6 +20,7 @@ import {
   type HarmonicAnchors,
   type ToolId,
   type TwoAnchorKind,
+  type DrawingScope,
 } from '../types/drawing';
 import { DEFAULT_WATCHLIST, INSTRUMENTS } from '../data/instruments';
 import { isWatchlistMode, type WatchlistMode } from '../data/watchlistModes';
@@ -231,10 +232,13 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
   const insertCopy = (source: Drawing, step: number, patch: Partial<WorkspaceState> = {}): string => {
     const state = get();
     const offset = TIMEFRAME_SECONDS[state.timeframe] * PASTE_OFFSET_BARS * step;
-    const drawing = cloneDrawing(source, state, offset);
+    const drawing = cloneDrawing(source, drawingScope(state), offset);
     commit([...state.drawings, drawing], { ...patch, selectedDrawingId: drawing.id });
     return drawing.id;
   };
+
+  /** Only the three identity fields factories need — never the whole state, whose action functions break structuredClone on the BroadcastChannel. */
+  const drawingScope = (state: WorkspaceState): DrawingScope => ({ symbol: state.symbol, workspaceId: state.workspaceId, ownerId: state.ownerId });
 
   /** New drawings inherit the last opacity picked in the editor, never color overrides. */
   const withDefaultOpacity = <T extends Drawing>(drawing: T): T => {
@@ -366,19 +370,19 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     selectDrawing: (selectedDrawingId) => set({ selectedDrawingId }),
 
     addTwoAnchorDrawing: (kind, anchors) => {
-      const drawing = withDefaultOpacity(createTwoAnchorDrawing(kind, anchors, get()));
+      const drawing = withDefaultOpacity(createTwoAnchorDrawing(kind, anchors, drawingScope(get())));
       commit([...get().drawings, drawing]);
       return drawing.id;
     },
 
     addAxisLineDrawing: (kind, anchor) => {
-      const drawing = withDefaultOpacity(createAxisLineDrawing(kind, anchor, get()));
+      const drawing = withDefaultOpacity(createAxisLineDrawing(kind, anchor, drawingScope(get())));
       commit([...get().drawings, drawing]);
       return drawing.id;
     },
 
     addHarmonicDrawing: (anchors) => {
-      const drawing = withDefaultOpacity(createHarmonicDrawing(anchors, get()));
+      const drawing = withDefaultOpacity(createHarmonicDrawing(anchors, drawingScope(get())));
       const overlap = overlapStyle(anchors, get().drawings);
       if (overlap !== undefined) drawing.style = { ...drawing.style, ...overlap };
       commit([...get().drawings, drawing]);
@@ -386,7 +390,7 @@ export const createWorkspaceState: StateCreator<WorkspaceState> = (set, get) => 
     },
 
     addFibChannelDrawing: (anchors) => {
-      const drawing = withDefaultOpacity(createFibChannelDrawing(anchors, get()));
+      const drawing = withDefaultOpacity(createFibChannelDrawing(anchors, drawingScope(get())));
       commit([...get().drawings, drawing]);
       return drawing.id;
     },

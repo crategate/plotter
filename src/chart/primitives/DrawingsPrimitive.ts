@@ -31,7 +31,7 @@ import { DEFAULT_DRAW_COLORS, drawingColorsFor, type ChartPalette, type DrawingC
 import type { Candle } from '../../types/market';
 import type { Viewport } from '../render/hitTest';
 import { hitTestDrawing, type HitResult } from '../render/hitTest';
-import { createProjector, scaleProjector, type Projector, type SeriesMeta } from '../render/projector';
+import { createProjector, logicalOfTime, scaleProjector, type Projector, type SeriesMeta } from '../render/projector';
 import { computeLegRatios, harmonicStillValid } from '../../drawings/harmonics';
 import { HARMONIC_POINTS, type HarmonicPoint } from '../../types/drawing';
 
@@ -99,7 +99,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   /** When the highlighted candle changed, so its grow-in animates. */
   private highlightT0 = Number.NEGATIVE_INFINITY;
   private rafId: number | null = null;
-  private meta: SeriesMeta = { barSeconds: 0, lastTime: null, count: 0 };
+  private meta: SeriesMeta = { barSeconds: 0, firstTime: null, lastTime: null, count: 0, times: [] };
   private viewport: Viewport = { width: 0, height: 0 };
   private colors: DrawingColors = DEFAULT_DRAW_COLORS;
   /** The library caches by array reference, so this array must stay stable. */
@@ -289,11 +289,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     this.drive();
   }
 
-  /** Logical (bar index, fractional) position of a bar time from the series metadata. */
+  /** Logical (bar index) position of a bar time — pinned to a real bar inside the data, extrapolated past it. */
   private logicalOf(time: UTCTimestamp): number | null {
-    const { barSeconds, lastTime, count } = this.meta;
-    if (barSeconds <= 0 || lastTime === null) return null;
-    return count - 1 - (Number(lastTime) - Number(time)) / barSeconds;
+    return logicalOfTime(time, this.meta);
   }
 
   /** Keeps requestUpdate firing once per frame until every animation has settled. */

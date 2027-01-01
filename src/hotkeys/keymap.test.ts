@@ -299,10 +299,10 @@ describe('hotkey actions', () => {
     expect(store.getState().logScale).toBe(false);
   });
 
-  it('maps bare number keys 1-6 to the toolbar timeframe slots in order', () => {
+  it('maps bare number keys 1-7 to the toolbar timeframe slots in order', () => {
     const store = newStore();
-    const expected = ['1m', '5m', '15m', '1h', '4h', '1D'];
-    expect(resolveHotkey(key('7', { code: 'Digit7' }))).toBeNull();
+    const expected = ['1m', '5m', '15m', '1h', '4h', '1D', '1W'];
+    expect(resolveHotkey(key('8', { code: 'Digit8' }))).toBeNull();
     expected.forEach((timeframe, slot) => {
       const action = `timeframe_${slot + 1}` as HotkeyAction;
       expect(resolveHotkey(key(String(slot + 1), { code: `Digit${slot + 1}` }))).toBe(action);

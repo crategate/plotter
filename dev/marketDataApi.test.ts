@@ -81,6 +81,7 @@ describe('Alpaca server market API', () => {
       '1h': '1Hour',
       '4h': '4Hour',
       '1D': '1Day',
+      '1W': '1Week',
     });
     expect(alpacaCredentials(credentials)).toEqual({ keyId: 'key', secretKey: 'secret' });
     expect(alpacaCredentials({ ALPACA_API_KEY_ID: 'alt-key', ALPACA_API_SECRET_KEY: 'alt-secret' })).toEqual({

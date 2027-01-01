@@ -32,6 +32,7 @@ export type HotkeyAction =
   | 'timeframe_4'
   | 'timeframe_5'
   | 'timeframe_6'
+  | 'timeframe_7'
   | 'theme_next'
   | 'trade_menu'
   | 'pane_focus_next'
@@ -89,6 +90,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   timeframe_4: ['4'],
   timeframe_5: ['5'],
   timeframe_6: ['6'],
+  timeframe_7: ['7'],
   // Shift+T opens the radial trade menu; theme cycling moved to Alt+Shift+T.
   theme_next: ['Alt+Shift+T'],
   trade_menu: ['Shift+T'],
@@ -315,7 +317,8 @@ export function applyHotkey(
     case 'timeframe_3':
     case 'timeframe_4':
     case 'timeframe_5':
-    case 'timeframe_6': {
+    case 'timeframe_6':
+    case 'timeframe_7': {
       // The store guards bonds (1D only), so an out-of-range pick is a consumed no-op there.
       store.setTimeframe(TIMEFRAME_SLOTS[Number(action.slice('timeframe_'.length)) - 1]);
       return true;

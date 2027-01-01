@@ -20,6 +20,7 @@ const YAHOO_INTERVALS: Record<Timeframe, string> = {
   '1h': '1h',
   '4h': '4h',
   '1D': '1d',
+  '1W': '1wk',
 };
 
 const TWELVE_INTERVALS: Record<Timeframe, string> = {
@@ -29,6 +30,7 @@ const TWELVE_INTERVALS: Record<Timeframe, string> = {
   '1h': '1h',
   '4h': '4h',
   '1D': '1day',
+  '1W': '1week',
 };
 
 export interface SecondaryMarketOptions {
@@ -110,6 +112,8 @@ function yahooRange(timeframe: Timeframe, barCount: number): string {
       return '2y';
     case '1D':
       return '10y';
+    case '1W':
+      return 'max';
   }
 }
 

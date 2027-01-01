@@ -80,7 +80,7 @@ export function attachToFakeChart(primitive: DrawingsPrimitive): { chart: object
   };
   const series = fakeSeries();
   primitive.attached({ chart, series, requestUpdate: () => undefined } as unknown as SeriesAttachedParameter<Time>);
-  primitive.setSeriesMeta({ barSeconds: 60, lastTime: fakeBars.at(-1)?.time ?? null, count: fakeBars.length });
+  primitive.setSeriesMeta({ barSeconds: 60, firstTime: fakeBars[0]?.time ?? null, lastTime: fakeBars.at(-1)?.time ?? null, count: fakeBars.length, times: fakeBars.map((bar) => Number(bar.time)) });
   primitive.draw(fakeRenderTarget(1000, 600));
   return { chart, series, applied };
 }

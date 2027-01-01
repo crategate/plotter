@@ -25,6 +25,7 @@ export const KRAKEN_INTERVALS: Readonly<Record<Timeframe, string>> = {
   '1h': '60',
   '4h': '240',
   '1D': '1440',
+  '1W': '10080',
 };
 
 /** Kraken answers OHLC with an object keyed by its internal pair name plus a `last` bookmark. */

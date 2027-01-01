@@ -14,7 +14,7 @@ describe('chartTitle', () => {
   it('labels every timeframe, keeping numbers only for minutes and hours', () => {
     for (const timeframe of Object.keys(TIMEFRAME_SECONDS) as Timeframe[]) {
       const label = TIMEFRAME_LABELS[timeframe];
-      expect(label).toMatch(/^(?:[0-9]+[MH]|D)$/);
+      expect(label).toMatch(/^(?:[0-9]+[MH]|[DW])$/);
       expect(chartTitle('GME', timeframe)).toBe(`GME ${label}`);
     }
   });
