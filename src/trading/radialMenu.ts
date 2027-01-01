@@ -14,12 +14,11 @@ import {
   PLATFORMS,
   SIDE_LABEL,
   TRADE_KIND_LABEL,
-  TRADE_KIND_META,
   formatUsd,
   platformFor,
   sidesFor,
 } from './platforms';
-import { gaugeSpecFor, type GaugeSpec } from './gauge';
+import { SWEEP_DEG, SWEEP_START_DEG, gaugeSpecFor, type GaugeSpec } from './gauge';
 
 export type RingId = 'platform' | 'kind' | 'orderType' | 'price' | 'size' | 'leverage' | 'side' | 'tpsl' | 'tp' | 'sl';
 
@@ -30,8 +29,6 @@ export interface RadialOption {
   label: string;
   /** Big phosphor readout shown in the middle while hovering. */
   centerLabel: string;
-  /** Secondary line under the center readout. */
-  centerMeta: string;
   /** The pick this option commits when clicked. */
   pick: Partial<TradePicks>;
 }
@@ -48,15 +45,13 @@ export interface GaugeRing {
   id: RingId;
   title: string;
   spec: GaugeSpec;
-  /** Center meta line shown under the live value. */
-  meta: string;
 }
 
 export type RadialRing = OptionRing | GaugeRing;
 
 const ORDER_TYPE_OPTIONS: RadialOption[] = [
-  { id: 'order:market', label: 'Market', centerLabel: 'MARKET', centerMeta: 'Fill at best price now', pick: { orderType: 'market' } },
-  { id: 'order:limit', label: 'Limit', centerLabel: 'LIMIT', centerMeta: 'Fill at your price', pick: { orderType: 'limit' } },
+  { id: 'order:market', label: 'Market', centerLabel: 'MARKET', pick: { orderType: 'market' } },
+  { id: 'order:limit', label: 'Limit', centerLabel: 'LIMIT', pick: { orderType: 'limit' } },
 ];
 
 /**
@@ -73,7 +68,6 @@ export function ringFor(picks: TradePicks, markPrice?: number, balance?: number)
         id: platform.id,
         label: platform.name,
         centerLabel: platform.name,
-        centerMeta: platform.blurb,
         pick: { platform: platform.id },
       })),
     };
@@ -88,7 +82,6 @@ export function ringFor(picks: TradePicks, markPrice?: number, balance?: number)
         id: kind,
         label: TRADE_KIND_LABEL[kind],
         centerLabel: TRADE_KIND_LABEL[kind].toUpperCase(),
-        centerMeta: TRADE_KIND_META[kind],
         pick: { kind },
       })),
     };
@@ -98,20 +91,18 @@ export function ringFor(picks: TradePicks, markPrice?: number, balance?: number)
     return { kind: 'options', id: 'orderType', title: 'Order', options: ORDER_TYPE_OPTIONS };
   }
   if (picks.orderType === 'limit' && picks.limitPrice === undefined) {
-    return { kind: 'gauge', id: 'price', title: 'Limit Price', spec: gaugeSpecFor('price', markPrice), meta: 'Limit price · dial to set' };
+    return { kind: 'gauge', id: 'price', title: 'Limit Price', spec: gaugeSpecFor('price', markPrice) };
   }
   if (picks.sizeUsd === undefined) {
-    const capped = balance !== undefined && balance > 25;
     return {
       kind: 'gauge',
       id: 'size',
       title: 'Size',
       spec: gaugeSpecFor('size', undefined, balance),
-      meta: capped ? `Notional · up to ${formatUsd(gaugeSpecFor('size', undefined, balance).max)} on account` : 'Notional · dial to set',
     };
   }
   if (picks.kind === 'perps' && picks.leverage === undefined) {
-    return { kind: 'gauge', id: 'leverage', title: 'Leverage', spec: gaugeSpecFor('leverage'), meta: 'Leverage · dial to set' };
+    return { kind: 'gauge', id: 'leverage', title: 'Leverage', spec: gaugeSpecFor('leverage') };
   }
   if (picks.side === undefined) {
     const sides = sidesFor(picks.kind);
@@ -123,7 +114,6 @@ export function ringFor(picks: TradePicks, markPrice?: number, balance?: number)
         id: `side:${side}`,
         label: SIDE_LABEL[side],
         centerLabel: SIDE_LABEL[side].toUpperCase(),
-        centerMeta: picks.kind === 'perps' ? 'Position direction' : 'Order side',
         pick: { side },
       })),
     };
@@ -138,18 +128,17 @@ export function ringFor(picks: TradePicks, markPrice?: number, balance?: number)
       id: 'tpsl',
       title: 'TP / SL',
       options: [
-        { id: 'tpsl:tp', label: 'Take Profit', centerLabel: 'TP', centerMeta: 'Set take profit first', pick: { tpslFirst: 'tp' } },
-        { id: 'tpsl:none', label: 'No', centerLabel: 'NONE', centerMeta: 'No bracket exits', pick: { tpslFirst: 'none' } },
-        { id: 'tpsl:sl', label: 'Stop Loss', centerLabel: 'SL', centerMeta: 'Set stop loss first', pick: { tpslFirst: 'sl' } },
+        { id: 'tpsl:tp', label: 'Take Profit', centerLabel: 'TP', pick: { tpslFirst: 'tp' } },
+        { id: 'tpsl:none', label: 'No', centerLabel: 'NONE', pick: { tpslFirst: 'none' } },
+        { id: 'tpsl:sl', label: 'Stop Loss', centerLabel: 'SL', pick: { tpslFirst: 'sl' } },
       ],
     };
   }
-  const gaugeRing = (id: 'tp' | 'sl', title: string, meta: string): RadialRing => ({
+  const gaugeRing = (id: 'tp' | 'sl', title: string): RadialRing => ({
     kind: 'gauge',
     id,
     title,
     spec: gaugeSpecFor(id, markPrice),
-    meta,
   });
   const knockout = (other: 'tp' | 'sl'): RadialRing => ({
     kind: 'options',
@@ -160,21 +149,20 @@ export function ringFor(picks: TradePicks, markPrice?: number, balance?: number)
         id: `tpsl2:${other}`,
         label: other === 'sl' ? 'Stop Loss' : 'Take Profit',
         centerLabel: other === 'sl' ? 'SL' : 'TP',
-        centerMeta: other === 'sl' ? 'Add a stop loss' : 'Add a take profit',
         pick: { tpslSecond: other },
       },
-      { id: 'tpsl2:none', label: 'No', centerLabel: 'NO', centerMeta: 'Fire without it', pick: { tpslSecond: 'none' } },
+      { id: 'tpsl2:none', label: 'No', centerLabel: 'NO', pick: { tpslSecond: 'none' } },
     ],
   });
   if (first === 'tp') {
-    if (picks.tpPrice === undefined) return gaugeRing('tp', 'Take Profit', 'Take profit · dial to set');
+    if (picks.tpPrice === undefined) return gaugeRing('tp', 'Take Profit');
     if (picks.tpslSecond === undefined && picks.slPrice === undefined) return knockout('sl');
-    if (picks.tpslSecond === 'sl' && picks.slPrice === undefined) return gaugeRing('sl', 'Stop Loss', 'Stop loss · dial to set');
+    if (picks.tpslSecond === 'sl' && picks.slPrice === undefined) return gaugeRing('sl', 'Stop Loss');
   }
   if (first === 'sl') {
-    if (picks.slPrice === undefined) return gaugeRing('sl', 'Stop Loss', 'Stop loss · dial to set');
+    if (picks.slPrice === undefined) return gaugeRing('sl', 'Stop Loss');
     if (picks.tpslSecond === undefined && picks.tpPrice === undefined) return knockout('tp');
-    if (picks.tpslSecond === 'tp' && picks.tpPrice === undefined) return gaugeRing('tp', 'Take Profit', 'Take profit · dial to set');
+    if (picks.tpslSecond === 'tp' && picks.tpPrice === undefined) return gaugeRing('tp', 'Take Profit');
   }
   return null;
 }
@@ -398,12 +386,15 @@ export function sectorLabelPos(index: number, count: number): { x: string; y: st
   };
 }
 
-/** Full donut `clip-path` for a gauge ring band (no sector gaps). */
-export function annulusClipPath(): string {
+/** Donut-sector `clip-path` covering the active 300° sweep — the dead wedge at
+ * the bottom is cut clean out, so the page shows through the notch. */
+export function dialClipPath(): string {
+  const a0 = SWEEP_START_DEG - 90; // 210 cw from top → svg angle offset
+  const a1 = a0 + SWEEP_DEG;
   const outer: string[] = [];
   const inner: string[] = [];
-  const steps = 36; // 10° facets — visually a smooth circle
-  for (let step = 0; step <= steps; step++) outer.push(point((step * 360) / steps - 90, SECTOR_OUTER_PCT));
-  for (let step = steps; step >= 0; step--) inner.push(point((step * 360) / steps - 90, SECTOR_INNER_PCT));
+  const steps = 30; // 10° facets — visually a smooth arc
+  for (let step = 0; step <= steps; step++) outer.push(point(a0 + ((a1 - a0) * step) / steps, SECTOR_OUTER_PCT));
+  for (let step = steps; step >= 0; step--) inner.push(point(a0 + ((a1 - a0) * step) / steps, SECTOR_INNER_PCT));
   return `polygon(${outer.join(', ')}, ${inner.join(', ')})`;
 }

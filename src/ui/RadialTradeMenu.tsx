@@ -5,8 +5,8 @@ import { dialColor, formatGauge, gaugeAngleOf, gaugeFillOf, gaugeValueAtAngle, p
 import { formatUsd, platformFor, SIDE_LABEL, TRADE_KIND_LABEL } from '../trading/platforms';
 import { getLastChartPrice } from '../trading/lastPrice';
 import {
-  annulusClipPath,
   buildTicket,
+  dialClipPath,
   initRadialState,
   pickCount,
   radialReducer,
@@ -29,38 +29,49 @@ import { glideOverlayTo } from './bankMotion';
  */
 
 /** Minimal lucide-style stroke icons, inline + currentColor. */
-function Glyph({ d, size = 13 }: { d: string; size?: number }) {
+function Glyph({ d, size = 22 }: { d: string; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={d} />
     </svg>
   );
 }
-const GLYPHS: Partial<Record<string, string>> = {
+const GLYPHS: Record<string, string> = {
+  // Order types
   market: 'M13 2 3 14h9l-1 8 10-12h-9l1-8z',
   limit: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M22 12h-4M6 12H2M12 6V2M12 22v-4',
-  long: 'M7 7h10v10M7 17 17 7',
-  short: 'm7 7 10 10M17 7v10H7',
+  // Contracts
+  spot: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M15 9.5a3.5 3.5 0 0 0-3-1.5h-.5a2 2 0 1 0 0 4h1a2 2 0 1 1 0 4H12a3.5 3.5 0 0 1-3-1.5M12 6v2m0 8v2',
+  perps: 'M22 12h-4l-3 9L9 3l-3 9H2',
+  dca: 'm17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3',
+  options: 'M12 2 20.5 6.5 12 11 3.5 6.5 12 2zM3.5 11.5 12 16l8.5-4.5M3.5 16.5 12 21l8.5-4.5',
+  crypto: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M9.5 8H13a2 2 0 1 1 0 4H9.5m0 0H14a2 2 0 1 1 0 4H9.5m0-8V6m1 14v-2',
+  // Direction: straight up / straight down, big
+  long: 'M12 19V5M5 12l7-7 7 7',
+  short: 'M12 5v14M19 12l-7 7-7-7',
+  buy: 'M12 19V5M5 12l7-7 7 7',
+  sell: 'M12 5v14M19 12l-7 7-7-7',
+  // Bracket exits
   tp: 'M22 7 13.5 15.5 8.5 10.5 2 17M16 7h6v6',
   sl: 'M22 17 13.5 8.5 8.5 13.5 2 7M16 17h6v-6',
   none: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M5 5l14 14',
   yes: 'M20 6 9 17l-5-5',
 };
 
-function SectorGlyph({ id }: { id: string | undefined }) {
+function SectorGlyph({ id, size = 24 }: { id: string | undefined; size?: number }) {
   const d = id === undefined ? undefined : GLYPHS[id];
-  return d === undefined ? null : <Glyph d={d} />;
+  return d === undefined ? null : <Glyph d={d} size={size} />;
 }
 
-/** Icon id for option sectors that carry one. */
+/** Icon id for option sectors that carry one — every ring gets big icons. */
 function glyphIdFor(ring: RadialRing, option: RadialOption): string | undefined {
+  if (ring.id === 'kind') return option.id; // spot / perps / dca / options / crypto
   if (ring.id === 'orderType') return option.id === 'order:market' ? 'market' : 'limit';
   if (ring.id === 'side') return option.id === 'side:long' || option.id === 'side:buy' ? 'long' : 'short';
-  if (ring.id === 'tpsl' || ring.id === 'tp' || ring.id === 'sl') {
+  if (ring.id === 'tpsl') {
     if (option.id.endsWith(':tp')) return 'tp';
     if (option.id.endsWith(':sl')) return 'sl';
     if (option.id.endsWith(':none')) return 'none';
-    if (option.id.endsWith(':yes')) return 'yes';
   }
   return undefined;
 }
@@ -120,7 +131,6 @@ export function RadialTradeMenu() {
 
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const plateRef = useRef<HTMLDivElement | null>(null);
-  const veilRef = useRef<HTMLDivElement | null>(null);
   const reticleRef = useRef<HTMLDivElement | null>(null);
   const virtualRef = useRef<{ x: number; y: number } | null>(null);
   const lockedRef = useRef(false);
@@ -199,38 +209,35 @@ export function RadialTradeMenu() {
     glideOverlayTo(el, pos.x, pos.y);
   };
 
-  /** Sector under the virtual cursor: radius band + angle math, no DOM hit tests. */
-  const hitTest = (pos: { x: number; y: number }): { angle: number; radius: number } | null => {
+  /** Sector under a screen point: pure angle math — near the center or way
+   * outside the circle, the angle still picks the option. */
+  const hitTest = (pos: { x: number; y: number }): number | null => {
     const rect = plateRef.current?.getBoundingClientRect();
     if (rect === undefined) return null;
     const dx = pos.x - (rect.left + rect.width / 2);
     const dy = pos.y - (rect.top + rect.height / 2);
-    const radius = Math.hypot(dx, dy) / (rect.width / 2);
-    const angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
-    return { angle, radius };
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return null; // exactly centered: nothing selected yet
+    return (((Math.atan2(dx, -dy) * 180) / Math.PI) + 360) % 360;
   };
 
   const applyVirtualPointer = (pos: { x: number; y: number }): void => {
     moveReticle(pos);
-    veilRef.current?.style.setProperty('--mx', `${pos.x}px`);
-    veilRef.current?.style.setProperty('--my', `${pos.y}px`);
-    const hit = hitTest(pos);
-    if (hit === null) return;
+    const angle = hitTest(pos);
+    if (angle === null) {
+      setHover(null);
+      return;
+    }
     if (ring?.kind === 'options') {
-      if (hit.radius >= 0.31 && hit.radius <= 0.99) {
-        const count = ring.options.length;
-        const index = Math.floor((((hit.angle % 360) + 360) % 360) / (360 / count)) % count;
-        setHover(ring.options[index]?.id ?? null);
-      } else setHover(null);
+      const count = ring.options.length;
+      const index = Math.floor(angle / (360 / count)) % count;
+      setHover(ring.options[index]?.id ?? null);
     } else if (ring?.kind === 'gauge') {
-      if (hit.radius >= 0.31 && hit.radius <= 0.99) {
-        const value = gaugeValueAtAngle(ring.spec, hit.angle);
-        setGaugeValue((previous) => (previous === value ? previous : value));
-      }
+      const value = gaugeValueAtAngle(ring.spec, angle);
+      setGaugeValue((previous) => (previous === value ? previous : value));
     }
   };
 
-  // Virtual-cursor tracking + backdrop tone position (both pointer modes).
+  // Virtual-cursor tracking. Backdrop is gone — the hovered item itself glows.
   useEffect(() => {
     const onMove = (event: PointerEvent): void => {
       if (lockedRef.current) {
@@ -241,8 +248,7 @@ export function RadialTradeMenu() {
         applyVirtualPointer(pos);
         return;
       }
-      veilRef.current?.style.setProperty('--mx', `${event.clientX}px`);
-      veilRef.current?.style.setProperty('--my', `${event.clientY}px`);
+      applyVirtualPointer({ x: event.clientX, y: event.clientY });
     };
     const onDown = (event: PointerEvent): void => {
       if (!lockedRef.current) return;
@@ -274,7 +280,10 @@ export function RadialTradeMenu() {
     };
   });
 
-  // Keys: open+lock on Shift+T, Esc walks back (closing when empty), swallow everything else while open.
+  // Keys: Shift+T opens/locks; the menu is its OWN hotkey mode while open —
+  // every other chord is swallowed (capture stops the global keymap). In-mode
+  // keys: Esc walks back a ring (or closes when empty), Backspace = back,
+  // digits 1..count pick that option slot directly.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.shiftKey && event.code === 'KeyT' && !event.repeat) {
@@ -291,7 +300,13 @@ export function RadialTradeMenu() {
         return;
       }
       if (!open) return;
+      event.preventDefault();
       event.stopPropagation();
+      if (event.key === 'Backspace' && !event.repeat) {
+        if (pickCount(state.picks) === 0) useWorkspaceStore.getState().setTradeMenuOpen(false);
+        else dispatch({ type: 'back' });
+        return;
+      }
       if (event.key === 'Escape' && !event.repeat) {
         // Esc also drops pointer lock (browser-reserved); the menu then runs in fallback mode.
         if (document.pointerLockElement !== null) {
@@ -300,6 +315,13 @@ export function RadialTradeMenu() {
         }
         if (pickCount(state.picks) === 0) useWorkspaceStore.getState().setTradeMenuOpen(false);
         else dispatch({ type: 'back' });
+        return;
+      }
+      // Digit slots: 1..count pick that option on the current options ring.
+      if (ring?.kind === 'options' && /^[1-9]$/.test(event.key) && !event.repeat) {
+        const index = Number(event.key) - 1;
+        const option = ring.options[index];
+        if (option !== undefined) dispatch({ type: 'pick', optionId: option.id });
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -368,22 +390,13 @@ export function RadialTradeMenu() {
   const gauge = ring?.kind === 'gauge' ? ring : null;
   const gaugeCurrent = gauge !== null ? (gaugeValue ?? gauge.spec.start) : null;
   let bigLine: string;
-  let metaLine: string;
   let readoutTone: 'bull' | 'bear' | undefined;
   let readoutColor: string | undefined;
   let platformMark: PlatformId | null = null;
   if (armed) {
     bigLine = 'FIRE';
-    metaLine = [
-      state.picks.side !== undefined ? SIDE_LABEL[state.picks.side] : '',
-      formatUsd(state.picks.sizeUsd ?? 0),
-      state.picks.leverage !== undefined && state.picks.leverage > 1 ? `${state.picks.leverage}x` : '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
   } else if (gauge !== null && gaugeCurrent !== null) {
     bigLine = formatGauge(gauge.spec, gaugeCurrent);
-    metaLine = gauge.meta;
     if (gauge.id === 'price') {
       const pct = pctOff(gauge.spec, gaugeCurrent);
       readoutTone = pct > 0.01 ? 'bull' : pct < -0.01 ? 'bear' : undefined;
@@ -394,15 +407,17 @@ export function RadialTradeMenu() {
       readoutColor = readoutTone === 'bull' ? 'var(--bull)' : 'var(--bear)';
     }
   } else {
+    // Platform ring: the logo alone, big and clean. Other rings: the big word.
     bigLine = hovered !== null ? hovered.centerLabel : (ring?.title ?? '');
-    metaLine = hovered !== null ? hovered.centerMeta : 'Hover a slot';
-    if (ring?.kind === 'options' && ring.id === 'platform' && hovered !== null) platformMark = hovered.id as PlatformId;
+    if (ring?.kind === 'options' && ring.id === 'platform' && hovered !== null) {
+      platformMark = hovered.id as PlatformId;
+      bigLine = '';
+    }
   }
   const readoutKey = ring?.kind === 'options' ? (hovered?.id ?? ring.id) : armed ? 'armed' : `g-${ring?.id}`;
 
   // --- Gauge dial values ----------------------------------------------------
   const fillDeg = gauge !== null && gaugeCurrent !== null ? gaugeFillOf(gauge.spec, gaugeCurrent) : 0;
-  const fillSide = gauge === null ? 'cw' : gauge.spec.mode === 'linear' ? 'linear' : fillDeg >= 0 ? 'cw' : 'ccw';
   const needleAngle = gauge !== null && gaugeCurrent !== null ? gaugeAngleOf(gauge.spec, gaugeCurrent) : 0;
   const needleColor =
     gauge !== null && gauge.id === 'price' && gaugeCurrent !== null
@@ -444,12 +459,10 @@ export function RadialTradeMenu() {
   if (state.picks.slPrice !== undefined) rows.push({ label: 'Stop loss', value: formatUsd(state.picks.slPrice), tone: 'bear' });
 
   const moodColor = mood.tone === 'bull' ? 'var(--bull)' : mood.tone === 'bear' ? 'var(--bear)' : 'var(--accent)';
-  const veilColor = readoutColor ?? moodColor;
   const title = armed ? 'Armed' : ring.title;
 
   return (
     <div className="pl-radial" data-open={open} ref={overlayRef} data-locked={locked}>
-      <div ref={veilRef} className="pl-radial-veil" style={{ '--veil-color': veilColor } as CSSProperties} aria-hidden="true" />
       <div className="pl-radial-layout">
         <div className="pl-radial-stack">
           <div key={ring?.id ?? 'armed'} className="pl-radial-title" aria-hidden={!open}>
@@ -465,11 +478,9 @@ export function RadialTradeMenu() {
               <div key={gauge.id} className="pl-radial-ring" data-lens={lensFor(gauge, null)}>
                 <div
                   className="pl-radial-fill"
-                  data-side={fillSide}
-                  style={{ clipPath: annulusClipPath(), '--_fill': fillDeg, '--fill-color': needleColor } as CSSProperties}
+                  style={{ clipPath: dialClipPath(), '--_fill': fillDeg, '--fill-color': needleColor } as CSSProperties}
                   aria-hidden="true"
                 />
-                <div className="pl-radial-dead" style={{ clipPath: annulusClipPath() }} aria-hidden="true" />
                 <div
                   className="pl-radial-gauge"
                   role="slider"
@@ -478,7 +489,7 @@ export function RadialTradeMenu() {
                   aria-valuemin={gauge.spec.min}
                   aria-valuemax={gauge.spec.max}
                   aria-valuenow={gaugeCurrent ?? gauge.spec.start}
-                  style={{ clipPath: annulusClipPath() }}
+                  style={{ clipPath: dialClipPath() }}
                   onPointerMove={(event) => {
                     if (lockedRef.current) return;
                     dialTo(event.currentTarget, event.clientX, event.clientY);
@@ -558,8 +569,7 @@ export function RadialTradeMenu() {
             >
               <span key={readoutKey} className="pl-radial-readout" data-tone={readoutTone} style={readoutColor !== undefined ? { color: readoutColor } : undefined}>
                 {platformMark !== null && <PlatformMark id={platformMark} size={110} />}
-                <span className="pl-radial-big">{bigLine}</span>
-                <span className="pl-radial-readout-meta">{metaLine}</span>
+                {bigLine !== '' && <span className="pl-radial-big">{bigLine}</span>}
               </span>
             </button>
           </div>
@@ -576,7 +586,6 @@ export function RadialTradeMenu() {
                 <span className="pl-radial-ticket-value">{row.value}</span>
               </div>
             ))}
-            {rows.length === 0 && <div className="pl-radial-ticket-empty">Building…</div>}
           </div>
           <div className="pl-radial-ticket-foot">
             {liveTrading && <span className="pl-radial-ticket-live">LIVE</span>}
@@ -585,7 +594,6 @@ export function RadialTradeMenu() {
                 {lastExec.text}
               </span>
             )}
-            <span className="pl-radial-ticket-hint">{armed ? 'Click FIRE to send' : title}</span>
           </div>
         </aside>
       </div>

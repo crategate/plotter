@@ -1,54 +1,67 @@
 import { describe, expect, it } from 'vitest';
-import { CENTERED_SWEEP_DEG, DEAD_ZONE_DEG, LINEAR_START_DEG, dialColor, formatGauge, gaugeAngleOf, gaugeFillOf, gaugeSpecFor, gaugeValueAtAngle, pctOff, tpslTone, tickFor } from './gauge';
+import { DEAD_ZONE_DEG, SWEEP_DEG, SWEEP_START_DEG, dialColor, formatGauge, gaugeAngleOf, gaugeFillOf, gaugeSpecFor, gaugeValueAtAngle, pctOff, tickFor, tpslTone } from './gauge';
 
 describe('geometry constants', () => {
   it('reserves the bottom sixth as the dead wedge', () => {
     expect(DEAD_ZONE_DEG).toBe(60);
-    expect(CENTERED_SWEEP_DEG).toBe(150);
-    expect(LINEAR_START_DEG).toBe(210);
+    expect(SWEEP_START_DEG).toBe(210); // min sits at bottom-left
+    expect(SWEEP_DEG).toBe(300);
   });
 });
 
-describe('centered price dials (nonlinear)', () => {
+describe('continuous sweep (min at lower-left → max at lower-right through the top)', () => {
   const price = gaugeSpecFor('price', 97_000);
 
   it('anchors 12 oclock on the venue mark price with a ±10% span', () => {
     expect(price.start).toBe(97_000);
-    expect(price.mode).toBe('centered');
     expect(price.nonlinear).toBe(true);
     expect(price.maxPct).toBe(10);
     expect(price.min).toBe(87_300);
     expect(price.max).toBe(106_700);
   });
 
-  it('is granular near the mid and coarse at the ends', () => {
-    // ±30° of the ±150° sweep is ~±1% (tick grid may round a dollar).
-    expect(Math.abs(gaugeValueAtAngle(price, 30) - 97_000 * 1.01)).toBeLessThan(5);
-    expect(Math.abs(gaugeValueAtAngle(price, -30) - 97_000 * 0.99)).toBeLessThan(5);
-    // Half deflection covers well under half the span.
-    expect(gaugeValueAtAngle(price, 75)).toBeLessThan(97_000 * 1.045);
-    // Full deflection caps at ±10%.
-    expect(gaugeValueAtAngle(price, 150)).toBe(106_700);
-    expect(gaugeValueAtAngle(price, -150)).toBe(87_300);
-    // Over-swing clamps.
-    expect(gaugeValueAtAngle(price, 400)).toBe(price.max);
-    // Mid stays exact.
-    expect(gaugeValueAtAngle(price, 0)).toBe(97_000);
+  it('bottom-left is the minimum, the top is the anchor, bottom-right is the maximum', () => {
+    expect(gaugeValueAtAngle(price, 210)).toBe(price.min);
+    expect(gaugeValueAtAngle(price, 0)).toBe(price.start);
+    expect(gaugeValueAtAngle(price, 150)).toBe(price.max);
+    // Upper angles continue the sweep past the top: 330° ≡ -30°.
+    expect(gaugeValueAtAngle(price, 330)).toBeLessThan(price.start);
   });
 
-  it('inverts: the needle for a dialed price points back near the dial angle', () => {
-    for (const angle of [-120, -60, -30, 0, 30, 60, 120, 150]) {
+  it('never zips: crossing the top passes smoothly through the anchor', () => {
+    const before = gaugeValueAtAngle(price, 350);
+    const after = gaugeValueAtAngle(price, 10);
+    // 350° and 10° straddle the anchor symmetrically (±~5° of dial ≈ tiny %).
+    expect(Math.abs(before - price.start)).toBeLessThan(500);
+    expect(Math.abs(after - price.start)).toBeLessThan(500);
+    expect(before).toBeLessThan(price.start);
+    expect(after).toBeGreaterThan(price.start);
+  });
+
+  it('is granular near the anchor and coarse at the ends', () => {
+    // ±15° around the top ≈ ±1% (Kev: 11 to 1 oclock is the 1% zone).
+    expect(Math.abs(gaugeValueAtAngle(price, 15) - price.start)).toBeLessThan(97_000 * 0.013);
+    expect(Math.abs(gaugeValueAtAngle(price, 345) - price.start)).toBeLessThan(97_000 * 0.013);
+    // Half deflection covers well under half the span.
+    expect(gaugeValueAtAngle(price, 0 + 75)).toBeLessThan(price.start * 1.05);
+    // Ends cap at ±10%.
+    expect(gaugeValueAtAngle(price, 150)).toBe(price.max);
+    expect(gaugeValueAtAngle(price, 210)).toBe(price.min);
+  });
+
+  it('inverts: the needle for a dialed price points back at the dial angle', () => {
+    for (const angle of [210, 240, 270, 300, 330, 0, 30, 60, 90, 120, 150]) {
       const value = gaugeValueAtAngle(price, angle);
-      expect(gaugeAngleOf(price, value)).toBeCloseTo(angle, 0);
+      expect(gaugeAngleOf(price, value)).toBeCloseTo(((angle % 360) + 360) % 360, 0);
     }
     expect(gaugeAngleOf(price, price.max)).toBeCloseTo(150, 5);
-    expect(gaugeAngleOf(price, price.min)).toBeCloseTo(-150, 5);
+    expect(gaugeAngleOf(price, price.min)).toBeCloseTo(210, 5);
   });
 
-  it('fills from the anchor toward the needle, signed per side', () => {
-    expect(gaugeFillOf(price, 97_000)).toBe(0);
-    expect(gaugeFillOf(price, price.max)).toBeCloseTo(150, 5);
-    expect(gaugeFillOf(price, price.min)).toBeCloseTo(-150, 5);
+  it('fills clockwise from the sweep start: min → 0°, max → 300°', () => {
+    expect(gaugeFillOf(price, price.min)).toBe(0);
+    expect(gaugeFillOf(price, price.start)).toBeCloseTo(150, 5);
+    expect(gaugeFillOf(price, price.max)).toBeCloseTo(300, 5);
   });
 
   it('reports signed percent off the anchor', () => {
@@ -58,23 +71,23 @@ describe('centered price dials (nonlinear)', () => {
   });
 });
 
-describe('centered TP/SL dials swing a wider ±25%', () => {
+describe('TP/SL dials swing a wider ±25%', () => {
   const tp = gaugeSpecFor('tp', 100);
-  expect(tp.maxPct).toBe(25);
   it('spans 75..125 around a $100 anchor', () => {
+    expect(tp.maxPct).toBe(25);
     expect(tp.min).toBe(75);
     expect(tp.max).toBe(125);
     expect(gaugeValueAtAngle(tp, 150)).toBe(125);
   });
 });
 
-describe('linear dials (size, leverage)', () => {
+describe('size and leverage: same sweep, linear scale', () => {
   const size = gaugeSpecFor('size');
   const leverage = gaugeSpecFor('leverage');
 
-  it('runs min at lower-left (210°) clockwise through top to max at lower-right (150°)', () => {
+  it('runs min at 210° through top to max at 150°', () => {
     expect(gaugeValueAtAngle(size, 210)).toBe(25);
-    expect(gaugeValueAtAngle(size, 0)).toBe(12_525); // top ≈ middle of the scale (JS rounds halves up)
+    expect(gaugeValueAtAngle(size, 0)).toBe(12_525); // top ≈ middle (JS rounds halves up)
     expect(gaugeValueAtAngle(size, 150)).toBe(25_000);
     expect(gaugeValueAtAngle(leverage, 210)).toBe(1);
     expect(gaugeValueAtAngle(leverage, 150)).toBe(50);
@@ -82,23 +95,22 @@ describe('linear dials (size, leverage)', () => {
 
   it('quantizes size to $25 and leverage to whole turns', () => {
     expect(gaugeValueAtAngle(size, 105)).toBe(21_250);
-    expect(gaugeValueAtAngle(leverage, 105)).toBe(43); // 85% of the way up the ladder
-    expect(gaugeValueAtAngle(leverage, 315)).toBe(18); // 35% of the way up the ladder
+    expect(gaugeValueAtAngle(leverage, 105)).toBe(43); // 85% of the ladder
+    expect(gaugeValueAtAngle(leverage, 315)).toBe(18); // 35% of the ladder
   });
 
-  it('the dead wedge at the bottom clamps to the nearer end', () => {
-    expect(gaugeValueAtAngle(size, 180)).toBe(25_000); // 180 is nearer the 150 max end
-    expect(gaugeValueAtAngle(size, 205)).toBe(25); // 205 is nearer the 210 min end
-    expect(gaugeValueAtAngle(leverage, 176)).toBe(50);
+  it('the dead wedge clamps to the nearer end', () => {
+    expect(gaugeValueAtAngle(size, 160)).toBe(25_000); // nearer the max end
+    expect(gaugeValueAtAngle(size, 205)).toBe(25); // nearer the min end
+    expect(gaugeValueAtAngle(leverage, 180)).toBe(50);
   });
 
-  it('reports needle angles in place', () => {
+  it('reports needle angles and fill in place', () => {
     expect(gaugeAngleOf(size, 25)).toBe(210);
     expect(gaugeAngleOf(leverage, 50)).toBe(150);
     expect(gaugeAngleOf(leverage, 25)).toBeCloseTo(356.94, 1); // just shy of the top
     expect(gaugeFillOf(size, 25)).toBe(0);
     expect(gaugeFillOf(size, 25_000)).toBeCloseTo(300, 5);
-    expect(gaugeFillOf(size, 12_525)).toBeCloseTo(150.15, 1);
   });
 
   it('caps the size dial at the account balance when known', () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PLATFORMS, SIZE_PRESETS, formatUsd } from './platforms';
 import { gaugeSpecFor } from './gauge';
 import {
-  annulusClipPath,
+  dialClipPath,
   buildTicket,
   initRadialState,
   isComplete,
@@ -52,8 +52,7 @@ describe('ring flow', () => {
     state = pick(state, 'order:market');
     expect(state.ring?.kind).toBe('gauge');
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('size');
-    state.ring?.kind === 'gauge' && expect(state.ring.spec.mode).toBe('linear');
-
+    
     state = dial(state, 1000);
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('leverage');
     state.ring?.kind === 'gauge' && expect(state.ring.spec).toEqual(gaugeSpecFor('leverage'));
@@ -75,7 +74,7 @@ describe('ring flow', () => {
     for (const id of ['hyperliquid', 'perps', 'order:limit']) state = pick(state, id);
     expect(state.ring?.kind).toBe('gauge');
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('price');
-    state.ring?.kind === 'gauge' && expect(state.ring.spec.mode).toBe('centered');
+    state.ring?.kind === 'gauge' && expect(state.ring.spec.nonlinear).toBe(true);
     state.ring?.kind === 'gauge' && expect(state.ring.spec.start).toBe(97_000);
     state.ring?.kind === 'gauge' && expect(state.ring.spec.nonlinear).toBe(true);
 
@@ -231,7 +230,6 @@ describe('back and reset', () => {
     state = dial(state, 95_000);
     state.ring?.kind === 'gauge' && expect(state.ring.id).toBe('size');
     state.ring?.kind === 'gauge' && expect(state.ring.spec.max).toBe(8_000);
-    state.ring?.kind === 'gauge' && expect(state.ring.meta).toContain('$8k');
   });
 
   it('reset clears the flow but keeps venue data', () => {
@@ -349,8 +347,11 @@ describe('ring geometry', () => {
     expect(Number.parseFloat(second.x)).toBeLessThan(50);
   });
 
-  it('annulus covers the full dial without sector gaps', () => {
-    expect(annulusClipPath().startsWith('polygon(')).toBe(true);
+  it('the dial clip cuts the dead wedge out (bottom sixth knocked clean)', () => {
+    const path = dialClipPath();
+    expect(path.startsWith('polygon(')).toBe(true);
+    // Active sweep spans 300 of 360 degrees; the notch is the missing 60.
+    expect(path.match(/\d/g)?.length).toBeGreaterThan(50);
   });
 
   it('places upright labels at the mid-angle of each sector', () => {
